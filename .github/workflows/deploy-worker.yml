@@ -1,0 +1,47 @@
+name: deploy-worker
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ["worker/**"]
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: create tables
+        run: npx --yes wrangler@4 d1 execute mimache --remote --file=schema.sql
+      - name: deploy
+        run: npx --yes wrangler@4 deploy
+      - name: put secrets
+        env:
+          LINE_CHANNEL_SECRET: ${{ secrets.LINE_CHANNEL_SECRET }}
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          LINE_LOGIN_CHANNEL_ID: ${{ secrets.LINE_LOGIN_CHANNEL_ID }}
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+          OPERATOR_USER_ID: ${{ secrets.OPERATOR_USER_ID }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+        run: |
+          for name in LINE_CHANNEL_SECRET LINE_CHANNEL_TOKEN LINE_LOGIN_CHANNEL_ID DELIVER_TOKEN OPERATOR_USER_ID STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+            value="${!name}"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" > /dev/null
+              echo "set: $name"
+            else
+              echo "skip (not set yet): $name"
+            fi
+          done
