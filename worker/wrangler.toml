@@ -5,11 +5,11 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "mimache"
-database_id = "ここに wrangler d1 create mimache の結果のIDを入れる"
+database_id = "6cfd09d2-061a-47f8-8a90-4fb3315c5293"
 
 [vars]
 # 公開してよい値だけをここに書く。秘密の値は wrangler secret put で登録する（README参照）
-LIFF_URL = "https://liff.line.me/ここにLIFF ID"
+LIFF_URL = "https://liff.line.me/2013111353-Urd0mmKs"
 LIFF_ORIGIN = "https://mimache-jp.github.io"
 PORTAL_URL = "https://billing.stripe.com/p/login/ここにポータルのリンク"
 REWARD_MONTHLY = "600"
