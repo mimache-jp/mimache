@@ -112,6 +112,10 @@ async function lineWebhook(req, env) {
 
 // リッチメニューのボタンは文字を送る形にして、すべて応答（無料）で返す
 async function answerMenu(env, uid, token, t) {
+  if (t.trim() === "ユーザーID") {
+    // 本人のIDだけを返す（運営者が自分のIDを OPERATOR_USER_ID に設定するため）
+    return reply(env, token, [text(`あなたのユーザーIDは次のとおりです。\n${uid}`)]);
+  }
   if (t.trim() === "データ削除") {
     // プライバシーポリシー6項。有料会員は先に解約が必要（決済の記録はStripe側に残る）
     const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
