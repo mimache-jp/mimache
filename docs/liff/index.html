@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>使ったサービスを選ぶ｜みまチェ</title>
+<style>
+body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:8px 0}
+.note{font-size:12px;color:#4d615c;line-height:1.6}
+fieldset{border:1px solid #d9e1df;border-radius:12px;background:#fff;margin:12px 0;padding:8px 12px}
+legend{font-weight:700;font-size:14px;padding:0 4px}
+label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+input[type=checkbox]{width:20px;height:20px}
+select{width:100%;min-height:44px;font-size:15px;margin-top:4px}
+button{width:100%;min-height:48px;border:none;border-radius:24px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:12px 0}
+#msg{font-size:14px;line-height:1.6;white-space:pre-wrap}
+</style>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+</head>
+<body>
+<main>
+  <h1>使ったことのあるサービスを選ぶ</h1>
+  <p class="note">退会したサービスも選べます。名前・メール・会員番号・口座は一切お聞きしません。</p>
+  <form id="f">
+    <div id="list">読み込み中…</div>
+    <fieldset>
+      <legend>任意：同じ年代の人に多い漏えいを見る</legend>
+      <label for="age" style="display:block">年代
+        <select id="age"><option value="">答えない</option><option>16〜19歳</option><option>20代</option><option>30代</option><option>40代</option><option>50代</option><option>60代</option><option>70歳以上</option></select>
+      </label>
+      <p class="note">年代別の集計とサービス改善に使います。個人が分かる形では公開・提供しません。</p>
+    </fieldset>
+    <button type="submit">この内容で登録する</button>
+  </form>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+// 設定：LIFF ID と Worker のURL（README参照）
+const LIFF_ID = "ここにLIFF ID";
+const WORKER_URL = "https://ここにWorkerのURL";
+
+(async () => {
+  const ref = new URLSearchParams(location.search).get("ref") || "";
+  await liff.init({ liffId: LIFF_ID });
+  if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+  const services = await (await fetch("../services.json")).json();
+  const byCat = {};
+  services.forEach((s) => (byCat[s.category] = byCat[s.category] || []).push(s));
+  const list = document.getElementById("list");
+  list.textContent = "";
+  for (const [cat, items] of Object.entries(byCat)) {
+    const fs = document.createElement("fieldset");
+    const lg = document.createElement("legend");
+    lg.textContent = cat;
+    fs.appendChild(lg);
+    for (const s of items) {
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.name = "svc"; cb.value = s.id;
+      label.append(cb, document.createTextNode(s.name));
+      fs.appendChild(label);
+    }
+    list.appendChild(fs);
+  }
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const picked = [...document.querySelectorAll("input[name=svc]:checked")].map((c) => c.value);
+    const msg = document.getElementById("msg");
+    msg.textContent = "登録しています…";
+    const res = await fetch(WORKER_URL + "/api/register", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idToken: liff.getIDToken(), services: picked, ref, ageBand: document.getElementById("age").value }),
+    });
+    if (!res.ok) { msg.textContent = "登録できませんでした。時間をおいてもう一度お試しください。"; return; }
+    const data = await res.json();
+    msg.textContent = data.open.length
+      ? "登録しました。いま受付中の発表があります：\n\n" + data.open.map((o) => o.free_text).join("\n\n")
+      : "登録しました。選んだサービスで発表があればLINEでお知らせします。";
+  });
+})();
+</script>
+</body>
+</html>

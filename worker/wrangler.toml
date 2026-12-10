@@ -1,0 +1,16 @@
+name = "mimache-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mimache"
+database_id = "ここに wrangler d1 create mimache の結果のIDを入れる"
+
+[vars]
+# 公開してよい値だけをここに書く。秘密の値は wrangler secret put で登録する（README参照）
+LIFF_URL = "https://liff.line.me/ここにLIFF ID"
+LIFF_ORIGIN = "https://mimache-jp.github.io"
+PORTAL_URL = "https://billing.stripe.com/p/login/ここにポータルのリンク"
+REWARD_MONTHLY = "600"
+REWARD_ANNUAL = "1500"

@@ -1,0 +1,18 @@
+{
+ "example-carshare": {
+  "name": "（例）カーシェアA",
+  "category": "カーシェア・移動",
+  "keywords": ["カーシェアA"],
+  "domains": ["example-carshare.co.jp"],
+  "rss": ["https://www.example-carshare.co.jp/news/rss.xml"],
+  "news_pages": []
+ },
+ "example-securities": {
+  "name": "（例）証券B",
+  "category": "証券・銀行",
+  "keywords": ["証券B"],
+  "domains": ["example-sec.co.jp"],
+  "rss": [],
+  "news_pages": ["https://www.example-sec.co.jp/news/"]
+ }
+}
