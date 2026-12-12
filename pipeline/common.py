@@ -43,9 +43,32 @@ def load_json(path: Path, default):
     return default
 
 
+def load_services() -> dict:
+    """登録できるサービスの一覧：data/services.json（運営者が確かめた37社）＋自動で追加した会社（state/services_auto.json）。"""
+    services = load_json(DATA / "services.json", {})
+    for sid, s in load_json(STATE / "services_auto.json", {}).items():
+        services.setdefault(sid, s)
+    return services
+
+
 def save_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
+
+def bump_metric(name: str, n: float = 1, t: datetime | None = None) -> None:
+    """ダッシュボード用の月ごとの数（手がかり・確認できた事案・速報など）。state/metrics.json に足していく。個人の情報は入れない。"""
+    if not n:
+        return
+    month = (t or now()).strftime("%Y-%m")
+    path = STATE / "metrics.json"
+    m = load_json(path, {})
+    months = m.setdefault("months", {})
+    cur = months.setdefault(month, {})
+    cur[name] = round(cur.get(name, 0) + n, 6)
+    for k in sorted(months)[:-13]:
+        del months[k]
+    save_json(path, m)
 
 
 def log_event(kind: str, **fields) -> None:
@@ -76,15 +99,52 @@ def decode_body(raw: bytes, charset: str | None) -> str:
         return raw.decode("utf-8", errors="replace")
 
 
+def pdf_text(raw: bytes) -> str:
+    """PDF の文字（公式発表は PDF のことが多い）。pypdf が無い環境では空。"""
+    try:
+        import io
+        from pypdf import PdfReader
+    except ImportError:
+        return ""
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+        return "\n".join((p.extract_text() or "") for p in reader.pages[:30])
+    except Exception:
+        return ""
+
+
+def http_fetch(url: str, timeout: int = 20, max_bytes: int = 3_000_000,
+               etag: str | None = None, last_modified: str | None = None) -> dict:
+    """条件付き GET（ETag / If-Modified-Since）。変わっていなければ status 304 で中身を読まない。
+    gzip で受け取り、max_bytes より先は読まない。PDF は文字を取り出す。"""
+    headers = {"User-Agent": UA, "Accept-Encoding": "gzip"}
+    if etag:
+        headers["If-None-Match"] = etag
+    if last_modified:
+        headers["If-Modified-Since"] = last_modified
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read(max_bytes)
+            if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                raw = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw, max_bytes)
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            res = {"status": getattr(r, "status", 200), "etag": r.headers.get("ETag"),
+                   "last_modified": r.headers.get("Last-Modified"), "content_type": ctype}
+            charset = r.headers.get_content_charset()
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return {"status": 304, "text": "", "etag": etag, "last_modified": last_modified, "content_type": ""}
+        raise
+    is_pdf = "pdf" in ctype or raw[:5] == b"%PDF-"
+    res["pdf"] = is_pdf
+    res["text"] = pdf_text(raw) if is_pdf else decode_body(raw, charset)
+    return res
+
+
 def http_get(url: str, timeout: int = 20, max_bytes: int = 3_000_000) -> str:
     """GET。gzip で受け取り（相手の転送量を減らす）、max_bytes より先は読まない。"""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read(max_bytes)
-        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
-            raw = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw, max_bytes)
-        charset = r.headers.get_content_charset()
-    return decode_body(raw, charset)
+    return http_fetch(url, timeout=timeout, max_bytes=max_bytes)["text"]
 
 
 def http_post_json(url: str, body: dict, headers: dict | None = None, timeout: int = 60) -> dict:

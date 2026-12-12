@@ -7,7 +7,7 @@ import { json, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { config } from "./config.js";
 
-export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json"]);
+export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json"]);
 export const MAX_BYTES = 1_500_000;
 export const ALERT_HOURS = 6;
 const PAGE = /^[A-Za-z0-9_-]{1,120}\.html$/;

@@ -37,7 +37,6 @@ SLOTS = CRAWL_EVERY_HOURS * 60 // SLOT_MINUTES
 HOST_GAP_SECONDS = 5        # 同じサイトへの連続アクセスの間隔
 MAX_CRAWL_DELAY = 120       # robots.txt の Crawl-delay に従う上限
 LIST_MAX_BYTES = 2_000_000  # 一覧ページ1つあたりの読み込み量の上限
-NEWS_KEEP_DAYS = 60         # 報道の既読を残す日数
 RETRY_FAILED_HOURS = 24     # 取れなかった巡回先を次に試すまでの時間
 
 
@@ -102,9 +101,12 @@ def fetch_status(url: str, timeout: int = 15) -> tuple[int, str]:
 class Polite:
     """robots.txt の確認と、サイトごとのアクセス間隔を受け持つ。"""
 
-    def __init__(self, sleep=time.sleep, clock=time.monotonic, fetch_robots=fetch_status, get=None):
+    def __init__(self, sleep=time.sleep, clock=time.monotonic, fetch_robots=fetch_status, get=None, fetcher=None):
         self.sleep, self.clock, self.fetch_robots = sleep, clock, fetch_robots
-        self.get_page = get or (lambda url: http_get(url, max_bytes=LIST_MAX_BYTES))
+        if fetcher is None and get is not None:
+            fetcher = lambda url, etag=None, last_modified=None: {"status": 200, "text": get(url), "pdf": False}
+        self.fetcher = fetcher or (lambda url, etag=None, last_modified=None: common.http_fetch(
+            url, max_bytes=LIST_MAX_BYTES, etag=etag, last_modified=last_modified))
         self.robots: dict[str, object] = {}
         self.last: dict[str, float] = {}
 
@@ -140,7 +142,12 @@ class Polite:
         delay = rules.crawl_delay(BOT_NAME) if rules else None
         return max(HOST_GAP_SECONDS, min(float(delay or 0), MAX_CRAWL_DELAY))
 
-    def get(self, url: str) -> str:
+    def allowed(self, url: str) -> bool:
+        rules = self._rules(url)
+        return rules is not False and (rules is None or rules.can_fetch(BOT_NAME, url))
+
+    def fetch(self, url: str, cache: dict | None = None) -> dict:
+        """robots.txt を確かめ、間隔をあけて条件付き取得する。cache は前回の etag / last_modified。"""
         rules = self._rules(url)
         if rules is False:
             raise Skip("robots.txt を確かめられない")
@@ -148,14 +155,18 @@ class Polite:
             raise Skip("robots.txt で巡回が禁止されている")
         host = urllib.parse.urlsplit(url).netloc
         self._wait(host, self.gap(url))
-        html = self.get_page(url)
-        nxt = meta_refresh(html, url)
+        cache = cache or {}
+        res = self.fetcher(url, etag=cache.get("etag"), last_modified=cache.get("last_modified"))
+        nxt = meta_refresh(res.get("text", ""), url) if res.get("status") == 200 and not res.get("pdf") else None
         if nxt and nxt != url:
             if rules is not None and not rules.can_fetch(BOT_NAME, nxt):
                 raise Skip("robots.txt で巡回が禁止されている")
             self._wait(host, self.gap(url))
-            html = self.get_page(nxt)
-        return html
+            res = self.fetcher(nxt)
+        return res
+
+    def get(self, url: str) -> str:
+        return self.fetch(url).get("text", "")
 
 
 def due(url: str, t, crawl_all: bool = False, last: dict | None = None) -> bool:
@@ -170,9 +181,13 @@ def due(url: str, t, crawl_all: bool = False, last: dict | None = None) -> bool:
     return int(sha(url), 16) % SLOTS == slot
 
 
-def fetch_source(polite: Polite, kind: str, url: str) -> dict:
+def fetch_source(polite: Polite, kind: str, url: str, cache: dict | None = None) -> dict:
     try:
-        body = polite.get(url)
+        res = polite.fetch(url, cache)
+        if res.get("status") == 304:
+            return {"ok": True, "unchanged": True, "note": "", "links": [],
+                    "etag": res.get("etag"), "last_modified": res.get("last_modified")}
+        body = res.get("text", "")
         if kind == "rss":
             links = parse_rss(body)
         else:
@@ -189,24 +204,7 @@ def fetch_source(polite: Polite, kind: str, url: str) -> dict:
         return {"ok": False, "note": (type(e).__name__ + " " + str(e))[:120], "links": []}
     if not links:
         return {"ok": False, "note": "記事のリンクが見つからない（画面を JavaScript で作っている可能性）", "links": []}
-    return {"ok": True, "note": "", "links": links}
-
-
-def news_watch(services: dict) -> list[dict]:
-    """報道から、登録サービス名を含む漏えいニュースを拾う（見落とし検知用）。"""
-    hits = []
-    for q in ["見舞金 漏えい", "個人情報 流出 お詫び", "不正アクセス 補償"]:
-        url = "https://news.google.com/rss/search?" + urllib.parse.urlencode(
-            {"q": q, "hl": "ja", "gl": "JP", "ceid": "JP:ja"})
-        try:
-            items = parse_rss(http_get(url))
-        except Exception as e:
-            log_event("fetch_error", url=url, error=str(e)[:200])
-            continue
-        for link, title in items:
-            matched = [sid for sid, s in services.items() if any(k in title for k in s["keywords"])]
-            hits.append({"title": title, "link": link, "services": matched})
-    return hits
+    return {"ok": True, "note": "", "links": links, "etag": res.get("etag"), "last_modified": res.get("last_modified")}
 
 
 def print_report(services: dict, fetched: dict) -> None:
@@ -221,6 +219,8 @@ def print_report(services: dict, fetched: dict) -> None:
             r = fetched.get(url)
             if r is None:
                 print(f"- {s['name']}：今回は読む回ではない {url}")
+            elif r.get("unchanged"):
+                print(f"- {s['name']}：取れた（前回から変化なし） {url}")
             elif r["ok"]:
                 rel = sum(1 for l, t in r["links"] if verify.domain_ok(l, s["domains"]) and looks_relevant(t))
                 first = "（初回：既読にしただけ）" if r.get("first") else ""
@@ -229,10 +229,12 @@ def print_report(services: dict, fetched: dict) -> None:
                 print(f"- {s['name']}：取れない（{r['note']}） {url}")
 
 
-def collect(crawl_all: bool | None = None, polite: Polite | None = None) -> list[dict]:
+def collect(crawl_all: bool | None = None, polite: Polite | None = None, services: dict | None = None) -> list[dict]:
+    """各社の公式のお知らせ一覧・RSS から、漏えいに関係しそうな新しい記事を候補にする（公式ページなので確認済み）。"""
     if crawl_all is None:
         crawl_all = env("CRAWL_ALL") == "1"
-    services = load_json(common.DATA / "services.json", {})
+    if services is None:
+        services = common.load_services()
     seen = load_json(common.STATE / "seen.json", {})
     items = seen.setdefault("items", {})
     sources = seen.setdefault("sources", {})
@@ -245,7 +247,7 @@ def collect(crawl_all: bool | None = None, polite: Polite | None = None) -> list
             for url in urls:
                 if url in fetched or not due(url, t, crawl_all, sources.get(url)):
                     continue
-                r = fetch_source(polite, kind, url)
+                r = fetch_source(polite, kind, url, sources.get(url))
                 r["first"] = r["ok"] and not sources.get(url, {}).get("ok")
                 fetched[url] = r
 
@@ -266,27 +268,13 @@ def collect(crawl_all: bool | None = None, polite: Polite | None = None) -> list
                     new.append({"service_id": sid, "url": link, "title": title})
     for url, r in fetched.items():
         prev = sources.get(url, {})
-        sources[url] = {"at": t.isoformat(), "ok": r["ok"] or prev.get("ok", False), "last_ok": r["ok"], "note": r["note"]}
+        sources[url] = {"at": t.isoformat(), "ok": r["ok"] or prev.get("ok", False), "last_ok": r["ok"], "note": r["note"],
+                        "etag": r.get("etag") or prev.get("etag") if r["ok"] else None,
+                        "last_modified": r.get("last_modified") or prev.get("last_modified") if r["ok"] else None}
     print_report(services, fetched)
-
-    # 報道で拾ったのに公式の候補がないもの → 月報で知らせる（会社の巡回先の追加漏れ）
-    official_sids = {c["service_id"] for c in new}
-    first_news = "news" not in sources
-    for h in news_watch(services):
-        key = "news:" + sha(h["link"])
-        if key in items:
-            continue
-        items[key] = {"at": t.isoformat()}
-        if first_news:
-            continue
-        if not h["services"]:
-            log_event("news_unmatched", title=h["title"][:120])
-        for sid in h["services"]:
-            if sid not in official_sids:
-                log_event("news_without_official", service_id=sid, title=h["title"][:120])
-    sources["news"] = {"at": t.isoformat(), "ok": True, "note": ""}
-    old = (t - timedelta(days=NEWS_KEEP_DAYS)).isoformat()
-    for k in [k for k, v in items.items() if k.startswith("news:") and v.get("at", "") < old]:
+    # 以前の版の報道の既読（Google ニュースは robots.txt で禁止されているので使わない）は消す
+    for k in [k for k in items if k.startswith("news:")]:
         del items[k]
+    sources.pop("news", None)
     save_json(common.STATE / "seen.json", seen)
     return new

@@ -1,0 +1,17 @@
+{
+ "note": "漏えい事案の「手がかり」の取得元（tracking-design.md 2.）。見出し・URL・日時だけを使い、事実としては使わない。巡回できないものは enabled: false と理由を残す",
+ "sources": [
+  {"id": "security-next", "name": "Security NEXT", "kind": "rss", "url": "https://www.security-next.com/feed", "enabled": true,
+   "note": "セキュリティ専門ニュース。自治体・行政機関の漏えいも多く載る。robots.txt は全許可、利用規約に巡回の禁止なし"},
+  {"id": "scannetsecurity", "name": "ScanNetSecurity", "kind": "rss", "url": "https://scan.netsecurity.ne.jp/rss/index.rdf", "enabled": true,
+   "note": "セキュリティ専門ニュース。robots.txt は /test/ 以外許可、利用規約に巡回の禁止なし"},
+  {"id": "google-news", "name": "Googleニュース検索のRSS", "kind": "rss", "url": "https://news.google.com/rss/search", "enabled": false,
+   "note": "robots.txt が /rss/ を許可していない（Disallow: /）"},
+  {"id": "tdnet", "name": "TDnet（適時開示）", "kind": "page", "url": "https://www.release.tdnet.info/inbs/I_main_00.html", "enabled": false,
+   "note": "robots.txt が全体を禁止（Disallow: /）"},
+  {"id": "yahoo-news", "name": "Yahoo!ニュースのRSS", "kind": "rss", "url": "https://news.yahoo.co.jp/rss", "enabled": false,
+   "note": "RSS は個人利用のみで、プログラムでの利用を許可していない"},
+  {"id": "bing-news", "name": "Bingニュース検索のRSS", "kind": "rss", "url": "https://www.bing.com/news/search", "enabled": false,
+   "note": "robots.txt では禁止されていないが、検索結果の自動取得を認める条件を確かめられていないため使わない"}
+ ]
+}

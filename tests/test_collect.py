@@ -143,8 +143,7 @@ class CollectTest(unittest.TestCase):
         (root / "data").mkdir()
         (root / "data" / "services.json").write_text(json.dumps(ONE, ensure_ascii=False), encoding="utf-8")
         self.patches = [mock.patch.object(common, "DATA", root / "data"),
-                        mock.patch.object(common, "STATE", root / "state"),
-                        mock.patch.object(collect, "news_watch", return_value=[])]
+                        mock.patch.object(common, "STATE", root / "state")]
         for p in self.patches:
             p.start()
         self.root = root

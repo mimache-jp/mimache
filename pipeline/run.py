@@ -9,8 +9,9 @@ import sys
 import traceback
 from datetime import date, timedelta
 
-from . import archive, extract, outbound, templates, verify
-from .collect import collect
+from . import archive, common, extract, outbound, templates, verify
+from .collect import Polite, collect
+from .discover import discover
 from .common import DATA, STATE, html_to_text, http_get, load_json, log_event, now, save_json, sha
 
 WATCH_DAYS = 7
@@ -140,9 +141,15 @@ def remind(inc: dict, services: dict) -> None:
 
 
 def main() -> int:
-    services = load_json(DATA / "services.json", {})
+    services = common.load_services()
     incidents = load_json(STATE / "incidents.json", {})
-    for c in collect():
+    polite = Polite()
+    try:
+        discover(polite)   # ① 発見：手がかりを集める（AI なし）
+    except Exception as e:
+        log_event("error", stage="discover", error=str(e)[:300])
+        traceback.print_exc()
+    for c in collect(polite=polite, services=services):
         iid = f"{c['service_id']}-{sha(c['url'])}"
         incidents.setdefault(iid, {"id": iid, "service_id": c["service_id"], "url": c["url"],
                                    "title": c["title"], "published": now().date().isoformat(),
