@@ -120,3 +120,32 @@ class SourcesDataTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review202612Test(unittest.TestCase):
+    """2026-12 の見直し：過去30日の手がかりから調整した絞り込み。漏えいの見出しは落とさない。"""
+
+    LEAKS = ["「フコク生命お客さまマイページ」に不正アクセス、約52万人の顧客情報が漏えいした可能性",
+             "IT人材・案件のマッチングサービス「アサインナビ」でプログラム不具合、個人情報が第三者に取得された可能性",
+             "看護部の問い合わせフォームで個人情報が流出 - 広南病院",
+             "ウェブサイトで顧客の個人情報が流出 - モンベル",
+             "ビューカード会員サイト「VIEW’s NET」に不正アクセス、4,838件の個人情報が漏えい"]
+    NOT_LEAKS = ["漏えい等対応", "リーフレット(漏えい等報告)", "STOP！名簿流出", "個人情報ハンドブック（会員名簿）",
+                 "12/10・11開催「SamuraiDX 2026 冬」にHENNGEの石川祐樹氏が登壇 ～ DXを止めない不正アクセス対策とID管理を",
+                 "ランサム攻撃受け体制強化、YCC情報システムが「AI SOC」導入",
+                 "AI 攻撃基盤が消防・救急システムに不正アクセスし出動情報取得 ほか [Scan PREMIUM Monthly Executive Summary 2026年10月度]"]
+
+    def test_rules(self):
+        from pipeline import discover
+        for t in self.LEAKS:
+            self.assertTrue(discover.is_lead_title(t), t)
+        for t in self.NOT_LEAKS:
+            self.assertFalse(discover.is_lead_title(t), t)
+
+    def test_core_name_drops_service_words(self):
+        from pipeline.confirm import core_name
+        self.assertEqual(core_name("ニューバランス公式オンラインストア"), "ニューバランス")
+        self.assertEqual(core_name("ビューカード会員サイト"), "ビューカード")
+        self.assertEqual(core_name("株式会社六花亭オンラインショップ"), "六花亭")
+        self.assertEqual(core_name("ストア"), "ストア")                   # 残りが短すぎるときは外さない
+        self.assertEqual(core_name("株式会社 物語コーポレーション"), "物語コーポレーション")

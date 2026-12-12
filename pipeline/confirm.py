@@ -67,12 +67,18 @@ def nfkc(t: str) -> str:
     return unicodedata.normalize("NFKC", t or "")
 
 
+# 見出しの会社名の後ろに付くサービスの言い方（「〜公式オンラインストア」「〜会員サイト」）。公式ページは会社名で書くので外して照合する
+SERVICE_SUFFIX = re.compile(r"(公式)?(オンライン)?(ストア|ショップ|通販サイト|通販|ECサイト)$|(公式|会員|会員向け)(サイト|アプリ|ページ)$|公式$")
+
+
 def core_name(name: str) -> str:
-    """会社名の核（法人の種類・空白を除く）。照合用。"""
+    """会社名の核（法人の種類・空白・サービスの言い方を除く）。照合用。"""
     t = nfkc(name)
     for w in CORP_WORDS:
         t = t.replace(nfkc(w), "")
-    return re.sub(r"[\s・･、,.\-－()（）「」]", "", t)
+    t = re.sub(r"[\s・･、,.\-－()（）「」『』\"']", "", t)
+    s = SERVICE_SUFFIX.sub("", t)
+    return s if len(s) >= 2 else t
 
 
 def not_official(url: str) -> bool:
