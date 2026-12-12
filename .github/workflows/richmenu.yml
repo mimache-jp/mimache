@@ -1,0 +1,24 @@
+name: richmenu
+# リッチメニューを LINE に設定する（手動実行のみ）。まず execute をオフで実行して確認し、よければオンで実行する
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: "LINE に設定する（オフなら確認だけ）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  richmenu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+        run: |
+          if [ "${{ inputs.execute }}" = "true" ]; then python -m scripts.richmenu --execute; else python -m scripts.richmenu; fi
