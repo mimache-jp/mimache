@@ -3,8 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>みまチェ｜見舞金チェッカー</title>
-<meta name="description" content="登録したサービスで個人情報の漏えいや見舞金・補償の公式発表があったとき、LINEでお知らせするサービスです。">
+<title>みまチェ｜見舞金チェッカー｜漏えい・見舞金・補償の公式発表を LINE でお知らせ</title>
+<meta name="description" content="ふだん使っているサービスを登録しておくと、個人情報の漏えいや見舞金・補償・集団訴訟の公式発表があったとき、内容と出典のリンクを LINE でお知らせします。無料版あり。">
+<link rel="canonical" href="https://mimache-worker.mimache-support.workers.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="みまチェ｜見舞金チェッカー">
+<meta property="og:title" content="みまチェ｜漏えい・見舞金・補償の公式発表を LINE でお知らせ">
+<meta property="og:description" content="登録したサービスの漏えい・見舞金・補償の公式発表を、内容と出典のリンクで LINE にお知らせします。">
+<meta property="og:url" content="https://mimache-worker.mimache-support.workers.dev/">
+<meta property="og:image" content="https://mimache-worker.mimache-support.workers.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="みまチェ：使っているサービスの、漏えいと補償の公式発表を LINE で">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"WebSite","@id":"https://mimache-worker.mimache-support.workers.dev/#site","name":"みまチェ｜見舞金チェッカー","url":"https://mimache-worker.mimache-support.workers.dev/","inLanguage":"ja","description":"登録したサービスの個人情報の漏えい・見舞金・補償・集団訴訟の公式発表を LINE でお知らせするサービス"},
+{"@type":"Organization","@id":"https://mimache-worker.mimache-support.workers.dev/#org","name":"みまチェ","url":"https://mimache-worker.mimache-support.workers.dev/","logo":"https://mimache-worker.mimache-support.workers.dev/assets/og.png","email":"mimache.support@gmail.com"}
+]}
+</script>
 <link rel="stylesheet" href="/assets/ui.css">
 <style>
 main{max-width:760px;margin:0 auto;padding:0 18px 60px}
@@ -25,6 +43,11 @@ h2{font-size:22px;margin:40px 0 10px}
 .price th{width:38%;font-weight:700}
 footer{margin-top:44px;padding-top:16px;border-top:3px solid var(--teal);font-size:15px;color:var(--sub)}
 footer a{display:inline-block;margin:0 16px 8px 0;min-height:32px}
+.count{background:var(--card);border-radius:var(--r-l);padding:18px 20px;border-top:3px solid var(--teal)}
+.count p{margin:0}
+.count-label{font-weight:700}
+.count-num{font-size:54px;font-weight:700;color:var(--teal);line-height:1.2;margin:4px 0 6px!important}
+.count-num small{font-size:22px;margin-left:4px;color:var(--ink)}
 .notice{border-radius:var(--r-s);padding:10px 12px;margin-top:16px}
 #moved{background:#fff7d6;border:1px solid #e8d48a}
 #shutdown{background:#fdecea;border:1px solid #e3a59f}
@@ -54,6 +77,22 @@ fetch("/notice.json").then((r) => r.json()).then((n) => {
 <p class="lead">ふだん使っているサービスを登録しておくと、個人情報の漏えいや、見舞金・補償・集団訴訟について企業や公的機関の公式発表があったときに、その内容と出典のリンクを LINE でお知らせします。</p>
 <a class="btn" href="https://lin.ee/pvOxOCq">LINE で友だち追加</a>
 </section>
+
+<section id="count" class="count" hidden aria-live="polite">
+<p class="count-label">いま受付中と公表されている見舞金・補償</p>
+<p class="count-num"><span id="count-n"></span><small>件</small></p>
+<p class="fine">みまチェが確かめた各社の公式発表の件数です（<span id="count-date"></span>時点）。対象になるかどうかは、各社の案内で確認できます。</p>
+</section>
+<script>
+// 件数だけを表示する（金額の合計は出さない）。数は Worker の /open-count.json から
+fetch("/open-count.json").then((r) => r.json()).then((c) => {
+  if (typeof c.open !== "number") return;
+  const d = c.as_of.split("-").map(Number);
+  document.getElementById("count-n").textContent = c.open.toLocaleString("ja-JP");
+  document.getElementById("count-date").textContent = `${d[0]}年${d[1]}月${d[2]}日`;
+  document.getElementById("count").hidden = false;
+}).catch(() => {});
+</script>
 
 <h2>お知らせの見本</h2>
 <div class="sample">

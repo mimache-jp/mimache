@@ -88,3 +88,9 @@ export async function snsFile(env, path) {
     Object.entries(label).map(([k, l]) => `==== ${l} ====\r\n${(t[k] || "").replace(/\n/g, "\r\n")}`).join("\r\n\r\n") + "\r\n";
   return new Response("﻿" + body, { headers: { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${name}.txt"`, "cache-control": "no-store" } });
 }
+
+// トップページに出す件数（公開。件数と日付だけ。金額の合計は出さない）
+export async function openCount(env, now = new Date()) {
+  const n = (await openCompensations(env, now)).length;
+  return json({ open: n, as_of: jstDate(now) }, 200, { "cache-control": "max-age=600" });
+}

@@ -19,7 +19,7 @@ import { affiliateJoin } from "./affiliate.js";
 import { publicNotice, setShutdown } from "./shutdown.js";
 import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipeline.js";
 import { getStops, postStops } from "./stops.js";
-import { postSns, snsSource } from "./sns.js";
+import { openCount, postSns, snsSource } from "./sns.js";
 import { candidateResult, candidatesList } from "./candidates.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
@@ -50,6 +50,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/affiliate") return affiliateJoin(req, env);
   if (req.method === "GET" && p === "/survey.json") return json(survey, 200, { "cache-control": "max-age=300" });
   if (req.method === "GET" && p === "/notice.json") return publicNotice(env);
+  if (req.method === "GET" && p === "/open-count.json") return openCount(env);
   if (req.method === "GET" && (p === "/incidents" || p.startsWith("/incidents/"))) {
     const page = await serveArchive(p, env);
     if (page) return page;

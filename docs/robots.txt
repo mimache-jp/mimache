@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /liff/
+Disallow: /checkout/
+Disallow: /portal/
+Disallow: /design/
+
+Sitemap: https://mimache-worker.mimache-support.workers.dev/sitemap.xml

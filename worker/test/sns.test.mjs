@@ -47,3 +47,15 @@ test("週は月曜始まり（JST）", () => {
   assert.equal(weekKey(new Date("2026-12-13T14:59:00Z")), "2026-12-07");   // 日曜 23:59 JST
   assert.equal(weekKey(new Date("2026-12-13T15:00:00Z")), "2026-12-14");   // 月曜 0:00 JST
 });
+
+test("トップページの件数：受付中の見舞金・補償の件数と日付だけ（金額は出さない）", async () => {
+  const { env } = setup();
+  await add(env, "o1", "あり", "2099-01-31");
+  await add(env, "o2", "あり", null);
+  await add(env, "x", "あり", "2020-01-01");
+  const res = await route(new Request("https://w/open-count.json"), env);
+  const c = await res.json();
+  assert.equal(c.open, 2);
+  assert.match(c.as_of, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(Object.keys(c).sort(), ["as_of", "open"]);
+});
