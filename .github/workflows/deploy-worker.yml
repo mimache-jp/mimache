@@ -3,14 +3,19 @@ on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: ["worker/**"]
+    paths: ["worker/**", "config/**", "docs/**", "data/services.json", ".github/workflows/deploy-worker.yml"]
 concurrency:
   group: deploy-worker
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
   deploy:
+    needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: worker
@@ -21,11 +26,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
       - name: create tables
         run: npx --yes wrangler@4 d1 execute mimache --remote --file=schema.sql
+      - name: add new columns
+        run: |
+          grep -v '^[[:space:]]*--' migrations.sql | grep -v '^[[:space:]]*$' | while IFS= read -r stmt; do
+            if out=$(npx --yes wrangler@4 d1 execute mimache --remote --command "$stmt" 2>&1); then
+              echo "added: ${stmt:0:70}"
+            elif echo "$out" | grep -qi "duplicate column"; then
+              echo "exists: ${stmt:0:70}"
+            else
+              echo "$out"; exit 1
+            fi
+          done
       - name: deploy
-        run: npx --yes wrangler@4 deploy
+        # DRY_RUN は GitHub の Variables。"0" のときだけ利用者への配信が動く（未設定は試運転）
+        run: npx --yes wrangler@4 deploy --var "DRY_RUN:${{ vars.DRY_RUN || '1' }}"
       - name: put secrets
         env:
           LINE_CHANNEL_SECRET: ${{ secrets.LINE_CHANNEL_SECRET }}
@@ -34,9 +51,10 @@ jobs:
           DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
           OPERATOR_USER_ID: ${{ secrets.OPERATOR_USER_ID }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
         run: |
-          for name in LINE_CHANNEL_SECRET LINE_CHANNEL_TOKEN LINE_LOGIN_CHANNEL_ID DELIVER_TOKEN OPERATOR_USER_ID STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+          for name in LINE_CHANNEL_SECRET LINE_CHANNEL_TOKEN LINE_LOGIN_CHANNEL_ID DELIVER_TOKEN OPERATOR_USER_ID STRIPE_SECRET_KEY STRIPE_TEST_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" > /dev/null
