@@ -90,7 +90,7 @@ def read_and_decide(inc: dict, text: str, allowed: list[str], urgent: bool, call
 
 def deliver(inc: dict, kind: str, free: str, paid: str, rec: dict | None = None, **extra) -> None:
     if templates.lint(free, paid, extra.get("ask_text", ""), extra.get("answer_text", "")):
-        log_event("lint_blocked", incident=inc["id"], kind=kind)
+        log_event("lint_blocked", incident=inc["id"], message_kind=kind)
         return
     outbound.deliver(inc["id"], inc["service_id"], free, paid, kind=kind, record=rec, **extra)
     inc.setdefault("sent_kinds", []).append(kind)

@@ -305,3 +305,14 @@ class RemindTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DryRunLogTest(unittest.TestCase):
+    def test_dry_run_delivery_is_logged_without_error(self):
+        from pipeline import outbound
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(common, "STATE", Path(tmp)), \
+             mock.patch.dict("os.environ", {"DRY_RUN": "1", "DELIVER_TOKEN": "t", "WORKER_URL": "https://w.example"}):
+            self.assertEqual(outbound.deliver("i1", "example", "f", "p", kind="flash", record={}, big=True), {"dry_run": True})
+            line = json.loads((Path(tmp) / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual((line["kind"], line["message_kind"]), ("deliver_dry_run", "flash"))
