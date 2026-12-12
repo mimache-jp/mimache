@@ -1,0 +1,2 @@
+# PowerShell は Windows の改行で保存する（BOM つき UTF-8 で日本語が読める）
+*.ps1 text eol=crlf
