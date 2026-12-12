@@ -237,7 +237,7 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
     path = common.STATE / "leads.json"
     state = load_json(path, {})
     leads = state.get("leads", {})
-    fresh = [(lid, l) for lid, l in leads.items() if l.get("status") == "new"]
+    fresh = sorted(((lid, l) for lid, l in leads.items() if l.get("status") == "new"), key=lambda x: x[1]["first_seen"])
     if fresh:
         classify(fresh, call)
     added = []

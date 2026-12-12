@@ -27,12 +27,19 @@ class Pages:
 
 
 def fake_call(classify_items=None, search_urls=None):
+    """classify_items：見出しの一部 → 仕分け結果。"""
     calls = []
 
     def call(model, system, user, purpose, **kw):
         calls.append(purpose)
         if purpose == "classify":
-            return {"content": [{"type": "text", "text": json.dumps({"items": classify_items or []}, ensure_ascii=False)}]}
+            items = []
+            for line in user.splitlines()[1:]:
+                i, title = line.split(". ", 1)
+                for key, x in (classify_items or {}).items():
+                    if key in title:
+                        items.append({**x, "i": int(i)})
+            return {"content": [{"type": "text", "text": json.dumps({"items": items}, ensure_ascii=False)}]}
         if purpose == "search":
             return {"content": [{"type": "web_search_tool_result",
                                  "content": [{"type": "web_search_result", "url": u, "title": "x"} for u in (search_urls or [])]}]}
@@ -71,7 +78,7 @@ class ConfirmTest(unittest.TestCase):
                                                           '<a href="https://x.com/mihon">X</a>',
                        "https://www.mihon.co.jp/news/owabi.html": LEAK_PAGE,
                        "https://www.mihon.co.jp/": "<title>株式会社見本商事</title>"})
-        call = fake_call([{"i": 0, "leak": True, "company": "株式会社見本商事", "kind": "company"}])
+        call = fake_call({"見本商事": {"leak": True, "company": "株式会社見本商事", "kind": "company"}})
         services = dict(SERVICES)
         incidents = {}
         with mock.patch("pipeline.outbound.notify_operator") as notify:
@@ -94,7 +101,7 @@ class ConfirmTest(unittest.TestCase):
         self.lead("通販サイトに不正アクセス - サンプル通販", "https://www.security-next.com/2")
         pages = Pages({"https://www.security-next.com/2": '<a href="https://fake-sample-shop.example/owabi">発表</a>',
                        "https://www.sample-shop.co.jp/info/1": SHOP_PAGE})
-        call = fake_call([{"i": 0, "leak": True, "company": "サンプル通販", "kind": "company"}],
+        call = fake_call({"サンプル通販": {"leak": True, "company": "サンプル通販", "kind": "company"}},
                          ["https://fake-sample-shop.example/owabi", "https://www.sample-shop.co.jp/info/1"])
         incidents = {}
         added = confirm.confirm(pages, dict(SERVICES), incidents, T, call)
@@ -104,9 +111,9 @@ class ConfirmTest(unittest.TestCase):
     def test_lead_without_official_page_is_never_an_incident_and_is_dropped_after_48h(self):
         lid = self.lead("顧客情報が流出か - 見本商事", "https://www.security-next.com/3")
         pages = Pages({"https://www.security-next.com/3": "<p>本文</p>"})
-        call = fake_call([{"i": 0, "leak": True, "company": "見本商事", "kind": "company"}], [])
+        call = fake_call({"見本商事": {"leak": True, "company": "見本商事", "kind": "company"}}, [])
         incidents = {}
-        for h in range(0, 51, 3):
+        for h in range(0, 52, 3):
             confirm.confirm(pages, dict(SERVICES), incidents, T + timedelta(hours=h), call)
         self.assertEqual(incidents, {})
         self.assertEqual(self.leads()[lid]["status"], "discarded")
@@ -117,7 +124,7 @@ class ConfirmTest(unittest.TestCase):
         pages = Pages({"https://www.security-next.com/4": '<a href="https://www.other.co.jp/a">x</a>',
                        "https://www.other.co.jp/a": "<p>株式会社ほかの会社 個人情報の流出について</p>",
                        "https://www.other.co.jp/": "<p>ほかの会社</p>"})
-        call = fake_call([{"i": 0, "leak": True, "company": "見本商事", "kind": "company"}], [])
+        call = fake_call({"見本商事": {"leak": True, "company": "見本商事", "kind": "company"}}, [])
         incidents = {}
         confirm.confirm(pages, dict(SERVICES), incidents, T, call)
         self.assertEqual(incidents, {})
@@ -125,8 +132,8 @@ class ConfirmTest(unittest.TestCase):
     def test_not_leak_and_government_leads_are_not_checked(self):
         a = self.lead("「Chrome」の新しい版 - 見本", "https://www.security-next.com/5")
         b = self.lead("市の委託先でランサム被害 - 見本市", "https://www.security-next.com/6")
-        call = fake_call([{"i": 0, "leak": False, "company": None, "kind": "other"},
-                          {"i": 1, "leak": True, "company": "見本市", "kind": "government"}])
+        call = fake_call({"Chrome": {"leak": False, "company": None, "kind": "other"},
+                          "ランサム": {"leak": True, "company": "見本市", "kind": "government"}})
         pages = Pages({})
         confirm.confirm(pages, dict(SERVICES), {}, T, call)
         self.assertEqual(self.leads()[a]["status"], "not_leak")
