@@ -4,7 +4,8 @@ import { reply, text } from "./line.js";
 import { answerPostback, editQuestion, maybeAsk, settingsMenu, survey } from "./survey.js";
 import { deleteUserStatements } from "./retention.js";
 import { trialUsed } from "./checkout.js";
-import { config, portalUrl } from "./config.js";
+import { config } from "./config.js";
+import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
@@ -74,7 +75,8 @@ async function handle(env, ev, uid, ctx) {
 // リッチメニューのボタンは文字を送る形。button: 自分でボタンを押した返事なら true（アンケートを1問添えてよい）
 export async function answerMenu(env, uid, raw) {
   const t = raw.trim();
-  const portal = portalUrl() || `（準備中です。お問い合わせ：${config.contact_email}）`;
+  // 解約・お支払い方法の変更：LIFF のページで LINE のログインを確かめてから、Stripe の画面（ログイン不要）を開く
+  const portal = `${liffUrl()}/account.html`;
   const one = (s, button = false, event = null) => ({ messages: [text(s)], button, event });
   if (t === "ユーザーID") {
     // 本人のIDだけを返す（運営者が自分のIDを OPERATOR_USER_ID に設定するため）
@@ -123,7 +125,9 @@ export async function answerMenu(env, uid, raw) {
   }
   if (t.includes("解約")) {
     await menu("cancel");
-    return one(`解約・お支払い方法の変更はこちらから、いつでもできます：${portal}`, true);
+    const u = await env.DB.prepare("SELECT plan, stripe_customer FROM users WHERE user_id = ?").bind(uid).first();
+    if (!u || u.plan !== "paid" || !u.stripe_customer) return one(`${NO_CONTRACT}無料版は、解約の手続きなしでお使いいただけます。`, true);
+    return one(`解約・お支払い方法の変更はこちらから、いつでもできます（メールアドレスやパスワードの入力は要りません）：${portal}`, true);
   }
   if (t.includes("サービス")) {
     await menu("services");

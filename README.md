@@ -45,7 +45,7 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
       「無料期間が終わる前のお知らせ」と「更新前のお知らせ（年払い）」を送る設定にする（API では変えられません）。
       あわせて、支払い成功・返金のメールを顧客に送る設定をオンにする
 - [ ] **テストの鍵を入れて設定を作る**：`scripts\secrets.ps1 STRIPE_TEST_SECRET_KEY` → Actions → `stripe-setup`（mode：test）→ Run workflow。
-      LINE のメニュー「プラン」から、Stripe のテスト用カードで申し込み・解約まで試す。解約後にもう一度申し込むと、確認画面に「今回は無料期間なし」と出て、Stripe の画面でもすぐ請求になることを確かめる
+      LINE のメニュー「プラン」から、Stripe のテスト用カードで申し込み、メニューの「解約」から（メールアドレスの入力なしで）解約まで試す。解約後にもう一度申し込むと、確認画面に「今回は無料期間なし」と出て、Stripe の画面でもすぐ請求になることを確かめる
 - [ ] **本番に切り替える**：本番の鍵を `scripts\secrets.ps1 STRIPE_SECRET_KEY` で入れ → Actions → `stripe-setup`（mode：live）→ Run workflow
 
 ### 法務文書

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>解約・お支払い方法の変更｜みまチェ</title>
+<style>
+body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:19px;margin:8px 0 4px}
+.box{background:#fff;border-radius:12px;padding:14px 16px;margin:12px 0;line-height:1.7;font-size:15px}
+.note{font-size:13px;color:#4d615c;line-height:1.6}
+button{width:100%;min-height:50px;border:none;border-radius:25px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:10px 0 6px}
+button[hidden]{display:none}
+a{color:#1f6f5c}
+</style>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+</head>
+<body>
+<main>
+  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（Stripe への移動はしません）</p>
+  <h1>解約・お支払い方法の変更</h1>
+  <div class="box" id="msg" role="status">LINE のログインを確認しています…</div>
+  <button id="retry" hidden>もう一度開く</button>
+  <p class="note">LINE のログインで本人を確かめてから、Stripe の手続きの画面を開きます。メールアドレスやパスワード、カード番号をここでお聞きすることはありません。解約しても、支払い済みの期間の終わりまで使えます（日割り・月割りの返金はありません）。</p>
+  <p class="note"><a href="/legal/terms.html">利用規約</a>・<a href="/legal/tokushoho.html">特定商取引法に基づく表記</a></p>
+</main>
+<script>
+// 設定は /config.json（元は config/public.json）。Stripe の画面の URL は、本人確認のあと Worker が作る（/api/portal）
+const msg = document.getElementById("msg"), retry = document.getElementById("retry");
+const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
+
+async function open(idToken) {
+  retry.hidden = true;
+  msg.textContent = "Stripe の手続きの画面を用意しています…";
+  try {
+    const r = await fetch("/api/portal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
+    const out = await r.json().catch(() => ({}));
+    if (r.ok && out.url) { msg.textContent = "Stripe の画面を開いています…"; location.replace(out.url); return; }
+    msg.textContent = out.message || "手続きの画面を開けませんでした。時間をおいてもう一度お試しください。";
+    if (r.status >= 500) retry.hidden = false;
+  } catch (e) {
+    msg.textContent = "通信できませんでした。時間をおいてもう一度お試しください。";
+    retry.hidden = false;
+  }
+}
+
+(async () => {
+  if (PREVIEW) {
+    document.getElementById("preview").hidden = false;
+    msg.textContent = "（プレビュー）ここで本人確認のあと、Stripe の手続きの画面へ移ります。";
+    return;
+  }
+  try {
+    const config = await (await fetch("/config.json")).json();
+    await liff.init({ liffId: config.liff_id });
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    const idToken = liff.getIDToken() || "";
+    if (!idToken) { msg.textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。"; return; }
+    retry.addEventListener("click", () => open(idToken));
+    await open(idToken);
+  } catch (e) {
+    msg.textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。";
+  }
+})();
+</script>
+</body>
+</html>

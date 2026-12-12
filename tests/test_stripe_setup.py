@@ -111,6 +111,7 @@ class StripeSetupTest(unittest.TestCase):
             self.assertTrue(c["stripe"]["test"]["price_annual"].startswith("id"))
             self.assertNotIn("payment_link_annual", c["stripe"]["test"])
             self.assertTrue(c["stripe"]["test"]["portal_url"].startswith("https://billing.stripe.com/"))
+            self.assertTrue(c["stripe"]["test"]["portal_configuration"].startswith("id"))
 
 
 if __name__ == "__main__":

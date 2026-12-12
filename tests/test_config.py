@@ -32,7 +32,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(legal["email"], CONFIG["contact_email"])
 
     def test_liff_pages_read_config(self):
-        for name in ("index.html", "plan.html"):
+        for name in ("index.html", "plan.html", "account.html"):
             t = (ROOT / "docs" / "liff" / name).read_text(encoding="utf-8")
             self.assertIn('fetch("/config.json")', t)
             self.assertNotIn(CONFIG["liff_id"], t)

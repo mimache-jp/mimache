@@ -146,13 +146,14 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
     else:
         call("POST", f"/webhook_endpoints/{hooks[0]['id']}", {"enabled_events": EVENTS})
     return {"created": created, "deactivated": deactivated, "price_monthly": price_ids["monthly"], "price_annual": price_ids["annual"],
-            "portal_url": (portal.get("login_page") or {}).get("url") or "", "webhook_secret": secret}
+            "portal_url": (portal.get("login_page") or {}).get("url") or "", "portal_configuration": portal.get("id") or "",
+            "webhook_secret": secret}
 
 
 def write_config(mode: str, result: dict, path: Path | None = None) -> bool:
     path = path or CONFIG_PATH
     conf = json.loads(path.read_text(encoding="utf-8"))
-    new = {k: result[k] for k in ("price_monthly", "price_annual", "portal_url")}
+    new = {k: result[k] for k in ("price_monthly", "price_annual", "portal_url", "portal_configuration")}
     changed = conf["stripe"].get(mode) != new or conf["stripe"]["active"] != mode
     conf["stripe"][mode] = new
     conf["stripe"]["active"] = mode
@@ -185,6 +186,7 @@ def main(argv=None) -> int:
     print(f"月払いの価格ID：{r['price_monthly']}")
     print(f"年払いの価格ID：{r['price_annual']}")
     print(f"ポータル：{r['portal_url']}")
+    print(f"ポータルの設定ID：{r['portal_configuration'] or '（なし）'}")
     print("Webhook の署名シークレット：" + ("新しく作成（GitHub Secrets に保存します）" if r["webhook_secret"] else "作成済みのものを使う"))
     print("config/public.json：" + ("更新" if changed else "変更なし"))
     return 0

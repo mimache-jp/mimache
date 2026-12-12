@@ -29,6 +29,14 @@ class LiffTest(unittest.TestCase):
         t = (LIFF / "index.html").read_text(encoding="utf-8")
         self.assertIn("パスワードは一切お聞きしません", t)
 
+    def test_account_page_opens_portal_only_after_line_login(self):
+        t = (LIFF / "account.html").read_text(encoding="utf-8")
+        self.assertIn("liff.getIDToken()", t)
+        self.assertIn('fetch("/api/portal"', t)
+        self.assertNotIn("billing.stripe.com", t)  # ログイン画面のURLは使わない
+        self.assertIn("パスワード", t)
+        self.assertLess(t.index("if (PREVIEW)"), t.index("liff.init("))
+
 
 if __name__ == "__main__":
     unittest.main()
