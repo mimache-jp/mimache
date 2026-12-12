@@ -13,6 +13,7 @@ import costs from "../../config/costs.json" with { type: "json" };
 import { stopsForDashboard } from "./stops.js";
 import { candidatesForDashboard } from "./candidates.js";
 import { affiliateDashboard, markPaid, payouts, payoutsCsv } from "./affiliate.js";
+import { snsFile, snsList } from "./sns.js";
 
 export const LINK_MINUTES = 10;
 const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -184,6 +185,7 @@ ${lineSection(d.line)}
 ${trackingSection(d.tracking, names)}
 ${planFunnelSection(d.plans)}
 ${affiliateSection(d.affiliate, d.affiliatePay, qs)}
+${snsSection(d.sns, qs)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -224,6 +226,8 @@ export async function admin(req, env) {
   // 紹介報酬の支払い一覧（既定は今月15日払い）。?pay_month=YYYY-MM で別の月
   const pm = /^\d{4}-\d{2}$/.test(url.searchParams.get("pay_month") || "") ? url.searchParams.get("pay_month") : jstMonth();
   d.affiliatePay = { month: pm, list: await payouts(env, pm) };
+  d.sns = await snsList(env);
+  if (url.pathname.startsWith("/admin/sns/")) return (await snsFile(env, url.pathname)) || notFound();
   const html = (body) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   const csv = (body, name) => new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
   if (url.pathname === "/admin") return html(renderDashboard(d, qs));
@@ -425,4 +429,16 @@ export async function adminPost(req, env) {
   if (!r.ok) return new Response(JSON.stringify(r), { status: 400, headers: { "content-type": "application/json; charset=utf-8" } });
   const qs = `exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`;
   return new Response(null, { status: 303, headers: { location: `/admin?${qs}&pay_month=${month}#affiliate`, "cache-control": "no-store" } });
+}
+
+// ---- SNS 投稿の素材（自動では投稿しない） ----
+export function snsSection(list, qs) {
+  if (!list) return "";
+  const kind = { weekly: "週1回", new: "新しい発表" };
+  const rows = list.map((r) => `<tr><td>${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td>${esc(kind[r.kind] || r.kind)}</td><td>${esc(r.title)}</td>` +
+    `<td><a href="/admin/sns/${r.id}.txt?${esc(qs)}">投稿文の案</a>・<a href="/admin/sns/${r.id}.png?${esc(qs)}">画像</a></td></tr>`).join("");
+  return `<section id="sns"><h2>SNS 投稿の素材</h2>
+<table><tr><th>作成</th><th>きっかけ</th><th>内容</th><th>ダウンロード</th></tr>${rows || `<tr><td colspan="4">まだありません（毎週月曜の朝と、見舞金・補償の新しい発表があったときに作ります）</td></tr>`}</table>
+<p class="foot">自動では投稿しません。内容は公式発表の事実と出典だけです。投稿する前に、出典のページを開いて内容を確かめてください。</p>
+</section>`;
 }

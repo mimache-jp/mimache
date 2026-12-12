@@ -342,3 +342,13 @@ CREATE TABLE IF NOT EXISTS affiliate_payouts (
   paid_at TEXT NOT NULL,
   PRIMARY KEY (code, month)
 );
+
+-- SNS 投稿の素材（投稿文の案と Instagram 用の画像）。運営者がダッシュボードからダウンロードする。新しい20件だけ残す
+CREATE TABLE IF NOT EXISTS sns_materials (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  kind TEXT NOT NULL,                     -- weekly（週1回）／new（新しい見舞金・補償の発表）
+  title TEXT NOT NULL,
+  texts TEXT NOT NULL,                    -- JSON：instagram・threads・x・tiktok
+  image TEXT                              -- PNG（base64）
+);

@@ -1,0 +1,43 @@
+name: sns
+# SNS 投稿の素材（投稿文の案と Instagram 用の画像）を作り、ダッシュボードに預ける。自動では投稿しない。
+# 1時間ごとに、週1回（月曜の朝7時以降）の分と、見舞金・補償の新しい公式発表があるかを調べ、あれば作る。
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto（いつもどおり）／weekly（週1回の分を今すぐ）／new（新しい発表の分だけ）"
+        type: choice
+        options: [auto, weekly, new]
+        default: auto
+permissions:
+  contents: read
+concurrency:
+  group: sns
+  cancel-in-progress: false
+jobs:
+  sns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      MODE: ${{ inputs.mode || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: check
+        id: check
+        run: |
+          if [ -z "$DELIVER_TOKEN" ]; then echo "need=0" >> "$GITHUB_OUTPUT"; echo "準備前のため実行しません"; exit 0; fi
+          python -m pipeline.sns --mode "$MODE" --check
+      - name: fonts and image library
+        if: steps.check.outputs.need == '1'
+        run: |
+          sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
+          pip install -q --only-binary=:all: "pillow==11.1.0"
+      - name: make
+        if: steps.check.outputs.need == '1'
+        run: python -m pipeline.sns --mode "$MODE"
