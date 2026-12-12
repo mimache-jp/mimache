@@ -11,6 +11,7 @@ import { deliver, notifyOperator } from "./deliver.js";
 import { stats } from "./stats.js";
 import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
+import { health } from "./health.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
 
@@ -24,6 +25,7 @@ export async function route(req, env, ctx) {
   const p = new URL(req.url).pathname;
   if (req.method === "GET" && p === "/services.json") return servicesJson();
   if (req.method === "GET" && p === "/config.json") return configJson();
+  if (req.method === "GET" && p === "/health") return health(env);
   if (req.method === "POST" && p === "/line/webhook") return lineWebhook(req, env, ctx);
   if (req.method === "POST" && p === "/stripe/webhook") return stripeWebhook(req, env);
   if (req.method === "POST" && p === "/api/me") return me(req, env);

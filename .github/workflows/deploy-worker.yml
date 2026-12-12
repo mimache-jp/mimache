@@ -16,6 +16,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      reason: ${{ steps.check.outputs.reason }}
     defaults:
       run:
         working-directory: worker
@@ -68,3 +70,47 @@ jobs:
               echo "skip (not set yet): $name"
             fi
           done
+      - name: check after deploy
+        # 公開後の自動確認：/health、/services.json、/liff/ が取れるか
+        id: check
+        run: |
+          W=$(jq -r .worker_url ../config/public.json)
+          fail() { echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
+          sleep 5
+          h=$(curl -sS --max-time 20 "$W/health") || fail "/health に応答がありません"
+          [ "$(echo "$h" | jq -r .ok)" = "true" ] || fail "/health が異常です（$(echo "$h" | jq -c '{db, missing}')）"
+          n=$(curl -fsS --max-time 20 "$W/services.json" | jq length) || fail "/services.json を取得できません"
+          [ "$n" -gt 0 ] || fail "/services.json が空です"
+          curl -fsSL --max-time 20 "$W/liff/" | grep -q "liff" || fail "/liff/ を取得できません"
+          echo "health: $(echo "$h" | jq -c .)"
+          echo "services.json: $n 件 / liff: OK"
+
+  # 結果（成功／失敗と理由の1行）を運営者の LINE に送る
+  notify:
+    needs: [test, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: push to operator
+        env:
+          LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          OPERATOR_USER_ID: ${{ secrets.OPERATOR_USER_ID }}
+          TEST: ${{ needs.test.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          REASON: ${{ needs.deploy.outputs.reason }}
+        run: |
+          sha="${GITHUB_SHA::7}"
+          if [ "$TEST" = "success" ] && [ "$DEPLOY" = "success" ]; then
+            msg="【みまチェ】公開しました（$sha）。自動確認：テスト・/health・/services.json・/liff/ すべてOK"
+          elif [ "$TEST" != "success" ]; then
+            msg="【みまチェ】テストが通らなかったため公開していません（$sha）。GitHub の Actions を確認してください"
+          else
+            msg="【みまチェ】公開に失敗しました（$sha）：${REASON:-デプロイの途中の手順で失敗しました。Actions のログを確認してください}"
+          fi
+          echo "$msg"
+          if [ -z "$LINE_CHANNEL_TOKEN" ] || [ -z "$OPERATOR_USER_ID" ]; then echo "LINE の鍵が未設定のため送りません"; exit 0; fi
+          jq -n --arg to "$OPERATOR_USER_ID" --arg t "$msg" '{to: $to, messages: [{type: "text", text: $t}]}' |
+            curl -fsS -X POST https://api.line.me/v2/bot/message/push \
+              -H "Authorization: Bearer $LINE_CHANNEL_TOKEN" -H "content-type: application/json" -d @- > /dev/null
+          echo "送りました"
