@@ -34,9 +34,9 @@ test("有料の人の見舞金はすぐ、無料の人と漏えい速報は19時
 test("19時：1人1回の push に順位の高い順で5個まで。同じ中身の人はまとめて送る", async () => {
   const { env, sent } = setup();
   await users(env, [["f1", "free"], ["f2", "free"], ["f3", "free"]]);
-  for (let i = 0; i < 3; i++) await route(post("/api/deliver", deliverBody("leak", `L${i}`), auth), env);   // 漏えい速報は月1通まで → 1件
+  for (let i = 0; i < 3; i++) await route(post("/api/deliver", deliverBody("leak", `L${i}`), auth), env);   // 漏えい速報は月1通まで → 1人1件
+  await env.DB.prepare("DELETE FROM user_services WHERE user_id = 'f3'").run();   // f3 は漏えい速報だけ
   for (let i = 0; i < 6; i++) await route(post("/api/deliver", deliverBody("alert", `A${i}`), auth), env);
-  await env.DB.prepare("DELETE FROM user_services WHERE user_id = 'f3'").run();
   await route(post("/api/deliver", deliverBody("reminder_free", "A0"), auth), env);   // f1・f2 だけ
   const r = await flushOutbox(env, new Date("2026-12-12T10:00:00Z"));
   assert.equal(r.users, 3);
@@ -46,9 +46,9 @@ test("19時：1人1回の push に順位の高い順で5個まで。同じ中身
   assert.equal(both.body.messages.length, 5);
   assert.deepEqual(both.body.messages.map((x) => x.text), ["free-alert-A0", "free-alert-A1", "free-alert-A2", "free-alert-A3", "free-alert-A4"]);
   const left = (await env.DB.prepare("SELECT status, COUNT(*) n FROM outbox GROUP BY status ORDER BY status").all()).results;
-  assert.deepEqual(left.map((x) => [x.status, x.n]), [["sent", 15], ["skipped", 10]]);
+  assert.deepEqual(left.map((x) => [x.status, x.n]), [["sent", 11], ["skipped", 6]]);
   const d = await env.DB.prepare("SELECT * FROM deliveries WHERE kind = 'batch_p2'").first();
-  assert.equal(d.messages, 3);                                   // 吹き出しが5個でも1人1通
+  assert.equal(d.messages, 2);                                   // 吹き出しが5個でも1人1通
   assert.equal((await flushOutbox(env)).users, 0);
 });
 
@@ -137,7 +137,7 @@ test("プランの勧め：下位で足りる月が2か月続いたら下げる"
 });
 
 test("プランの勧め：5か月目以降、LINE の費用が MRR の40%超で元が取れない月が2か月続いたら節約モード", () => {
-  const args = { ...base, current: "light", need: { 1: 100, 2: 3000, 3: 500, 4: 0 }, freeCount: 50, mrr: 6000 };
+  const args = { ...base, current: "light", need: { 1: 100, 2: 3000, 3: 500, 4: 0 }, freeCount: 20, mrr: 6000 };
   const first = recommend(args);
   assert.equal(first.saving_mode, undefined);
   const second = recommend({ ...args, unprofitableStreak: first.unprofitableStreak });
