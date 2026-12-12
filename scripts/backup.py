@@ -1,6 +1,6 @@
 """D1 のバックアップ（Actions の backup・restore から使う）。
 
-  python -m scripts.backup slot           … 今週の保存先の番号（0〜7。ISO 週番号 % 8。8週分が順に上書きされる）
+  python -m scripts.backup slot           … 今週の保存先の番号（0〜7。2024-01-01（月）からの週の数 % 8。8週分が順に上書きされる）
   python -m scripts.backup check FILE     … 書き出したファイルに、ユーザーID以外の個人情報らしきものがないか調べる
                                              （見つけたら止める。見つけた値そのものはログに出さない）
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 from pipeline.common import CONFIG
 
 SLOTS = 8
+EPOCH_MONDAY = date(2024, 1, 1)   # 月曜日
 JST = timezone(timedelta(hours=9))
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 CARD = re.compile(r"(?<!\d)(?:\d[ -]?){15,16}(?!\d)")
@@ -24,7 +25,8 @@ ALLOWED_EMAILS = {CONFIG["contact_email"]}
 
 def slot(d: date | None = None) -> int:
     d = d or datetime.now(JST).date()
-    return d.isocalendar()[1] % SLOTS
+    # ISO の週番号は年が変わると1に戻る（53週の年もある）ので、決まった月曜日からの週の数で数える
+    return ((d - EPOCH_MONDAY).days // 7) % SLOTS
 
 
 def find_personal(text: str) -> dict[str, int]:

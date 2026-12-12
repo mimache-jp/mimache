@@ -50,9 +50,10 @@ class BackupContentTest(unittest.TestCase):
 
 class RotationTest(unittest.TestCase):
     def test_eight_weekly_slots(self):
+        for start in (date(2026, 12, 14), date(2027, 12, 20), date(2026, 3, 2)):   # 年をまたいでも（2026年は53週ある）
+            slots = [backup.slot(start + timedelta(weeks=i)) for i in range(8)]
+            self.assertEqual(sorted(slots), list(range(8)))       # 8週で全部の枠を1回ずつ使い、9週目に一番古いものを上書き
         start = date(2026, 12, 14)
-        slots = [backup.slot(start + timedelta(weeks=i)) for i in range(8)]
-        self.assertEqual(sorted(slots), list(range(8)))           # 8週で全部の枠を1回ずつ使い、9週目に一番古いものを上書き
         self.assertEqual(backup.slot(start), backup.slot(start + timedelta(days=6)))
 
 
