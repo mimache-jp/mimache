@@ -74,6 +74,7 @@ def main() -> int:
     from pipeline.run import polite, read_and_judge
     with mock.patch.object(common, "STATE", tmp / "state"):
         before = ai.used()
+        print(f"今月の検索：{before['searches']}回（上限 {ai.limits()['searches']}回・残り {ai.searches_left()}回）・今月の AI 費用：約 {before['usd']:.2f} ドル（上限 {ai.limits()['month_usd']} ドル）")
         incidents = {}          # 取り込み済みの事案（運営者・検索の分）から答えを借りない
         for key in [k for k in args.cases.split(",") if k in CASES]:
             case = dict(CASES[key])

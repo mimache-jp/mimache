@@ -98,6 +98,9 @@ class RulesTest(Base):
         self.assertEqual(official.resolve_domains("株式会社ためし", [], {}, search=lambda c: two)[:2], (["tameshi.co.jp"], "search"))
         one = res([("tameshi.co.jp", "株式会社ためし"), ("other.co.jp", "別の会社")])
         self.assertEqual(official.resolve_domains("株式会社ためし2", [], {}, search=lambda c: one)[:2], ([], None))   # 確信が低い
+        sky = res([("skyticket.jp", "skyticket（スカイチケット）格安航空券"), ("ota-matome.example", "skyticket の評判")])
+        self.assertEqual(official.resolve_domains("株式会社アドベンチャー", ["skyticket"], {}, search=lambda c: sky)[:2],
+                         (["skyticket.jp"], "search"))                                          # 英字の別名がドメインの名前そのもの
 
     def test_pending_schedule(self):
         first = T.isoformat()

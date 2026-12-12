@@ -40,7 +40,7 @@ REASONS = {
 # 本文を直接読めないときに、検索結果の引用で確かめる理由
 FALLBACK = {"blocked", "timeout", "robots", "js", "pdf"}
 MIN_CHARS = 50
-SEARCHES_PER_CASE_PER_DAY = 1
+SEARCHES_PER_CASE_PER_DAY = 2          # 公式ドメインを決める検索1回＋公式ページの引用を探す検索1回
 MAX_PENDING_PER_RUN = 3
 MAX_LISTS = 6
 GIVE_UP_DAYS = 90
@@ -140,24 +140,29 @@ def remember_domain(company: str, url: str, by: str) -> None:
         save_json(spath(DOMAINS), store)
 
 
-def domains_from_search(company: str, res: dict) -> list[str]:
-    """検索結果のうち、題名に会社名（の核）があるページのドメイン。同じドメインが2件以上あるときだけ使う（確信が低いものは使わない）。"""
+def domains_from_search(company: str, res: dict, aliases: list[str] | None = None) -> list[str]:
+    """検索結果のうち、題名に会社名・別名（の核）があるページのドメイン。確信が低いものは使わない：
+    同じドメインが2件以上あるとき、または英字の別名がドメインの名前そのもの（skyticket → skyticket.jp）のときだけ。"""
     from .confirm import core_name, not_official
-    key = core_name(company)
+    keys = [k for k in {core_name(n) for n in [company, *(aliases or [])]} if len(k) >= 2]
+    ascii_names = {re.sub(r"[^a-z0-9]", "", k.lower()) for k in keys if re.fullmatch(r"[A-Za-z0-9 .\-]+", k)}
     counts: dict[str, int] = {}
+    exact = set()
     for block in res.get("content") or []:
         if block.get("type") != "web_search_tool_result" or not isinstance(block.get("content"), list):
             continue
         for r in block["content"]:
             url, title = (r or {}).get("url") or "", (r or {}).get("title") or ""
-            if not url.startswith("https://") or not_official(url) or key not in core_name(title):
+            if not url.startswith("https://") or not_official(url) or not any(k in core_name(title) for k in keys):
                 continue
             d = verify.registrable_domain(url)
             counts[d] = counts.get(d, 0) + 1
-    return [d for d, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2][:1]
+            if d.split(".")[0] in ascii_names:
+                exact.add(d)
+    return [d for d, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2 or d in exact][:1]
 
 
-DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。ウェブ検索を1回だけ使い、組織名で検索してください。返事は「見つかった」か「見つからない」だけで構いません。"""
+DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。必ずウェブ検索を1回使い、組織名で検索してください。返事は「見つかった」か「見つからない」だけで構いません。"""
 
 
 def resolve_domains(company: str, aliases: list[str], services: dict, incidents: dict | None = None,
@@ -185,18 +190,32 @@ def resolve_domains(company: str, aliases: list[str], services: dict, incidents:
     except Exception as e:
         log_event("domain_search_error", error=str(e)[:200])
         return [], None, None
-    found = domains_from_search(company, res or {})
+    found = domains_from_search(company, res or {}, aliases)
     if found:
         return found, "search", None
     return [], None, None
 
 
-def search_domain(company: str, call=None) -> dict:
+def search_domain(company: str, call=None, aliases: list[str] | None = None) -> dict:
     from . import ai
+    if ai.searches_left() <= 0:
+        return {}
     call = call or ai.call
     tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1}]
-    return call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, f"組織名：{company}\n検索の例：{company} 公式サイト", purpose="search",
-                max_tokens=200, tools=tools)
+    names = "・".join([company, *(aliases or [])][:3])
+    res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, f"組織名：{names}\n検索の例：{company} 公式サイト", purpose="search",
+               max_tokens=200, tools=tools)
+    LAST["domain_results"] = len(verify.search_result_urls(res))
+    return res
+
+
+LAST: dict = {}      # 直前の検索の件数（診断の表示用）
+
+
+def search_note() -> str:
+    if LAST.get("over"):
+        return "（検索の月の上限に達している）"
+    return f"（検索結果 {LAST.get('results', 0)}件・公式ドメインの引用 {LAST.get('cites', 0)}か所）" if "results" in LAST else ""
 
 
 # ---- 運営者が取り込んだ URL の形を覚える（その会社の次の報から自動で拾う） ----
@@ -309,26 +328,30 @@ def find_notices(polite, lists: list[str], domains: list[str], names: list[str],
 # ---- 検索結果の引用で確かめる ----
 
 SEARCH_SYSTEM = """あなたは、ある組織が自社の公式サイトに出した個人情報の漏えいのお知らせを確かめる係です。
-ウェブ検索を使い（最大2回）、指定された組織の公式サイト上のお知らせ（お詫び・お知らせ・第◯報・PDF）を探してください。見つかったら、漏えいの内容、見舞金・補償の有無と額、申請の要否と期限、対象者、件数が書かれた箇所を、検索結果から引用して短く答えてください。見つからなければ「見つからない」とだけ答えてください。"""
+必ずウェブ検索を使い（最大2回。組織名・サービス名と「不正アクセス」「お詫び」などで）、指定された組織の公式サイト上のお知らせ（お詫び・お知らせ・第◯報・PDF）を探してください。見つかったら、漏えいの内容、見舞金・補償の有無と額、申請の要否と期限、対象者、件数が書かれた箇所を、検索結果から引用して短く答えてください。見つからなければ「見つからない」とだけ答えてください。"""
 
 
-def search_cited(company: str, domains: list[str], title: str = "", url: str | None = None, call=None) -> tuple[str | None, str, list[dict]]:
+def search_cited(company: str, domains: list[str], title: str = "", url: str | None = None, call=None, aliases: list[str] | None = None) -> tuple[str | None, str, list[dict]]:
     """公式ドメインだけを検索し、API が切り出した引用のうち、漏えいの語を含むお知らせのページのものを返す。
     url があるときはそのページの引用だけ（importer.same_page）。(根拠のページの URL, 本文, 引用)。"""
     from . import ai
     from .confirm import notice_url
     from .importer import SEARCH_LEAK_WORDS, same_page
+    LAST.clear()
     if ai.searches_left() <= 0:
+        LAST["over"] = True
         return None, "", []
     call = call or ai.call
     tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 2, "allowed_domains": domains}]
-    user = f"組織名：{company}\n公式ドメイン：{'、'.join(domains)}\n" + (f"お知らせのURL：{url}\n" if url else "") + (f"題名・事案：{title}" if title else "")
+    names = "・".join([company, *(aliases or [])][:3])
+    user = f"組織名：{names}\n公式ドメイン：{'、'.join(domains)}\n" + (f"お知らせのURL：{url}\n" if url else "") + (f"題名・事案：{title}" if title else "")
     try:
         res = call(ai.SMALL, SEARCH_SYSTEM, user, purpose="search_evidence", max_tokens=900, tools=tools)
     except Exception as e:
         log_event("search_cited_error", error=str(e)[:200])
         return None, "", []
     _, parts = verify.cited_official_text(res, domains)
+    LAST.update(results=len(verify.search_result_urls(res)), cites=len(parts))
     by_url: dict[str, list[dict]] = {}
     for p in parts:
         if url and not same_page(p["url"], url):
@@ -377,9 +400,10 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
     if can_search:
         def dom_search(c):
             searched()
-            return (search_domain_fn or (lambda x: search_domain(x, call)))(c)
+            return (search_domain_fn or (lambda x: search_domain(x, call, case.get("aliases"))))(c)
+    LAST.clear()
     domains, by, sid = resolve_domains(company, case.get("aliases") or [], services, incidents, dom_search)
-    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）")
+    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件" if "domain_results" in LAST else ""))
     base = {"ok": False, "domains": domains, "by": by, "service_id": sid, "steps": steps, "url": None, "title": case.get("title")}
     if not domains:
         return {**base, "reason": "no_domain"}
@@ -412,16 +436,16 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
         if why in FALLBACK and can_search:
             searched()
             can_search = False
-            u, text, cited = (search_fn or search_cited)(company, domains, title, url, call)
-            steps.append(f"検索結果の引用：{len(cited)}か所" if cited else "検索結果の引用：なし")
+            u, text, cited = (search_fn or search_cited)(company, domains, title, url, call, aliases=case.get("aliases"))
+            steps.append((f"検索結果の引用：{len(cited)}か所" if cited else "検索結果の引用：なし") + search_note())
             if cited:
                 return {**base, "ok": True, "url": u, "title": title, "text": text, "method": verify.METHOD_SEARCH, "cited": cited, "reason": None}
             reason = "search_none" if why == reason else reason
     if not candidates and can_search:
         # 一覧から見つからない（または一覧を読めない）：公式ドメインに絞って検索し、お知らせのページの引用を探す
         searched()
-        u, text, cited = (search_fn or search_cited)(company, domains, case.get("title") or "", None, call)
-        steps.append(f"検索（公式ドメインだけ）：{'見つかった ' + u if u else '見つからない'}")
+        u, text, cited = (search_fn or search_cited)(company, domains, case.get("title") or "", None, call, aliases=case.get("aliases"))
+        steps.append(f"検索（公式ドメインだけ）：{'見つかった ' + u if u else '見つからない'}" + search_note())
         if u:
             return {**base, "ok": True, "url": u, "title": case.get("title"), "text": text, "method": verify.METHOD_SEARCH, "cited": cited, "reason": None}
         reason = list_reason if list_reason in FALLBACK else ("press_only" if not list_reason else "search_none")
