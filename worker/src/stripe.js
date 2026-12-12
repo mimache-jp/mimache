@@ -1,6 +1,3 @@
-  } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
-    await setPlan(env, o.customer, o);
-    await recordCancel(env, ev, o);
 // Stripe の通知（プランの切り替え・紹介報酬の確定）
 import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { config } from "./config.js";
@@ -29,6 +26,7 @@ export async function handleStripeEvent(env, ev) {
     await setPlan(env, o.customer, sub, o.client_reference_id);
   } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
     await setPlan(env, o.customer, o);
+    await recordCancel(env, ev, o);
   } else if (ev.type === "invoice.paid" && o.amount_paid > 0) {
     await env.DB.prepare("UPDATE users SET paid_count = paid_count + 1 WHERE stripe_customer = ?").bind(o.customer).run();
     await maybeReward(env, o.customer);
