@@ -1,0 +1,48 @@
+/* みまチェ 共通のデザイン（B1 で選ばれた形：組み立ては案C「運行表示」、親しみやすさは案B「連絡帳」）
+   - フォントは端末の標準フォントだけ（外部から読み込まない）。本文 18px
+   - 一覧は「1行＝1社」。状態は札で示し、色だけでなく記号と文字でも区別する（色の区別が苦手な人のため）
+   - 公的機関の通知に見える装飾（明朝の見出し・朱の判・紋章など）は使わない */
+:root{
+  --bg:#edf4f8; --card:#fff; --ink:#12343b; --sub:#4a6268; --teal:#0e6a6f; --teal-d:#0a5357; --line:#c7d8de; --soft:#dff0f0;
+  --open:#0e6a6f; --due:#f3c14b; --due-ink:#3a2a00; --wait:#8a5a00; --none:#5c6b70; --end:#8f9a9d;
+  --r-l:20px; --r-m:14px; --r-s:8px;
+  --font:"BIZ UDPGothic","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--font);font-size:18px;line-height:1.75;color:var(--ink);background:var(--bg)}
+a{color:var(--teal);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #2a7de1;outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ボタン */
+.btn,button.btn{display:block;width:100%;min-height:56px;padding:0 20px;border:0;border-radius:var(--r-m);background:var(--teal);color:#fff;font:inherit;font-size:19px;font-weight:700;text-align:center;text-decoration:none;line-height:56px;cursor:pointer}
+.btn:hover{background:var(--teal-d)}
+.btn.sub{background:var(--card);color:var(--teal);box-shadow:inset 0 0 0 2px var(--teal)}
+.btn:disabled{opacity:.55}
+
+/* カード（区切りは罫線。角の丸みは大小2段だけ） */
+.card{background:var(--card);border-radius:var(--r-l);padding:16px 18px}
+.fine{font-size:15px;line-height:1.7;color:var(--sub)}
+
+/* 状態の札：色＋記号＋文字。記号は札の先頭に CSS で付ける */
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:var(--r-s);font-size:15px;font-weight:700;line-height:1.6;white-space:nowrap;color:#fff;background:var(--none)}
+.pill::before{font-weight:700}
+.pill.open{background:var(--open)}            .pill.open::before{content:"●"}
+.pill.due{background:var(--due);color:var(--due-ink)} .pill.due::before{content:"◷"}
+.pill.wait{background:var(--wait)}            .pill.wait::before{content:"▲"}
+.pill.none{background:var(--none)}            .pill.none::before{content:"－"}
+.pill.end{background:var(--end);color:#1d2a2d} .pill.end::before{content:"×"}
+
+/* 1行＝1社の一覧（運行表示の組み立て） */
+.board{list-style:none;margin:12px 0 0;padding:0;border-top:3px solid var(--teal)}
+.board>li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:start;padding:12px 2px;border-bottom:1px solid var(--line)}
+.board .name{font-weight:700}
+.board .sub{grid-column:1/-1;font-size:15px;color:var(--sub)}
+.board .src{grid-column:1/-1;font-size:14px;color:var(--teal);word-break:break-all}
+
+/* 選択肢 */
+.choice{display:flex;align-items:center;gap:12px;min-height:52px}
+.choice input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--teal)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}

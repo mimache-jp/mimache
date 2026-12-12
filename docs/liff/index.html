@@ -4,46 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>使ったサービスを選ぶ｜みまチェ</title>
+<link rel="stylesheet" href="/assets/ui.css">
 <style>
-body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
-main{max-width:480px;margin:0 auto;padding:16px}
-h1{font-size:18px;margin:8px 0}
-h2{font-size:16px;margin:16px 0 4px}
-.note{font-size:12px;color:#4d615c;line-height:1.6}
-fieldset{border:1px solid #d9e1df;border-radius:12px;background:#fff;margin:12px 0;padding:8px 12px}
-legend{font-weight:700;font-size:14px;padding:0 4px}
-label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
-label.block{display:block;min-height:0;margin:8px 0}
-input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
-select{width:100%;min-height:44px;font-size:15px;margin-top:4px}
-button{width:100%;min-height:48px;border:none;border-radius:24px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:12px 0}
-button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44px;font-weight:600;margin-top:0}
-#msg,#done{font-size:14px;line-height:1.6;white-space:pre-wrap}
-.status{background:#fff;border:1px solid #d9e1df;border-radius:12px;padding:12px 14px;margin:8px 0;font-size:15px;line-height:1.6}
+main{max-width:520px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:24px;line-height:1.4;margin:6px 0 8px}
+h2{font-size:20px;line-height:1.5;margin:20px 0 6px}
+.note{font-size:15px;color:var(--sub);line-height:1.7}
+fieldset{border:0;border-top:3px solid var(--teal);background:var(--card);border-radius:0 0 var(--r-m) var(--r-m);margin:14px 0;padding:6px 14px 8px}
+legend{font-weight:700;font-size:17px;padding:8px 0 0;float:left;width:100%}
+legend+*{clear:both}
+label{display:flex;align-items:center;gap:12px;min-height:52px;font-size:18px;border-bottom:1px solid var(--line)}
+fieldset label:last-child{border-bottom:0}
+label.block{display:block;min-height:0;margin:8px 0;border:0}
+input[type=checkbox],input[type=radio]{width:24px;height:24px;flex:none;margin:0;accent-color:var(--teal)}
+input[type=text]{width:100%;min-height:52px;font:inherit;font-size:18px;padding:8px 12px;border:2px solid var(--line);border-radius:var(--r-s);background:var(--card)}
+select{width:100%;min-height:52px;font:inherit;font-size:18px;margin-top:4px;border:2px solid var(--line);border-radius:var(--r-s);background:var(--card)}
+.field-label{display:block;margin-top:16px;font-weight:700;border:0;min-height:0}
+button{width:100%;min-height:56px;border:none;border-radius:var(--r-m);background:var(--teal);color:#fff;font:inherit;font-size:19px;font-weight:700;margin:14px 0;cursor:pointer}
+button.sub{background:var(--card);color:var(--teal);box-shadow:inset 0 0 0 2px var(--teal);min-height:52px;margin-top:0}
+#msg,#done{font-size:17px;line-height:1.7;white-space:pre-wrap}
+.status{background:var(--card);border-radius:var(--r-l);padding:16px 18px;margin:10px 0;font-size:18px;line-height:1.7}
 .status p{margin:2px 0}
-.st-head{font-size:13px;color:#4d615c}.st-title{font-weight:700}
-.st-row{display:flex;justify-content:space-between;gap:8px;margin-top:8px}.st-amount{font-weight:700;white-space:nowrap}
-.st-notes{font-size:13px;color:#4d615c}
-.st-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid #d9e1df;margin-top:10px;padding-top:8px;font-weight:700}
-.st-sum{font-size:28px}
-.st-note{font-size:15px;color:#16302a}
-.st-small{font-size:13px;color:#4d615c;margin-top:6px}
-.upsell{font-size:14px;line-height:1.6;white-space:pre-wrap;background:#f4f7f6;border-radius:10px;padding:10px 12px}
-[hidden]{display:none!important}
+.st-head{font-size:15px;color:var(--sub)}.st-title{font-weight:700;font-size:20px}
+.st-list{list-style:none;margin:10px 0 0;padding:0;border-top:3px solid var(--teal)}
+.st-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.st-name{font-weight:700}.st-amount{font-weight:700;white-space:nowrap}
+.st-notes{grid-column:1/-1;font-size:15px;color:var(--sub);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.st-total{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;font-weight:700}
+.st-sum{font-size:34px;color:var(--teal)}
+.st-note{font-size:18px;color:var(--ink)}
+.st-small{font-size:15px;color:var(--sub);margin-top:8px}
+.upsell{font-size:17px;line-height:1.7;white-space:pre-wrap;background:var(--soft);border-radius:var(--r-m);padding:12px 14px}
+.preview-flag{background:#fff7d6;border:1px solid #e8d48a;border-radius:var(--r-s);padding:8px 10px;font-size:15px}
 </style>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
 <main>
-  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（ダミーの利用者。登録やアンケートは送信しません）</p>
+  <p id="preview" class="preview-flag" hidden>プレビュー表示です（ダミーの利用者。登録やアンケートは送信しません）</p>
   <form id="f">
     <h1>使ったことのあるサービスを選ぶ</h1>
     <p class="note">退会したサービスも選べます。名前・メールアドレス・会員番号・口座・パスワードは一切お聞きしません。</p>
     <div id="list">読み込み中…</div>
-    <label for="other" style="display:block;margin-top:12px;font-weight:600">一覧にないサービスを入力</label>
-    <input id="other" name="other" type="text" maxlength="40" placeholder="例：サービスの名前（会社名でも可）" style="width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:6px 8px;border:1px solid #9fb4ae;border-radius:8px">
-    <label for="refcode" style="display:block;margin-top:12px;font-weight:600">紹介コード（任意）</label>
-    <input id="refcode" name="refcode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="例：英数字8文字。なければ空欄のまま" style="width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:6px 8px;border:1px solid #9fb4ae;border-radius:8px">
+    <label for="other" class="field-label">一覧にないサービスを入力</label>
+    <input id="other" name="other" type="text" maxlength="40" placeholder="例：サービスの名前（会社名でも可）">
+    <label for="refcode" class="field-label">紹介コード（任意）</label>
+    <input id="refcode" name="refcode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="例：英数字8文字。なければ空欄のまま">
     <p class="note">サービスの名前だけを入力してください（IDやメールアドレスなどは入れないでください）。一覧にない場合は、公式サイトが確認できれば見張りの対象に加えます。</p>
     <fieldset id="stage1" hidden>
       <legend>あなたについて（3問）</legend>
@@ -211,12 +217,24 @@ function choiceQuestion(q) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
     box.append(el("p", "st-head", "あなたが登録したサービスで"), el("p", "st-title", "公表されている見舞金・お詫び"));
     if (s.items && s.items.length) {
+      // 1行＝1社。状態は札（色＋記号＋文字）で示す。期限が公表されていれば期限の札
+      const ul = el("ul", "st-list");
       for (const i of s.items) {
-        const row = el("div", "st-row");
+        const row = el("li", "st-row");
+        const due = /期限 (\d+月\d+日)/.exec(i.notes || "");
         row.append(el("span", "st-name", i.name), el("span", "st-amount", i.amount));
-        box.append(row);
-        if (i.notes) box.append(el("p", "st-notes", i.notes));
+        const notes = el("p", "st-notes");
+        notes.append(due ? el("span", "pill due", `期限 ${due[1]}`) : el("span", "pill open", "公表あり"));
+        if (i.notes) notes.append(el("span", "", i.notes));
+        row.append(notes);
+        ul.append(row);
       }
+      for (const c of (s.considering || []).slice(0, 3)) {
+        const row = el("li", "st-row");
+        row.append(el("span", "st-name", c), el("span", "pill wait", "検討中"));
+        ul.append(row);
+      }
+      box.append(ul);
       if (s.show_total !== false) {
         const t = el("div", "st-total");
         t.append(el("span", "", "公表額の合計"), el("span", "st-sum", Number(s.total).toLocaleString("ja-JP") + "円"));
@@ -226,7 +244,7 @@ function choiceQuestion(q) {
     } else {
       box.append(el("p", "st-note", s.no_comp));
     }
-    if (s.considering && s.considering.length) box.append(el("p", "st-small", `補償を検討中と発表：${s.considering.length}件（${s.considering.slice(0, 3).join("・")}）`));
+    if (s.considering && s.considering.length && !(s.items && s.items.length)) box.append(el("p", "st-small", `補償を検討中と発表：${s.considering.length}件（${s.considering.slice(0, 3).join("・")}）`));
     box.append(el("p", "st-small", `過去12か月に公表された漏えい：${s.leaks12 || 0}件`));
     box.hidden = false;
     if (s.upsells && s.upsells.length) { $("upsell").textContent = s.upsells[0]; $("upsell").hidden = false; }
