@@ -3,7 +3,7 @@ import { json, logEvent, nowIso, verifyIdToken } from "./util.js";
 import { saveStage2, stage1Statements, survey, validStage1 } from "./survey.js";
 import { matchService, normName } from "./public.js";
 import { NO_COMP_TEXT, ongoingFor, STATUS_NOTE, statusCard } from "./status.js";
-import { maybeUpsell } from "./upsell.js";
+import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { config } from "./config.js";
 import { recordRefStatement, validCode } from "./affiliate.js";
 
@@ -78,7 +78,7 @@ export async function register(req, env) {
   const had = (await env.DB.prepare("SELECT COUNT(*) n FROM user_services WHERE user_id = ?").bind(uid).first("n")) || 0;
   if (plan !== "paid" && clean.length > Math.max(limit, had)) {
     await logEvent(env, uid, "service_limit_hit", { tried: clean.length });
-    return json({ error: "limit", limit, message: `無料版は${limit}件までです。みまもりプランなら無制限に登録できます。` }, 409);
+    return json({ error: "limit", limit, message: `無料版は${limit}件までです。${upsellEnabled() ? "みまもりプランなら無制限に登録できます。" : ""}` }, 409);
   }
 
 

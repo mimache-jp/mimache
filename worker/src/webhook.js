@@ -8,7 +8,7 @@ import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 import { ongoingFor, statusCard } from "./status.js";
-import { maybeUpsell } from "./upsell.js";
+import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { affiliateMenu } from "./affiliate.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
@@ -107,7 +107,7 @@ export async function answerFlash(env, uid, incidentId, use) {
   await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
   if (use !== "not_using" && !limited) await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
   if (use === "not_using") return "わかりました。この件のお知らせはここまでにします。";
-  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}\nみまもりプランなら無制限に登録できます：${liffUrl()}/plan.html`;
+  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}${upsellEnabled() ? `\nみまもりプランなら無制限に登録できます：${liffUrl()}/plan.html` : ""}`;
   if (use === "unsure") return inc.unsure_text || "対象かどうかは、会社からの案内でご確認ください。続報が公式に発表されたらお知らせします。";
   return inc.answer_text || "続報が公式に発表されたらお知らせします。";
 }

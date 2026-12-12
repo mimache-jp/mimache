@@ -164,7 +164,7 @@ function choiceQuestion(q) {
     if (mine.plan === "paid" || !e.target.checked) return;
     if (document.querySelectorAll("input[name=svc]:checked").length > limit) {
       e.target.checked = false;
-      $("msg").textContent = `無料版は${mine.limit || 5}件までです。みまもりプランなら無制限に登録できます。`;
+      $("msg").textContent = `無料版は${mine.limit || 5}件までです。` + (config.features && config.features.upsell === false ? "" : "みまもりプランなら無制限に登録できます。");
     }
   });
   // 段階1：初めての登録のときだけ、サービスの下で3問（必須）
