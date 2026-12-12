@@ -203,3 +203,27 @@ test("見張りの間隔：services.json の会社はすべて見る。1回の�
   await watchFeeds(env, fetcher, t(10));
   assert.equal(got.filter((h) => first.includes(h) && urls.filter((u) => new URL(u).hostname === h).length === 1).length, 0);   // 30分以内はもう一度読まない
 });
+
+test("訂正：その事案のサービスを登録している人だけに、決まった形の文面を送る（DRY_RUN なら送らない）", async () => {
+  const { env, sent } = setup({ env: { DRY_RUN: "1" } });
+  const auth = { authorization: "Bearer deliver-token" };
+  await user(env, "u1"); await reg(env, "u1", "times");
+  await user(env, "u2");
+  await env.DB.prepare("INSERT INTO incidents (id, service_id, official_url, free_text, paid_text, kind, updated_at) VALUES ('inc1', 'times', 'https://times.example/n/1', 'f', 'p', 'compensation', '2026-12-12')").run();
+  let r = await (await route(post("/api/correct", { incident_id: "https://times.example/n/1" }, auth), env)).json();   // 公式発表の URL でも探せる
+  assert.equal(r.incident_id, "inc1");
+  r = await (await route(post("/api/correct", { incident_id: "inc1" }, auth), env)).json();
+  assert.equal(r.users, 1);
+  assert.equal(r.official_url, "https://times.example/n/1");
+  r = await route(post("/api/correct", { incident_id: "inc1", execute: true, text: "ほかの文面" }, auth), env);
+  assert.equal(r.status, 400);                                                // 【訂正】で始まり公式 URL を含む文面だけ
+  r = await (await route(post("/api/correct", { incident_id: "inc1", execute: true, text: "【訂正】… 公式発表：https://times.example/n/1" }, auth), env)).json();
+  assert.equal(r.dry_run, true);
+  assert.equal(sent.filter((s) => s.url.includes("multicast")).length, 0);
+  env.DRY_RUN = "0";
+  r = await (await route(post("/api/correct", { incident_id: "inc1", execute: true, text: "【訂正】… 公式発表：https://times.example/n/1" }, auth), env)).json();
+  assert.equal(r.sent, 1);
+  assert.deepEqual(sent.filter((s) => s.url.includes("multicast")).at(-1).body.to, ["u1"]);
+  assert.equal((await route(post("/api/correct", { incident_id: "nope" }, auth), env)).status, 404);
+  assert.equal((await route(post("/api/correct", { incident_id: "inc1" }), env)).status, 401);
+});

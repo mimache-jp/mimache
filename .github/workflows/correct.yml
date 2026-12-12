@@ -1,0 +1,35 @@
+name: correct
+# 運営者の誤りの訂正：その事案のサービスを登録している人だけに、決まった文面（pipeline/templates.py の own_correction）を送る。
+# execute オフで文面と人数を確認 → オンで送る（DRY_RUN が "0" でなければ送らない）。手順は docs/RUNBOOK.md
+on:
+  workflow_dispatch:
+    inputs:
+      incident_id:
+        description: "訂正する事案：送ったお知らせに載っている公式発表の URL、または事案の id"
+        required: true
+      what:
+        description: "誤っていたところ（amount 金額／deadline 期限／link 申請ページのリンク／eligibility 対象の条件／content 発表の内容）"
+        type: choice
+        options: [amount, deadline, link, eligibility, content]
+      execute:
+        description: "本当に送る（オフなら文面と人数の確認だけ）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  correct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+          INCIDENT: ${{ inputs.incident_id }}
+        run: |
+          args=(--incident "$INCIDENT" --what "${{ inputs.what }}")
+          if [ "${{ inputs.execute }}" = "true" ]; then args+=(--execute); fi
+          python -m scripts.correct "${args[@]}"

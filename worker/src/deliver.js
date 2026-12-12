@@ -7,7 +7,7 @@ import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
 import { enqueue, pushNow } from "./outbox.js";
-import { sameCategoryIds } from "./public.js";
+import { sameCategoryIds, serviceNames } from "./public.js";
 
 // kind ごとの届け先。free: 無料の人に届けるか（"capA"＝月1件まで）、prio: 無料の人の順位（A13）、exempt: 1日1通の例外
 export const KINDS = {
@@ -174,4 +174,31 @@ export async function broadcastText(env, { text: body, audience = "all", onceKey
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)").bind(`once:${onceKey}`, String(ids.length), nowIso()).run();
   }
   return { users: ids.length };
+}
+
+// 運営者の誤りの訂正（Actions の correct → scripts/correct.py）。その事案のサービスを登録している人だけに送る。
+// execute なしは送る相手の人数と事案の情報を返すだけ。文面は pipeline/templates.py の own_correction だけ（【訂正】で始まり公式発表の URL を含む）
+export async function correctIncident(req, env) {
+  const { incident_id: id, text: body, execute } = await req.json();
+  // 事案の id か、送ったお知らせに載っている公式発表の URL で探す
+  const inc = id ? await env.DB.prepare("SELECT id, service_id, official_url FROM incidents WHERE id = ? OR official_url = ? ORDER BY updated_at DESC LIMIT 1").bind(String(id), String(id)).first() : null;
+  if (!inc) return json({ error: "not found" }, 404);
+  const more = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = ?").bind(inc.id).all()).results.map((r) => r.service_id);
+  const sids = [...new Set([inc.service_id, ...more])];
+  const ids = (await env.DB.prepare(
+    `SELECT DISTINCT u.user_id FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE u.blocked = 0 AND s.service_id IN (${sids.map(() => "?").join(",")})`
+  ).bind(...sids).all()).results.map((r) => r.user_id);
+  const names = await serviceNames(env);
+  const info = { incident_id: inc.id, service_ids: sids, service_name: names[inc.service_id] || inc.service_id, official_url: inc.official_url, users: ids.length };
+  if (!execute) return json(info);
+  if (typeof body !== "string" || !body.startsWith("【訂正】") || !body.includes(inc.official_url)) return json({ error: "bad text" }, 400);
+  if (!liveDelivery(env)) {
+    await recordDelivery(env, { kind: "correction", incident_id: inc.id, dry_run: 1, free_users: ids.length });
+    return json({ ...info, dry_run: true });
+  }
+  for (let i = 0; i < ids.length; i += 500) {
+    await lineCall(env, "/message/multicast", { to: ids.slice(i, i + 500), messages: [text(body.slice(0, 4900))], customAggregationUnits: ["correction"] });
+  }
+  await recordDelivery(env, { kind: "correction", incident_id: inc.id, free_users: ids.length, messages: ids.length });
+  return json({ ...info, sent: ids.length });
 }

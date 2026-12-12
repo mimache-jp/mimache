@@ -5,6 +5,8 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 
 公開URL：https://mimache-worker.mimache-support.workers.dev/
 
+困ったとき（「止まっています」が届いた・AI の費用・誤った情報の訂正・鍵の作り直し・紹介報酬の支払い・サービスの終了）は **docs/RUNBOOK.md** を見てください。
+
 ---
 
 ## 手作業（画面で行うこと）
@@ -46,6 +48,7 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 - [ ] **Stripe のお知らせメール**：Stripe → 設定 → Billing → サブスクリプションとメール で
       「無料期間が終わる前のお知らせ」と「更新前のお知らせ（年払い）」を送る設定にする（API では変えられません）。
       あわせて、支払い成功・返金のメールを顧客に送る設定をオンにする
+- [x] **テストモードの確認**（2026年12月13日）：`stripe-setup`（test）でチャージバックの知らせを足し、`stripe-clock-check` でテストクロックを使って、紹介報酬・継続ボーナス・年払い・無料期間中の解約・返金とチャージバック・2回目の申込み・解約後の無料版をすべて確かめた（作った顧客はクロックごと削除済み）。本番に切り替える前にもう一度 `stripe-clock-check` を実行するとよい
 - [ ] **テストの鍵を入れて設定を作る**：`scripts\secrets.ps1 STRIPE_TEST_SECRET_KEY` → Actions → `stripe-setup`（mode：test）→ Run workflow。
       LINE のメニュー「プラン」から、Stripe のテスト用カードで申し込み、メニューの「解約」から（メールアドレスの入力なしで）解約まで試す。解約後にもう一度申し込むと、確認画面に「今回は無料期間なし」と出て、Stripe の画面でもすぐ請求になることを確かめる
 - [ ] **本番に切り替える**：本番の鍵を `scripts\secrets.ps1 STRIPE_SECRET_KEY` で入れ → Actions → `stripe-setup`（mode：live）→ Run workflow
@@ -66,7 +69,10 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 
 - [ ] **毎月はじめ**：GitHub の画面で `config/costs.json` を開き（鉛筆のボタンで編集）、前の月の費用（LINE・Claude API・X API・その他）を入れて Commit する。利益と撤退ラインの判定に使います
 - [ ] **毎月20日に LINE のプランの勧めが届いたら**：切り替えるときは LINE公式アカウントの管理画面でプランを変え、`config/line_plans.json` の `current`（節約モードは `saving_mode`）を同じように直す
-- [ ] **GH_DISPATCH_TOKEN の期限の前**に作り直して入れ直す（切れると巡回が止まり、6時間後に LINE に通知が届きます）
+- [ ] **GH_DISPATCH_TOKEN の期限の前**に作り直して入れ直す（切れると巡回が止まり、60分後に LINE に「止まっています」が届きます）
+- [ ] **会社を足すとき**：`tools/services/candidates.json` に候補を書き → Actions `check-services` で robots.txt・規約・一覧を確かめ → OK のものだけ `data/services.json` に入れる
+- [ ] **毎週**：ダッシュボードの「SNS 投稿の素材」から画像と文案をダウンロードし、内容を確かめてから各 SNS に手で投稿する
+- [ ] **毎月15日**：紹介報酬を振り込み、ダッシュボードの「紹介プログラム」で「支払い済み」にチェックする（docs/RUNBOOK.md の5.）
 - [ ] **ときどき**：`pipeline` を `all` に印を付けて動かし、ログの「巡回先の取得結果」で「取れない」になった会社のお知らせページが移っていないか確かめる（会社を足す・URL を直すときは、公式サイトで確かめてから `data/services.json` を直す。巡回先がない会社は `crawl_note` に理由がある）
 - [ ] **ログイン情報の控え**：各サービスのログイン用メールと2段階認証の控えを、パスワード管理アプリなど**非公開の場所**に残す（一覧は docs/ASSETS.md。リポジトリは公開なので、ここには書かない）
 - [ ] （新しいURLに移って1か月ほどしたら）GitHub → Settings → Pages で GitHub Pages を止める
@@ -77,11 +83,12 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 
 | いつ | 何を | どこで |
 | --- | --- | --- |
-| 10分ごと・30分ごと | 10分ごとに、利用者がいる会社のお知らせ一覧・RSS を条件つき GET で見て（AI なし）、漏えいの言葉がある新しい題名が出たらすぐ巡回を起動。それ以外は30分ごとに公式発表の巡回（Worker の Cron が `pipeline` を起動。GitHub の schedule は3時間ごとの予備）。各社の巡回先（`data/services.json` の rss・news_pages）は**2時間に1回**だけ読み、毎回 robots.txt を確かめ、同じサイトへは5秒以上あける。初めて読む巡回先は、いま載っている記事を既読にするだけで送らない。あわせて tracking-design.md のとおり、セキュリティ専門ニュースの RSS（`data/lead_sources.json`）から手がかりを集め、公式ページが見つかったものだけを事案にし、事案ごとに見張る（hot 30分・normal 1日・cold 1週）。AI の使用量の上限は `config/costs.json` の ai | GitHub Actions |
+| 10分ごと・30分ごと | 10分ごとに、`data/services.json` の会社（105社。自動で足した会社は利用者がいるものだけ）のお知らせ一覧・RSS を条件つき GET で見て（AI なし。同じ URL は30分以上あけ、1回に同じサイトは1つだけ・最大30件、利用者がいる会社を先に）、漏えいの言葉がある新しい題名が出たらすぐ巡回を起動。それ以外は30分ごとに公式発表の巡回（Worker の Cron が `pipeline` を起動。GitHub の schedule は3時間ごとの予備）。各社の巡回先（`data/services.json` の rss・news_pages）は**2時間に1回**だけ読み、毎回 robots.txt を確かめ、同じサイトへは5秒以上あける。初めて読む巡回先は、いま載っている記事を既読にするだけで送らない。あわせて tracking-design.md のとおり、セキュリティ専門ニュースの RSS（`data/lead_sources.json`）から手がかりを集め、公式ページが見つかったものだけを事案にし、事案ごとに見張る（hot 30分・normal 1日・cold 1週）。AI の使用量の上限は `config/costs.json` の ai | GitHub Actions |
 | 毎日 0:00 | 前日の集計（kpi_daily）、LINE の配信の統計、古い送信待ちの削除。月曜は年代・性別の統計と**バックアップの起動**。**毎月1日**は13か月より古い利用の記録を月ごとの件数に置き換え、ブロックから2年を過ぎた人（契約中を除く）の情報を削除（プライバシーポリシー 5.） | Worker |
 | 毎日 8:00 | 終了日の前日のお知らせ（終了が決まったときだけ）。**毎月1日**は月次の数字・コホート表と運営者への5行の月次レポート・月報。**毎月20日**は LINE のプランの勧め | Worker |
 | 毎日 19:00 | 無料の人へのお知らせのまとめ送り（1人1日1通・吹き出し5個まで） | Worker |
-| 巡回が6時間止まったとき | 運営者の LINE に通知 | Worker |
+| 巡回が60分止まった・AI の上限やエラーが続いたとき | 運営者の LINE に「【みまチェ】止まっています」。止まっているあいだ30分ごとに再通知し、直ったら「復旧しました」（夜0〜7時は7時にまとめる。docs/RUNBOOK.md の1.） | Worker |
+| 毎時15分 | SNS 投稿の素材：月曜の朝に週のまとめ、見舞金・補償の新しい発表があればその都度、Instagram・Threads・X・TikTok 向けの文案と Instagram 用の画像（1080×1350）を作り、ダッシュボードの「SNS 投稿の素材」に置いて運営者の LINE に知らせる（**自動では投稿しない**） | GitHub Actions（`sns`） |
 | main に push したとき | テスト → 公開 → 公開後の確認 → 運営者の LINE に結果 | GitHub Actions |
 
 有料の人への見舞金のお知らせと期限前日のリマインドだけは、発表を見つけたらすぐに送ります。
@@ -93,11 +100,18 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 | `deploy-worker` | Worker を公開し直す（鍵を入れ替えたあと） |
 | `stripe-setup` | Stripe の商品・価格・ポータル・Webhook を作り、価格IDを config に書く。以前の支払いリンクは無効にする（何回実行しても同じ） |
 | `export-kpi` | 月次の数字・コホート表・売上と返金の記録を CSV にする（個人が分からない形。添付は7日で消えるので保存する） |
-| `import-incidents` | 運営者が確かめた受付中・検討中の事案（`data/import/incidents.json`、形式は `incidents.example.json`）を取り込む。だれにも送らず、受付中で見られるようにして追跡を始める |
+| `import-incidents` | 運営者が確かめた受付中・検討中の事案（`data/import/incidents.json`、形式は `incidents.example.json`）を取り込む。だれにも送らず、受付中で見られるようにして追跡を始める。公式ページを読み込めない（403・429 など）ときは、検索結果に含まれる公式ページの本文で根拠を確かめ、確認の方法（直接／検索結果）を記録する（検索は月の上限に含む） |
 | `announce` | 全員へのお知らせ（運営者の変更）。execute オフで文面を確認 → オンで送る |
 | `shutdown` | サービス終了（下の「サービスを終了するとき」） |
 | `backup` / `restore` | バックアップと復元（下の「バックアップと復元」） |
 | `pipeline` | 巡回を今すぐ1回動かす（report を選ぶと月報）。`all` に印を付けると、全社の巡回先を1回ずつ読み、ログの「巡回先の取得結果」に各社の取れた・取れないが出る |
+| `correct` | 誤った情報を送ってしまったときの訂正（その事案のサービスを登録している人だけに決まった文面。docs/RUNBOOK.md の3.） |
+| `stop-drill` | 「止まっています」の通知の試験（運営者にだけ届き、再通知と「復旧しました」まで確かめて元に戻す） |
+| `sns` | SNS 投稿の素材を今すぐ作る（mode：weekly／new） |
+| `stripe-clock-check` | Stripe の test モードのテストクロックで、お金の流れ（紹介報酬・返金・解約など）を確かめる。live には触れない |
+| `check-services` | `tools/services/candidates.json` の会社の robots.txt・規約・お知らせ一覧を確かめる（会社を足す前に） |
+| `review-leads` | 過去30日の手がかりを結果ごとに並べ、判定の絞り込みの誤り・取りこぼしを数える（状態は読むだけ） |
+| `richmenu` | LINE のリッチメニューを反映する（画面で確認してから） |
 
 ## サービスを終了するとき
 
@@ -131,9 +145,11 @@ worker/   Cloudflare Workers + D1。LINE の Webhook、Stripe の Webhook、配�
           公開ページ（docs/ を静的アセットとして配信）、速報アーカイブ（/incidents/）
 pipeline/ 公式発表の巡回（Python）。collect → extract（2回の読み取り）→ verify（照合）→ templates（決まった文面）→ Worker へ
           巡回の状態は Worker（D1）に預け、公開リポジトリにはコミットしない
-scripts/  secrets.ps1（PC で鍵を入れる）と、Actions から動かすスクリプト（stripe_setup・shutdown・announce・export_kpi・backup）
+scripts/  secrets.ps1（PC で鍵を入れる）と、Actions から動かすスクリプト（stripe_setup・stripe_clock_check・shutdown・announce・correct・
+          export_kpi・backup・check_services・review_leads・richmenu）
 config/   秘密でない設定（public.json・survey.json・line_plans.json・costs.json）
-docs/     トップページ・LIFF（liff/）・規約類（legal/）。docs/ASSETS.md は資産台帳（公開しない）
+docs/     トップページ・LIFF（liff/）・規約類（legal/）・共通のデザイン（assets/ui.css。フォントは端末の標準フォントだけ）。
+          docs/ASSETS.md は資産台帳、docs/RUNBOOK.md は困ったときの手順書（どちらもサイトでは公開しない）
 ```
 
 - 鍵は GitHub Secrets だけ（scripts/secrets.ps1 で入れる）。デプロイのときに Worker にも入ります

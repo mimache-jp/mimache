@@ -95,6 +95,15 @@ def reminder(service_name: str, rec: dict, left: int) -> str:
             f"手続きが済んだら「申請した」を押してください。\n申請ページ：{rec.get('application_url') or rec['official_url']}")
 
 
+OWN_CORRECTION_WHAT = {"amount": "金額", "deadline": "期限", "link": "申請ページのリンク", "eligibility": "対象の条件", "content": "発表の内容"}
+
+
+def own_correction(service_name: str, what: str, official_url: str) -> str:
+    """運営者の誤りの訂正（scripts/correct.py から。その事案のサービスを登録している人だけに送る。docs/RUNBOOK.md）。"""
+    return (f"【訂正】{service_name}について先日お送りしたお知らせの{OWN_CORRECTION_WHAT[what]}に誤りがありました。おわびして訂正します。\n"
+            f"正しい内容は公式発表でご確認ください。\n公式発表：{official_url}")
+
+
 def x_post(service_name: str, rec: dict) -> str:
     """X用。URLを入れると1投稿の料金が上がるので入れない（導線はプロフィールに置く）。"""
     deadline = f" 期限 {rec['deadline']}" if rec.get("deadline") else ""
