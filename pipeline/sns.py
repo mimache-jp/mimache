@@ -198,7 +198,7 @@ def render_image(title: str, heading: str, rows: list[dict], today: str) -> byte
         d.text((inner_l, y + 50), _fit(d, amount_line(r), _font(30), inner_r - inner_l), font=_font(30), fill=INK)
         d.text((inner_l, y + 90), _fit(d, f"出典：{domain(r['official_url'])}", _font(25), inner_r - inner_l), font=_font(25), fill=TEAL)
         y += ROW
-        d.line([inner_l, y - 10, inner_r, y - 10], fill=LINE, width=2)
+        d.line([inner_l, y - 4, inner_r, y - 4], fill=LINE, width=2)
     if len(shown) < len(rows):
         d.text((inner_l, y + 4), f"ほか{len(rows) - len(shown)}件（出典の一覧は投稿文に載せています）", font=_font(30, True), fill=SUB)
     fy = H - 206
