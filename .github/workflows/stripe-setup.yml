@@ -1,0 +1,60 @@
+name: stripe-setup
+# Stripe の商品・価格・支払いリンク・ポータル・Webhook を作る（すでにあれば作らない）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test（テスト環境）か live（本番）"
+        type: choice
+        options: [test, live]
+        default: test
+      recreate_webhook:
+        description: "Webhook を作り直す（署名シークレットを無くしたときだけ）"
+        type: boolean
+        default: false
+concurrency:
+  group: stripe-setup
+permissions:
+  contents: write
+  actions: write
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: create on Stripe
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          args="--mode ${{ inputs.mode }} --secret-out $RUNNER_TEMP/whsec"
+          if [ "${{ inputs.recreate_webhook }}" = "true" ]; then args="$args --recreate-webhook"; fi
+          python -m scripts.stripe_setup $args
+      - name: save webhook secret to GitHub Secrets
+        # 署名シークレットはログに出さず、GitHub Secrets に直接入れる（GH_DISPATCH_TOKEN に Secrets の書き込み権限が要る）
+        env:
+          GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+        run: |
+          f="$RUNNER_TEMP/whsec"
+          if [ ! -s "$f" ]; then echo "新しい署名シークレットはありません"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then rm -f "$f"; echo "::error::GH_DISPATCH_TOKEN がありません。scripts/secrets.ps1 で入れてから、recreate_webhook をオンにしてもう一度実行してください"; exit 1; fi
+          echo "::add-mask::$(cat "$f")"
+          gh secret set STRIPE_WEBHOOK_SECRET --repo "$GITHUB_REPOSITORY" < "$f"
+          rm -f "$f"
+          echo "STRIPE_WEBHOOK_SECRET を保存しました"
+      - name: commit config
+        run: |
+          if git diff --quiet config/public.json; then echo "config/public.json は変更なし"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config/public.json
+          git commit -m "Stripe の支払いリンク・ポータルのURLを更新（${{ inputs.mode }}）"
+          git push
+      - name: start deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-worker.yml --ref main
