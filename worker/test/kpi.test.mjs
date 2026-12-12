@@ -34,7 +34,7 @@ test("Stripe：無料期間の開始・支払い・返金を記録し、有料�
   await handleStripeEvent(env, { type: "invoice.paid", data: { object: { customer: "cus_1", amount_paid: 3000 } } });
   await handleStripeEvent(env, { type: "charge.refunded", data: { object: { customer: "cus_1", amount_refunded: 1500 }, previous_attributes: { amount_refunded: 500 } } });
   await handleStripeEvent(env, { type: "customer.subscription.deleted", data: { object: sub("canceled", "year", "2027-01-01T00:00:00Z") } });
-  const ev = (await env.DB.prepare("SELECT type, detail FROM events WHERE type IN ('trial_start','payment','refund','cancel')").all()).results;
+  const ev = (await env.DB.prepare("SELECT type, detail FROM events WHERE type IN ('trial_start','payment','refund','cancel') ORDER BY id").all()).results;
   assert.deepEqual(ev.map((e) => e.type), ["trial_start", "payment", "refund", "cancel"]);
   assert.equal(JSON.parse(ev[2].detail).amount, 1000);
   const u = await env.DB.prepare("SELECT * FROM users WHERE user_id = 'U1'").first();
