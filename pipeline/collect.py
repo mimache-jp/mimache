@@ -8,6 +8,7 @@
 - 1つの巡回先（RSS・一覧ページ）を読むのは2時間に1回（30分ごとの巡回で、巡回先を4つの組に分けて順に読む）
 - 読む前に毎回 robots.txt を確かめ、禁止されていれば読まない。robots.txt が読めない（5xx・接続できない）ときも、その回は読まない
 - 同じサイトへの連続アクセスは5秒以上あける（robots.txt の Crawl-delay があればそれに従う）
+- 前回取れなかった巡回先（403・応答なしなど）は、1日1回だけ試す
 - gzip で受け取り、1ページ2MBより先は読まない。1つの URL は1回の巡回で1回だけ読む（複数のサービスで同じ URL を使っても）
 - 初めて読む巡回先は、いま載っている記事を「既読」にするだけで候補にしない（過去の発表を新着として送らない）
 """
@@ -37,6 +38,7 @@ HOST_GAP_SECONDS = 5        # 同じサイトへの連続アクセスの間隔
 MAX_CRAWL_DELAY = 120       # robots.txt の Crawl-delay に従う上限
 LIST_MAX_BYTES = 2_000_000  # 一覧ページ1つあたりの読み込み量の上限
 NEWS_KEEP_DAYS = 60         # 報道の既読を残す日数
+RETRY_FAILED_HOURS = 24     # 取れなかった巡回先を次に試すまでの時間
 
 
 class Skip(Exception):
@@ -160,6 +162,8 @@ def due(url: str, t, crawl_all: bool = False, last: dict | None = None) -> bool:
     """この回にこの巡回先を読むか。URL ごとに決まった組で、2時間に1回。取りこぼした回があれば次の回に読む。"""
     if crawl_all:
         return True
+    if last and last.get("last_ok") is False:   # 前回取れなかった（403・応答なしなど）巡回先は1日1回だけ試す
+        return last.get("at", "") < (t - timedelta(hours=RETRY_FAILED_HOURS)).isoformat()
     if last and last.get("at", "") < (t - timedelta(hours=CRAWL_EVERY_HOURS * 2)).isoformat():
         return True
     slot = int(t.timestamp() // (SLOT_MINUTES * 60)) % SLOTS
@@ -262,7 +266,7 @@ def collect(crawl_all: bool | None = None, polite: Polite | None = None) -> list
                     new.append({"service_id": sid, "url": link, "title": title})
     for url, r in fetched.items():
         prev = sources.get(url, {})
-        sources[url] = {"at": t.isoformat(), "ok": r["ok"] or prev.get("ok", False), "note": r["note"]}
+        sources[url] = {"at": t.isoformat(), "ok": r["ok"] or prev.get("ok", False), "last_ok": r["ok"], "note": r["note"]}
     print_report(services, fetched)
 
     # 報道で拾ったのに公式の候補がないもの → 月報で知らせる（会社の巡回先の追加漏れ）

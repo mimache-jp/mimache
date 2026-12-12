@@ -373,7 +373,8 @@
    "https://www.7andi.com/rss/news.xml"
   ],
   "news_pages": [
-   "https://www.sej.co.jp/company/important/"
+   "https://www.sej.co.jp/company/important/",
+   "https://www.sej.co.jp/"
   ]
  },
  "familymart": {

@@ -127,6 +127,14 @@ class DueTest(unittest.TestCase):
         t = datetime(2026, 12, 12, 12, 0, tzinfo=common.JST)
         self.assertTrue(collect.due("https://www.a.co.jp/news/", t, last={"at": "2026-12-12T07:00:00+09:00"}))
 
+    def test_failed_source_is_tried_once_a_day(self):
+        url = "https://www.a.co.jp/news/"
+        t = datetime(2026, 12, 12, 12, 0, tzinfo=common.JST)
+        failed = {"at": "2026-12-12T01:00:00+09:00", "last_ok": False}
+        base = t.timestamp()
+        self.assertFalse(any(collect.due(url, datetime.fromtimestamp(base + i * 1800, common.JST), last=failed) for i in range(20)))
+        self.assertTrue(collect.due(url, datetime(2026, 12, 13, 1, 30, tzinfo=common.JST), last=failed))
+
 
 class CollectTest(unittest.TestCase):
     def setUp(self):
