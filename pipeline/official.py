@@ -141,7 +141,7 @@ def remember_domain(company: str, url: str, by: str) -> None:
         save_json(spath(DOMAINS), store)
 
 
-def domains_from_search(company: str, res: dict, aliases: list[str] | None = None) -> list[str]:
+def domains_from_search(company: str, res: dict, aliases: list[str] | None = None, top_ok=None) -> list[str]:
     """検索結果のうち、題名に会社名・別名（の核）があるページのドメイン。確信が低いものは使わない：
     同じドメインが2件以上あるとき、または英字の別名がドメインの名前そのもの（skyticket → skyticket.jp）のときだけ。"""
     from .confirm import core_name, not_official
@@ -161,7 +161,13 @@ def domains_from_search(company: str, res: dict, aliases: list[str] | None = Non
             if d.split(".")[0] in ascii_names:
                 exact.add(d)
     LAST["domain_counts"] = dict(sorted(counts.items(), key=lambda x: -x[1])[:3])
-    return [d for d, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2 or d in exact][:1]
+    if exact:
+        return sorted(exact, key=lambda d: -counts[d])[:1]          # 英字の別名がドメインの名前そのもの
+    # それ以外は、題名に名前がある結果が2件以上あり、そのサイトのトップページに正式な会社名があるときだけ（比較サイトなどを除く）
+    for d, n in sorted(counts.items(), key=lambda x: -x[1]):
+        if n >= 2 and top_ok is not None and top_ok(d):
+            return [d]
+    return []
 
 
 DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。
@@ -169,7 +175,7 @@ DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す
 
 
 def resolve_domains(company: str, aliases: list[str], services: dict, incidents: dict | None = None,
-                    search=None) -> tuple[list[str], str | None, str | None]:
+                    search=None, top_ok=None) -> tuple[list[str], str | None, str | None]:
     """(公式ドメイン, 決め方, 登録できる会社の id)。決め方：services（登録）／past（過去に確認できた URL）／search（検索結果）。"""
     from .confirm import core_name, match_services
     names = [n for n in [company, *(aliases or [])] if n]
@@ -193,7 +199,7 @@ def resolve_domains(company: str, aliases: list[str], services: dict, incidents:
     except Exception as e:
         log_event("domain_search_error", error=str(e)[:200])
         return [], None, None
-    found = domains_from_search(company, res or {}, aliases)
+    found = domains_from_search(company, res or {}, aliases, top_ok)
     if found:
         return found, "search", None
     return [], None, None
@@ -204,7 +210,8 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
     if ai.searches_left() <= 0:
         return {}
     call = call or ai.call
-    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 2}]
+    # 基本の検索（20250305）：20260318 ではドメインの検索の検索語が誤った形になることがあった（2026-12-13 の診断）
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}]
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}"
     # effort が low だと検索を省くことがある。検索を強制する指定（tool_choice）を付けると、Haiku が検索語を誤った形で送った（2026-12-13 の診断）
@@ -409,7 +416,11 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
             searched()
             return (search_domain_fn or (lambda x: search_domain(x, call, case.get("aliases"))))(c)
     LAST.clear()
-    domains, by, sid = resolve_domains(company, case.get("aliases") or [], services, incidents, dom_search)
+    from .confirm import official_top_ok
+
+    def top_ok(d: str) -> bool:
+        return official_top_ok(polite, f"https://www.{d}/", company) or official_top_ok(polite, f"https://{d}/", company)
+    domains, by, sid = resolve_domains(company, case.get("aliases") or [], services, incidents, dom_search, top_ok)
     steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件（会社名が題名にある結果：{LAST.get('domain_counts') or 'なし'}・返事 {LAST.get('domain_debug')}・検索語 {LAST.get('domain_query')}）" if "domain_results" in LAST else ""))
     base = {"ok": False, "domains": domains, "by": by, "service_id": sid, "steps": steps, "url": None, "title": case.get("title")}
     if not domains:
