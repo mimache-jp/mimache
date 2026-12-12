@@ -1,6 +1,7 @@
 """秘密でない設定は config/public.json が元。ほかのファイルに書いた値がずれていないかを確かめる。"""
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -38,8 +39,11 @@ class ConfigTest(unittest.TestCase):
             self.assertNotIn("workers.dev", t)
 
     def test_no_secrets_committed(self):
-        for p in ROOT.rglob("*"):
-            if ".git" in p.parts or not p.is_file() or p.suffix in (".png", ".jpg", ".ico"):
+        # Git で管理しているファイルだけを見る
+        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        for name in files:
+            p = ROOT / name
+            if not p.is_file() or p.suffix in (".png", ".jpg", ".ico"):
                 continue
             text = p.read_text(encoding="utf-8", errors="ignore")
             self.assertIsNone(SECRET_PATTERNS.search(text), f"鍵のような文字列: {p.relative_to(ROOT)}")

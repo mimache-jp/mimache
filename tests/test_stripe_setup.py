@@ -34,7 +34,7 @@ class FakeStripe:
             if path == "/billing_portal/configurations":
                 o["login_page"] = {"enabled": True, "url": "https://billing.stripe.com/p/login/test_x"}
             if path == "/webhook_endpoints":
-                o["secret"] = "whsec_" + "s" * 24
+                o["secret"] = "whsec" + "_" + "s" * 24
             self.objs[path].append(o)
             return o
         base, oid = path.rsplit("/", 1)

@@ -167,7 +167,8 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
             "portal_url": (portal.get("login_page") or {}).get("url") or "", "webhook_secret": secret}
 
 
-def write_config(mode: str, result: dict, path: Path = CONFIG_PATH) -> bool:
+def write_config(mode: str, result: dict, path: Path | None = None) -> bool:
+    path = path or CONFIG_PATH
     conf = json.loads(path.read_text(encoding="utf-8"))
     new = {k: result[k] for k in ("payment_link_monthly", "payment_link_annual", "portal_url")}
     changed = conf["stripe"].get(mode) != new or conf["stripe"]["active"] != mode
