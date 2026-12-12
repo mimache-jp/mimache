@@ -57,7 +57,8 @@ class LegalPagesTest(unittest.TestCase):
             t = (DOCS / "legal" / f"{name}.html").read_text(encoding="utf-8")
             self.assertNotIn("【", t)
             self.assertNotIn("当方", t)  # 旧版の呼び方が残っていない
-            self.assertIn(html.escape(VALUES["business_name"] + " " + VALUES["owner_name"]), t)
+            # 紹介プログラム規約の文案は事業者名と氏名を空けずに続けて書いている（文案のまま）
+            self.assertRegex(t, re.escape(html.escape(VALUES["business_name"])) + " ?" + re.escape(html.escape(VALUES["owner_name"])))
         self.assertIn(VALUES["email"], (DOCS / "legal" / "tokushoho.html").read_text(encoding="utf-8"))
         self.assertEqual(VALUES["email"], CONFIG["contact_email"])
         with self.assertRaises(b.LegalError):
