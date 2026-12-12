@@ -1,0 +1,26 @@
+name: check-services
+# 見張る会社の候補を確かめる（robots.txt・規約・お知らせ一覧）。data/services.json には書き込まない。結果は成果物（check-result）に残す
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "候補のファイル"
+        type: string
+        default: tools/services/candidates.json
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/check_services.py "${{ inputs.file }}" --out check-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-result
+          path: check-result.json
+          retention-days: 7
