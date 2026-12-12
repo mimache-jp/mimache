@@ -43,7 +43,8 @@ jobs:
           python-version: "3.12"
       - name: PDF を読むための部品
         # 公式発表は PDF のことが多い。版を固定して入れる（入らなくても巡回は止めない）
-        run: pip install --only-binary=:all: "pypdf==5.4.0" || echo "pypdf を入れられませんでした（PDF の発表は読めません）"
+        run: |
+          pip install --only-binary=:all: "pypdf==5.4.0" || echo "pypdf を入れられませんでした（PDF の発表は読めません）"
       - name: ready?
         id: ready
         run: |
