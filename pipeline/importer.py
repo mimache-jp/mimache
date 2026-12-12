@@ -158,7 +158,11 @@ SEARCH_LEAK_WORDS = ("漏えい", "漏洩", "流出", "不正アクセス", "不
 
 
 def same_page(a: str, b: str) -> bool:
-    cut = lambda u: re.sub(r"[#?].*$", "", u or "").rstrip("/")
+    """同じお知らせのページか（www の有無・末尾の / や index.html・# 以降の違いだけを同じとみなす）。"""
+    def cut(u: str) -> str:
+        u = re.sub(r"#.*$", "", u or "")
+        u = re.sub(r"^https://www\.", "https://", u)
+        return re.sub(r"/(index\.html?)?$", "", u)
     return cut(a) == cut(b)
 
 
@@ -178,10 +182,16 @@ def search_evidence(item: dict, domains: list[str], call=None) -> tuple[str, lis
     except Exception as e:
         print(f"   検索できなかった：{str(e)[:120]}")
         return "", []
-    _, parts = verify.cited_official_text(res, domains)
-    parts = [p for p in parts if same_page(p["url"], item["official_url"])]   # そのお知らせのページの本文だけ
+    _, official = verify.cited_official_text(res, domains)
+    parts = [p for p in official if same_page(p["url"], item["official_url"])]   # そのお知らせのページの本文だけ
     text = "\n".join(p["text"] for p in parts)
+    if not parts:
+        listed = sorted(verify.search_result_urls(res))
+        print(f"   検索結果で確かめられない：そのお知らせのページの引用がない（検索結果 {len(listed)}件・公式ドメインの引用 {len(official)}件"
+              + (f"・例 {listed[0]}" if listed else "") + "）")
+        return "", []
     if not any(w in unicodedata.normalize("NFKC", text) for w in SEARCH_LEAK_WORDS):
+        print("   検索結果で確かめられない：引用に漏えいの語がない")
         return "", []
     return text, parts
 
