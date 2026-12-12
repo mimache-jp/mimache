@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>デザイン方針の見比べ（見本）｜みまチェ</title>
+<!-- B1：デザイン方針3案の見本。本番の画面（docs/index.html・docs/liff/*）には反映していない。選ばれた案だけを本番に移す -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho:wght@400;700&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* ---- 見比べ用の外枠（どの案にも共通・本番には持っていかない） ---- */
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#dfe3e2;color:#222}
+.ctl{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #c9cfcd;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl b{font-size:14px;margin-right:4px}
+.ctl button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border:1px solid #9aa5a2;background:#fff;border-radius:6px;cursor:pointer}
+.ctl button[aria-pressed=true]{background:#222;color:#fff;border-color:#222}
+.ctl button:focus-visible{outline:3px solid #2a7de1;outline-offset:2px}
+.memo{max-width:1180px;margin:16px auto 0;padding:0 16px;font-size:14px;line-height:1.7}
+.memo p{margin:4px 0}
+.stage{display:flex;flex-wrap:wrap;gap:24px;justify-content:center;padding:16px 16px 60px;align-items:flex-start}
+.frame{width:390px;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 1px 0 #c9cfcd}
+.frame.wide{width:min(1180px,100%)}
+.frame>h2{margin:0;font:600 12px system-ui,sans-serif;color:#555;background:#f2f4f3;padding:6px 12px;border-bottom:1px solid #e1e5e4}
+.gate{max-width:560px;margin:80px auto;background:#fff;padding:24px;border-radius:12px;line-height:1.8}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ---- 画面の中身（3案で共通のマークアップ） ---- */
+.scr{padding:20px 18px 28px}
+.scr h3{margin:0 0 4px}
+.scr p{margin:0}
+.svc-list{list-style:none;margin:12px 0;padding:0}
+.svc-list li label{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer}
+.svc-list input{width:22px;height:22px;margin:0;flex:none}
+.q{border:0;padding:0;margin:16px 0 0}
+.q legend{padding:0;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;cursor:pointer}
+.chips input{position:absolute;opacity:0;pointer-events:none}
+.btn{display:block;width:100%;min-height:52px;font:inherit;font-weight:700;font-size:17px;cursor:pointer;margin-top:18px}
+.btn:focus-visible,.chips label:focus-within,.svc-list label:focus-within{outline:3px solid #2a7de1;outline-offset:2px}
+.fine{font-size:13px;line-height:1.6;margin-top:10px}
+.total-row{margin-top:14px}
+.total{display:block}
+.note{margin-top:6px;line-height:1.65}
+.rows{list-style:none;margin:12px 0 0;padding:0}
+.rows li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0}
+.rows .sub{grid-column:1/-1;font-size:13px}
+.plans{display:grid;gap:12px;margin-top:12px}
+.plan ul{margin:8px 0 0;padding-left:1.2em;line-height:1.7}
+.top-hero{padding:40px 28px}
+.top-hero h1{margin:0}
+.top-sample{margin-top:24px}
+.top-foot{padding:20px 28px;font-size:13px}
+.top-foot a{margin-right:14px}
+
+/* ================= 案A：公報（官報・自治体の公告） ================= */
+/* 公式発表を「告示」として扱う。紙の白・墨の紺・朱の判（期限だけに使う）。見出しは明朝、本文はユニバーサルデザインのゴシック */
+.A{--paper:#fbfbf8;--ink:#1c2a48;--sub:#55607a;--rule:#c8ccd6;--shu:#b0362a;--wash:#eef0f5;font-family:"BIZ UDPGothic",system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+.A .scr h3,.A .top-hero h1,.A .total{font-family:"BIZ UDPMincho",serif;font-weight:700}
+.A .scr h3{font-size:21px;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+.A .lead{font-size:15px;line-height:1.8;color:var(--sub);margin-top:8px}
+.A .svc-list li{border-bottom:1px solid var(--rule)}
+.A .q legend{font-weight:700}
+.A .chips label{border:1px solid var(--rule);background:#fff}
+.A .chips label:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--wash)}
+.A .btn{background:var(--ink);color:#fff;border:0;border-radius:2px}
+.A .fine{color:var(--sub)}
+.A .total-row{border:1px solid var(--ink);padding:14px}
+.A .total-label{font-size:15px}
+.A .total{font-size:40px;letter-spacing:.02em}
+.A .note{font-size:15px}
+.A .rows li{border-bottom:1px solid var(--rule)}
+.A .rows .st{font-size:14px}
+.A .rows .due{color:var(--shu);font-weight:700}
+.A .src{font-size:13px;color:var(--sub);word-break:break-all}
+.A .plan{border-top:2px solid var(--ink);padding-top:10px}
+.A .plan h4{font-family:"BIZ UDPMincho",serif;font-size:18px;margin:0}
+.A .price{font-size:15px}
+.A .top-hero{border-bottom:1px solid var(--rule)}
+.A .top-hero h1{font-size:clamp(28px,4vw,44px);line-height:1.4;max-width:20em}
+.A .top-hero p{max-width:36em;line-height:1.9;margin-top:14px;font-size:17px}
+.A .top-sample{border:1px solid var(--rule);background:#fff;padding:16px 20px;max-width:40em}
+.A .stamp{display:inline-block;border:2px solid var(--shu);color:var(--shu);font-weight:700;font-size:13px;padding:2px 8px;border-radius:2px;transform:rotate(-3deg)}
+.A .top-foot{border-top:1px solid var(--rule);color:var(--sub)}
+.A a{color:var(--ink)}
+
+/* ================= 案B：連絡帳（家族に見せる・大きな文字） ================= */
+/* 50〜70代の家族にも読める大きさ（本文18px）。淡い空色の地に深い青緑。いちばん大事な「期限」は日付の帯で見せる */
+.B{--bg:#edf4f8;--card:#fff;--ink:#12343b;--sub:#4a6268;--teal:#0e6a6f;--line:#c7d8de;--sun:#f3c14b;font-family:"BIZ UDPGothic",system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:18px}
+.B .scr h3{font-size:24px;font-weight:700}
+.B .lead{line-height:1.8;color:var(--sub);margin-top:6px}
+.B .svc-list li{background:var(--card);border-radius:14px;margin-bottom:8px;padding:0 14px}
+.B .svc-list input{accent-color:var(--teal);width:26px;height:26px}
+.B .q legend{font-weight:700;font-size:19px}
+.B .chips label{background:var(--card);border:2px solid var(--line);border-radius:999px;font-size:17px;min-height:50px}
+.B .chips label:has(input:checked){border-color:var(--teal);background:#dff0f0}
+.B .btn{background:var(--teal);color:#fff;border:0;border-radius:14px;min-height:58px;font-size:19px}
+.B .fine{font-size:15px;color:var(--sub)}
+.B .total-row{background:var(--card);border-radius:20px;padding:18px}
+.B .total-label{font-size:17px;color:var(--sub)}
+.B .total{font-size:44px;font-weight:700;color:var(--teal)}
+.B .note{font-size:18px}
+.B .rows li{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.B .rows .due{background:var(--sun);color:#3a2a00;border-radius:6px;padding:0 8px;font-weight:700;font-size:15px;align-self:start}
+.B .rows .st{font-size:16px;color:var(--sub)}
+.B .src{font-size:14px;color:var(--teal);word-break:break-all}
+.B .plan{background:var(--card);border-radius:20px;padding:16px}
+.B .plan.on{box-shadow:inset 0 0 0 3px var(--teal)}
+.B .plan h4{margin:0;font-size:20px}
+.B .price{font-size:17px;color:var(--sub)}
+.B .top-hero{padding:48px 28px 36px}
+.B .top-hero h1{font-size:clamp(30px,4.4vw,48px);line-height:1.35;max-width:16em}
+.B .top-hero p{max-width:30em;line-height:1.85;margin-top:16px}
+.B .top-sample{display:grid;gap:10px;max-width:36em}
+.B .top-sample .rows li{margin:0}
+.B .top-foot{color:var(--sub)}
+.B a{color:var(--teal)}
+
+/* ================= 案C：運行表示（駅の発車標） ================= */
+/* 登録したサービスを「1行＝1社」の表示板として並べ、状態を決まった色の札で示す。白地に純黒、札の色は状態の意味だけに使う */
+.C{--ink:#000;--sub:#4d4d4d;--line:#000;--open:#00695c;--wait:#8a5a00;--none:#5c5c5c;--end:#9b9b9b;font-family:"Zen Kaku Gothic New",system-ui,sans-serif;color:var(--ink);background:#fff}
+.C .scr h3{font-size:22px;font-weight:900;letter-spacing:.02em}
+.C .lead{color:var(--sub);line-height:1.75;margin-top:6px;font-size:15px}
+.C .svc-list{border-top:3px solid var(--line)}
+.C .svc-list li{border-bottom:1px solid #d0d0d0}
+.C .svc-list input{accent-color:#000}
+.C .q legend{font-weight:900}
+.C .chips label{border:2px solid #000;font-weight:500}
+.C .chips label:has(input:checked){background:#000;color:#fff}
+.C .btn{background:#000;color:#fff;border:0;border-radius:0}
+.C .fine{color:var(--sub)}
+.C .total-row{border-top:3px solid #000;border-bottom:3px solid #000;padding:12px 0}
+.C .total-label{font-weight:700;font-size:15px}
+.C .total{font-size:42px;font-weight:900;font-variant-numeric:tabular-nums}
+.C .note{font-size:15px}
+.C .rows{border-top:3px solid #000}
+.C .rows li{border-bottom:1px solid #d0d0d0}
+.C .rows b{font-weight:900;font-size:17px}
+.C .pill{color:#fff;font-weight:700;font-size:13px;padding:3px 8px;align-self:start;white-space:nowrap}
+.C .pill.open{background:var(--open)}.C .pill.wait{background:var(--wait)}.C .pill.none{background:var(--none)}.C .pill.end{background:var(--end)}
+.C .rows .st{font-size:14px;color:var(--sub)}
+.C .src{font-size:13px;color:var(--sub);word-break:break-all}
+.C .plans{grid-template-columns:1fr 1fr;gap:0;border-top:3px solid #000}
+.C .plan{padding:12px 10px 0}
+.C .plan+.plan{border-left:1px solid #000}
+.C .plan h4{margin:0;font-weight:900;font-size:17px}
+.C .plan ul{padding-left:1em;font-size:14px}
+.C .price{font-size:14px;font-weight:700}
+.C .top-hero{padding:44px 28px 30px}
+.C .top-hero h1{font-size:clamp(30px,4.6vw,52px);font-weight:900;line-height:1.3;max-width:18em}
+.C .top-hero p{max-width:34em;line-height:1.85;margin-top:14px;color:var(--sub);font-size:17px}
+.C .top-sample{max-width:44em}
+.C .top-foot{border-top:3px solid #000}
+.C a{color:#000}
+.C .pill-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="gate" id="gate">このページはデザイン方針の見本です。<code>?preview=1</code> を付けて開いてください。</div>
+
+<div id="app" hidden>
+<div class="ctl" role="toolbar" aria-label="案を選ぶ">
+  <b>デザイン方針</b>
+  <button data-t="A" aria-pressed="true">案A 公報</button>
+  <button data-t="B" aria-pressed="false">案B 連絡帳</button>
+  <button data-t="C" aria-pressed="false">案C 運行表示</button>
+</div>
+<div class="memo" id="memo"></div>
+
+<div class="stage" id="stage">
+  <!-- 1. 登録フォーム（LIFF） -->
+  <section class="frame t" aria-label="登録フォーム"><h2>登録フォーム（LIFF）</h2><div class="scr">
+    <h3>使ったことのあるサービスを選ぶ</h3>
+    <p class="lead">選んだサービスで、個人情報の漏えいや見舞金・補償の公式発表があったときに LINE で知らせます。</p>
+    <ul class="svc-list">
+      <li><label><input type="checkbox" checked>サンプル証券</label></li>
+      <li><label><input type="checkbox" checked>サンプルカーシェア</label></li>
+      <li><label><input type="checkbox">サンプル通販</label></li>
+      <li><label><input type="checkbox">サンプル携帯</label></li>
+    </ul>
+    <fieldset class="q"><legend>年代</legend><div class="chips">
+      <label><input type="radio" name="age">20代</label><label><input type="radio" name="age" checked>30代</label><label><input type="radio" name="age">40代</label><label><input type="radio" name="age">50代</label>
+    </div></fieldset>
+    <button class="btn" type="button">この内容で登録する</button>
+    <p class="fine">パスワードや口座番号、カード番号をお聞きすることはありません。無料版で登録できるサービスは5件までです。</p>
+  </div></section>
+
+  <!-- 2. あなたの状況 -->
+  <section class="frame t" aria-label="あなたの状況"><h2>あなたの状況</h2><div class="scr">
+    <h3>あなたが登録したサービスで公表されている見舞金・お詫び</h3>
+    <div class="total-row">
+      <span class="total-label">公表額の合計</span>
+      <span class="total">2,000円</span>
+      <p class="note">※各社が公表している1人あたりの額です。対象になるかどうかは各社の案内で確認でき、全額を受け取れるとは限りません。</p>
+    </div>
+    <ul class="rows">
+      <li><b>サンプル証券</b><span class="pill open due">期限 1月31日</span>
+        <span class="sub st">2,000円相当・対象条件あり・個別に案内</span>
+        <span class="sub src">出典：https://www.example.co.jp/news/owabi</span></li>
+      <li><b>サンプルカーシェア</b><span class="pill wait">検討中</span>
+        <span class="sub st">見舞金は検討中との公式発表</span>
+        <span class="sub src">出典：https://www.example.com/info/2</span></li>
+    </ul>
+    <p class="fine">過去12か月に公表された漏えい：2件</p>
+  </div></section>
+
+  <!-- 3. プラン比較 -->
+  <section class="frame t" aria-label="プラン比較"><h2>プラン比較（plan.html の上部）</h2><div class="scr">
+    <h3>無料版とみまもりプラン</h3>
+    <div class="plans">
+      <div class="plan"><h4>無料版</h4><p class="price">0円</p>
+        <ul><li>登録は5件まで</li><li>見舞金・補償の公式発表</li><li>漏えいの速報は月1件</li></ul></div>
+      <div class="plan on"><h4>みまもりプラン</h4><p class="price">月300円・年3,000円（税込）</p>
+        <ul><li>登録は無制限</li><li>受け取りガイド</li><li>期限前のお知らせ</li><li>受け取りの記録</li><li>集団訴訟の募集のお知らせ</li></ul></div>
+    </div>
+    <p class="fine">初めての方は最初の14日間が無料です。いつでも解約できます。期間の途中の返金はありません。18歳以上の方が対象です。料金・請求日・解約方法は申込み前の確認画面でご確認ください。</p>
+    <button class="btn" type="button">内容を確認して申し込む</button>
+  </div></section>
+
+  <!-- 4. トップページ -->
+  <section class="frame wide t" aria-label="トップページ"><h2>トップページ</h2>
+    <div class="top-hero">
+      <h1>使っているサービスの、漏えいと補償の公式発表を LINE で。</h1>
+      <p>登録したサービスについて、各社が出した公式発表の内容と出典のリンクだけをお知らせします。対象になるかどうかや手続きは、各社の案内で確かめられます。</p>
+      <div class="top-sample">
+        <p class="fine" style="margin:0 0 6px"><span class="stamp">公式発表</span> お知らせの見本</p>
+        <ul class="rows" style="margin:0">
+          <li><b>サンプル証券</b><span class="pill open due">期限 1月31日</span>
+            <span class="sub st">見舞金・補償の公式発表（2,000円相当・対象条件あり）</span>
+            <span class="sub src">出典：https://www.example.co.jp/news/owabi</span></li>
+        </ul>
+        <div class="pill-legend" data-only="C"><span class="pill open">受付中</span><span class="pill wait">検討中</span><span class="pill none">なし</span><span class="pill end">終了</span></div>
+      </div>
+      <button class="btn" type="button" style="max-width:360px">LINE で友だち追加する</button>
+    </div>
+    <div class="top-foot"><a href="#">利用規約</a><a href="#">プライバシーポリシー</a><a href="#">特定商取引法に基づく表記</a><a href="#">紹介プログラム規約</a></div>
+  </section>
+</div>
+</div>
+
+<script>
+const MEMO = {
+  A: ["案A 公報：公式発表を「告示」として見せる。",
+      "紙の白 #fbfbf8・墨の紺 #1c2a48・灰紺 #55607a・罫 #c8ccd6・朱 #b0362a（期限と「公式発表」の判だけ）。見出しは BIZ UDP明朝、本文は BIZ UDPゴシック。",
+      "左揃え・罫線で区切る文書の形。飾りを減らし、出典の URL をいちばん目に入る位置に置く。向いている人：事実だけを淡々と確かめたい人。"],
+  B: ["案B 連絡帳：家族（50〜70代）にも読める大きさと、押しやすさを優先。",
+      "空色の地 #edf4f8・深い青緑 #0e6a6f・墨 #12343b・灰青 #4a6268・期限の帯 #f3c14b。書体は BIZ UDPゴシックだけ、本文18px。",
+      "1列・大きなボタンと選択肢（高さ50px以上）。期限は黄色の帯で目立たせ、それ以外は静かに。向いている人：LINE しか使わない家族。"],
+  C: ["案C 運行表示：登録したサービスを駅の発車標のように「1行＝1社」で並べる。",
+      "白地と純黒 #000、状態の札だけに色（受付中 #00695c・検討中 #8a5a00・なし #5c5c5c・終了 #9b9b9b）。書体は Zen Kaku Gothic New（太さ900を見出しに）。",
+      "太い黒罫で区切る表示板。状態の札の色は意味にだけ使い、ほかの色は置かない。向いている人：登録が多く、一覧で見たい人。"],
+};
+const $ = (s) => document.querySelectorAll(s);
+function pick(t) {
+  document.querySelectorAll(".t").forEach((el) => { el.classList.remove("A", "B", "C"); el.classList.add(t); });
+  $(".ctl button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t)));
+  $("[data-only]").forEach((el) => { el.hidden = el.dataset.only !== t; });
+  document.getElementById("memo").innerHTML = "";
+  for (const line of MEMO[t]) document.getElementById("memo").append(Object.assign(document.createElement("p"), { textContent: line }));
+  try { history.replaceState(null, "", `?preview=1&t=${t}`); } catch {}
+}
+const q = new URLSearchParams(location.search);
+if (q.get("preview") === "1") {
+  document.getElementById("gate").hidden = true;
+  document.getElementById("app").hidden = false;
+  $(".ctl button").forEach((b) => b.addEventListener("click", () => pick(b.dataset.t)));
+  pick(["A", "B", "C"].includes(q.get("t")) ? q.get("t") : "A");
+}
+</script>
+</body>
+</html>
