@@ -40,7 +40,7 @@ SCHEMA = {
         "scam_warning": _S,
         "steps": _LIST,
         "needed": _LIST,
-        "evidence": {"type": "object", "properties": {f: _S for f in FIELDS}, "required": FIELDS, "additionalProperties": False},
+        "evidence": {"type": "object", "properties": {f: {"type": "string"} for f in FIELDS}, "required": FIELDS, "additionalProperties": False},
     },
     "required": FIELDS + ["evidence"],
     "additionalProperties": False,
@@ -71,7 +71,7 @@ SYSTEM = """あなたは、企業が自社サイトに出した「個人情報�
 
 根拠（evidence）の決まり：
 - evidence には、上の各項目について、その値の根拠になる発表文の一節を、一字一句そのまま（要約・言い換えなし）50字以内で入れます
-- 値が null・空の項目は、evidence も null にします
+- 値が null・空の項目は、evidence を空文字（""）にします
 - 根拠を発表文から引けない値は書かないでください（値を null にする）
 
 出力は指定の JSON だけです。"""

@@ -81,3 +81,23 @@ class AiBudgetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SchemaLimitTest(unittest.TestCase):
+    def test_structured_output_schemas_stay_under_the_union_limit(self):
+        """API の制限：null を許す（type が配列・anyOf の）項目は1つのスキーマに16個まで。"""
+        from pipeline import confirm, extract
+
+        def unions(s):
+            n = 0
+            if isinstance(s, dict):
+                if isinstance(s.get("type"), list) or "anyOf" in s:
+                    n += 1
+                for v in s.values():
+                    n += unions(v)
+            elif isinstance(s, list):
+                for v in s:
+                    n += unions(v)
+            return n
+        for schema in (extract.SCHEMA, extract.CHANGE_SCHEMA, confirm.CLASSIFY_SCHEMA):
+            self.assertLessEqual(unions(schema), 16)
