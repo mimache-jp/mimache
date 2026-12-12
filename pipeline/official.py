@@ -159,6 +159,7 @@ def domains_from_search(company: str, res: dict, aliases: list[str] | None = Non
             counts[d] = counts.get(d, 0) + 1
             if d.split(".")[0] in ascii_names:
                 exact.add(d)
+    LAST["domain_counts"] = dict(sorted(counts.items(), key=lambda x: -x[1])[:3])
     return [d for d, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2 or d in exact][:1]
 
 
@@ -203,8 +204,15 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
     call = call or ai.call
     tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1}]
     names = "・".join([company, *(aliases or [])][:3])
-    res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, f"組織名：{names}\n検索の例：{company} 公式サイト", purpose="search",
-               max_tokens=200, tools=tools)
+    user = f"組織名：{names}\n検索の例：{company} 公式サイト"
+    try:
+        # 検索を必ず1回使わせる（effort が low だと検索を省くことがある）
+        res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools,
+                   effort="medium", tool_choice={"type": "any"})
+    except RuntimeError as e:
+        if "tool_choice" not in str(e):
+            raise
+        res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools, effort="medium")
     LAST["domain_results"] = len(verify.search_result_urls(res))
     return res
 
@@ -346,7 +354,7 @@ def search_cited(company: str, domains: list[str], title: str = "", url: str | N
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}\n公式ドメイン：{'、'.join(domains)}\n" + (f"お知らせのURL：{url}\n" if url else "") + (f"題名・事案：{title}" if title else "")
     try:
-        res = call(ai.SMALL, SEARCH_SYSTEM, user, purpose="search_evidence", max_tokens=900, tools=tools)
+        res = call(ai.SMALL, SEARCH_SYSTEM, user, purpose="search_evidence", max_tokens=900, tools=tools, effort="medium")
     except Exception as e:
         log_event("search_cited_error", error=str(e)[:200])
         return None, "", []
@@ -403,7 +411,7 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
             return (search_domain_fn or (lambda x: search_domain(x, call, case.get("aliases"))))(c)
     LAST.clear()
     domains, by, sid = resolve_domains(company, case.get("aliases") or [], services, incidents, dom_search)
-    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件" if "domain_results" in LAST else ""))
+    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件（会社名が題名にある結果：{LAST.get('domain_counts') or 'なし'}）" if "domain_results" in LAST else ""))
     base = {"ok": False, "domains": domains, "by": by, "service_id": sid, "steps": steps, "url": None, "title": case.get("title")}
     if not domains:
         return {**base, "reason": "no_domain"}

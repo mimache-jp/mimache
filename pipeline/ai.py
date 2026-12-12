@@ -123,18 +123,20 @@ def _headers() -> dict:
 
 
 def build(model: str, system: str, user: str, max_tokens: int = 1500, schema: dict | None = None,
-          tools: list | None = None) -> dict:
+          tools: list | None = None, effort: str = "low", tool_choice: dict | None = None) -> dict:
     """リクエストの本体。固定の system をキャッシュに載せる（512トークン未満なら API 側で黙って載らないだけ）。"""
     body = {"model": model, "max_tokens": max_tokens,
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": user}],
-            "output_config": {"effort": "low"}}
+            "output_config": {"effort": effort}}
     # 考える過程は使わない（費用を抑える）。Haiku 5.5 は disabled、Sonnet 5.5 は between_tools で止める
     body["thinking"] = {"type": "disabled"} if model == SMALL else {"type": "between_tools"}
     if schema:
         body["output_config"]["format"] = {"type": "json_schema", "schema": schema}
     if tools:
         body["tools"] = tools
+    if tools and tool_choice:
+        body["tool_choice"] = tool_choice
     return body
 
 
@@ -176,7 +178,7 @@ def _failed(kind: str, purpose: str, model: str, status: int, detail: str) -> No
 
 
 def call(model: str, system: str, user: str, purpose: str, max_tokens: int = 1500, schema: dict | None = None,
-         tools: list | None = None, urgent: bool = False, poster=None) -> dict:
+         tools: list | None = None, urgent: bool = False, poster=None, effort: str = "low", tool_choice: dict | None = None) -> dict:
     """1回呼ぶ。月の上限に達していたら呼ばずに OverBudget（小さいモデルだけで金額を出すこともしない）。"""
     if over_limit():
         stops.set_stop("budget", "月の上限")
@@ -184,7 +186,7 @@ def call(model: str, system: str, user: str, purpose: str, max_tokens: int = 150
     stops.clear("budget")
     poster = poster or (lambda url, body, headers: http_post_json(url, body, headers=headers, timeout=120))
     try:
-        res = poster(f"{API}/messages", build(model, system, user, max_tokens, schema, tools), _headers())
+        res = poster(f"{API}/messages", build(model, system, user, max_tokens, schema, tools, effort, tool_choice), _headers())
     except urllib.error.HTTPError as e:
         # API の答えの理由（鍵は含まれない）をログに出す
         detail = ""

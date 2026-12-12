@@ -200,7 +200,7 @@ def search_evidence(item: dict, domains: list[str], call=None) -> tuple[str, lis
     user = (f"組織名：{item.get('company') or ''}\n公式ドメイン：{'、'.join(domains)}\n"
             f"お知らせのURL：{item['official_url']}\n題名：{item.get('title') or ''}")
     try:
-        res = call(ai.SMALL, SEARCH_EVIDENCE_SYSTEM, user, purpose="search_evidence", max_tokens=800, tools=tools)
+        res = call(ai.SMALL, SEARCH_EVIDENCE_SYSTEM, user, purpose="search_evidence", max_tokens=800, tools=tools, effort="medium")
     except Exception as e:
         print(f"   検索できなかった：{str(e)[:120]}")
         return "", []
