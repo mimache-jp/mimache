@@ -5,13 +5,14 @@ import { setup, post } from "./helpers.mjs";
 import { route } from "../src/index.js";
 import { answerFlash, ongoingMessages } from "../src/webhook.js";
 import { quickReply } from "../src/outbox.js";
-import { checkPipelineStale, isQuiet, notifyStops } from "../src/stops.js";
+import { checkPipelineStale, isQuiet, notifyStops, postStops } from "../src/stops.js";
 import { every10 } from "../src/pipeline.js";
 import { checkFeed, titlesOf } from "../src/watch.js";
 import { matchService } from "../src/public.js";
 
 const auth = { authorization: "Bearer deliver-token" };
 const pushes = (sent) => sent.filter((s) => s.url.endsWith("/message/push"));
+const multicastTo = (sent) => sent.filter((s) => s.url.endsWith("/message/multicast")).flatMap((s) => s.body.to);
 const user = (env, id, plan = "free") =>
   env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked, registered_at) VALUES (?, 'x', ?, 0, 'x')").bind(id, plan).run();
 const reg = (env, id, sid) => env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?)").bind(id, sid).run();
@@ -30,8 +31,7 @@ test("A の1・2：関係するサービスを登録している人に届き、�
   await user(env, "other"); await reg(env, "other", "au");
   const r = await (await route(post("/api/deliver", flash(), auth), env)).json();
   assert.equal(r.free, 1);
-  const to = sent.filter((s) => s.url.endsWith("/message/push")).map((s) => s.body.to);
-  assert.deepEqual(to, ["card"]);
+  assert.deepEqual(multicastTo(sent), ["card"]);
   const links = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = 'inc1' ORDER BY service_id").all()).results.map((x) => x.service_id);
   assert.deepEqual(links, ["rakuten-card", "rakuten-ichiba"]);
   const ev = await env.DB.prepare("SELECT * FROM incident_evidence WHERE incident_id = 'inc1'").first();
@@ -60,7 +60,7 @@ test("A の10：集団訴訟の募集は有料の人だけ", async () => {
   const r = await (await route(post("/api/deliver", { incident_id: "law1", service_id: "au", kind: "followup_lawsuit", free_text: "", paid_text: "見本弁護団が原告の募集を公表しています（公式ページ）" }, auth), env)).json();
   assert.equal(r.paid, 1);
   assert.equal(r.free, 0);
-  assert.deepEqual(pushes(sent).map((s) => s.body.to), ["p"]);
+  assert.deepEqual(multicastTo(sent), ["p"]);
 });
 
 test("A の4：「分からない」は登録して続報を送り、決まった返事をする", async () => {
@@ -98,7 +98,7 @@ test("D の5：止まったらすぐ知らせ、30分ごとに繰り返す。夜
   const { env, sent } = setup({ env: { DRY_RUN: "1" } });                 // 試運転中も運営者には届く
   const at = (h, m = 0) => new Date(Date.UTC(2026, 11, 12, h - 9, m));    // 日本時間
   const since = at(14).toISOString();
-  const report = (items, now) => route(post("/api/stops", { active: items }, auth), { ...env }).then(() => notifyStops(env, now));
+  const report = (items, now) => postStops(post("/api/stops", { active: items }, auth), env, now);
   await report([{ key: "budget", since, label: "AI の費用が上限に達しました", fix: "costs.json を上げる" }], at(14));
   assert.equal(pushes(sent).length, 1);
   assert.match(pushes(sent)[0].body.messages[0].text, /止まっています：AI の費用が上限に達しました[\s\S]*直し方：costs\.json を上げる/);
@@ -111,10 +111,10 @@ test("D の5：止まったらすぐ知らせ、30分ごとに繰り返す。夜
   const n = pushes(sent).length;
   await notifyStops(env, at(24 + 7, 0));
   assert.equal(pushes(sent).length, n + 1);                                 // 7時に1回
-  await route(post("/api/stops", { active: [] }, auth), env);
+  await report([], at(24 + 7, 10));
   const last = pushes(sent).at(-1).body.messages[0].text;
   assert.match(last, /^【みまチェ】復旧しました：AI の費用が上限に達しました/);
-  await route(post("/api/stops", { active: [] }, auth), env);
+  await report([], at(24 + 7, 20));
   assert.equal(pushes(sent).at(-1).body.messages[0].text, last);
   assert.equal(pushes(sent).filter((p) => /復旧しました/.test(p.body.messages[0].text)).length, 1);
   const h = await env.DB.prepare("SELECT key, notices FROM stop_history").all();

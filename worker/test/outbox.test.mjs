@@ -84,7 +84,7 @@ test("大きな事案は、登録していない人に「使っていますか�
   const asked = m.filter((x) => x.body.messages[0].text.startsWith("【漏えいの公式発表】"));
   assert.deepEqual(asked.flatMap((x) => x.body.to).sort(), ["other", "otherp"]);
   const qr = asked[0].body.messages[0].quickReply.items.map((x) => [x.action.label, x.action.data]);
-  assert.deepEqual(qr, [["使っている", "u=yes&i=B1"], ["以前使っていた", "u=past&i=B1"], ["使っていない", "u=no&i=B1"]]);
+  assert.deepEqual(qr, [["使っている", "u=yes&i=B1"], ["以前使っていた", "u=past&i=B1"], ["分からない", "u=unsure&i=B1"], ["使っていない", "u=no&i=B1"]]);
   assert.ok(!JSON.stringify(m).includes("対象者ですか"));
   // 小さな事案は聞かない
   const before = multicasts(sent).length;
