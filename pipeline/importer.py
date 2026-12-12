@@ -12,13 +12,14 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 
 from . import common, outbound, templates, verify
 from .common import STATE, load_json, now, save_json, sha
 
-STATUSES = {"あり", "検討中", "なし", "不明"}
+STATUSES = {"あり", "検討中", "なし", "不明", "終了"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -58,6 +59,75 @@ def check(item: dict, services: dict) -> tuple[str | None, list[str], list[str]]
     return sid, domains, problems
 
 
+# ---- next-batch.md 追加 C：公式ページで裏が取れた項目だけを採用する（ルールで確かめる。AI は使わない） ----
+# status：action_required（要手続き）／open（受付中）／waiting（案内待ち・検討中）／auto（自動付与）／closed（終了）
+#         ／watch（補償の発表なし・見張りのみ）／unverified（公式ページで確かめられない。利用者には出さない）
+ITEM_STATUSES = {"action_required", "open", "waiting", "auto", "closed", "watch", "unverified"}
+APPLY_WORDS = ("申請", "手続", "受け取り", "受取", "フォーム", "マイページ")
+NO_APPLY_WORDS = ("付与", "自動", "個別に", "個別の", "ご案内", "お支払い")
+COMP_WORDS = ("見舞", "お詫びの品", "補償", "補填", "補てん", "クーポン", "ポイント")
+
+
+def flat(text: str) -> str:
+    """照合用：全角を半角に、桁区切り・空白を外す。"""
+    return re.sub(r"[,，、\s]", "", unicodedata.normalize("NFKC", text or ""))
+
+
+def number_on_page(n: int, page: str) -> bool:
+    forms = {str(n)}
+    if n >= 10000:
+        forms.add(f"{n // 10000}万" + (str(n % 10000) if n % 10000 else ""))
+    return any(f in page for f in forms)
+
+
+def check_on_page(item: dict, text: str) -> list[str]:
+    """公式ページの本文で確かめられない項目を外す（item を書き換える）。外した項目名を返す。"""
+    page, dropped = flat(text), []
+    comp = item.setdefault("compensation", {})
+    amt = comp.get("amount_yen")
+    if amt is not None and not re.search(rf"{amt}(円|ポイント|pt|P|相当)", page):
+        comp["amount_yen"], comp["form"] = None, None
+        dropped.append("金額")
+    if comp.get("form") and not any(w in page for w in COMP_WORDS):
+        comp["form"] = None
+        dropped.append("補償の形")
+    if item.get("deadline"):
+        y, m, d = (int(x) for x in item["deadline"].split("-"))
+        if f"{m}月{d}日" not in page and f"{m}/{d}" not in page:
+            item["deadline"] = None
+            dropped.append("期限")
+    if item.get("affected_count") is not None and not number_on_page(int(item["affected_count"]), page):
+        item["affected_count"] = None
+        dropped.append("件数")
+    who = item.get("who_is_affected")
+    if who and not all(number_on_page(int(x), page) or x in page for x in re.findall(r"\d{2,}", flat(who))):
+        item["who_is_affected"] = None
+        dropped.append("対象者")
+    app = item.get("application_required")
+    if app is True and not any(w in page for w in APPLY_WORDS) or app is False and not any(w in page for w in NO_APPLY_WORDS):
+        item["application_required"] = None
+        dropped.append("申請の要否")
+    st = comp.get("status")
+    if st in ("あり", "終了") and not any(w in page for w in COMP_WORDS):
+        comp.update(status="不明", amount_yen=None, form=None)
+        dropped.append("補償")
+    if st == "検討中" and not ("見舞" in page and "検討" in page):
+        comp["status"] = "不明"
+        dropped.append("検討中")
+    return dropped
+
+
+def match_alias(item: dict, services: dict) -> str | None:
+    """service_id がないとき、会社名・別名から登録できる会社を探す（パーク24 → times など）。"""
+    from .confirm import core_name
+    names = [core_name(n) for n in [item.get("company") or "", *(item.get("aliases") or [])] if n]
+    for sid, s in services.items():
+        own = [core_name(x) for x in [s.get("name", ""), *s.get("keywords", []), *s.get("aliases", [])] if x]
+        if any(n and n in own for n in names):
+            return sid
+    return None
+
+
 def to_record(item: dict, sid: str) -> dict:
     comp = item.get("compensation") or {}
     rec = {
@@ -75,6 +145,13 @@ def to_record(item: dict, sid: str) -> dict:
     return rec
 
 
+def unverified(store: dict, item: dict, reason: str, today) -> None:
+    """公式ページで確かめられなかった事案：記録だけ残し、利用者には出さない（受付中にも出さない）。（state/unverified.json）"""
+    key = sha(item.get("company") or "")[:12]
+    store[key] = {"id": key, "status": "unverified", "company": item.get("company"), "aliases": item.get("aliases") or [],
+                      "reason": reason, "imported": today.isoformat(), "url": item.get("official_url")}
+
+
 def run(path: Path, fetch=None) -> int:
     from .run import fetch_text, line_hashes
     fetch = fetch or fetch_text
@@ -82,31 +159,53 @@ def run(path: Path, fetch=None) -> int:
     services = common.load_services()
     incidents = load_json(STATE / "incidents.json", {})
     autos = load_json(STATE / "services_auto.json", {})
+    unv = load_json(STATE / "unverified.json", {})
     today = now().date()
-    ok = ng = 0
+    ok = ng = skipped = 0
     for n, item in enumerate(data.get("incidents", []), 1):
+        label = item.get("company") or item.get("service_id")
+        status = item.get("status")
+        if status is not None and status not in ITEM_STATUSES:
+            ng += 1
+            print(f"{n}. 取り込まない：{label}：status は {'／'.join(sorted(ITEM_STATUSES))} のどれか")
+            continue
+        if not item.get("service_id"):
+            item["service_id"] = match_alias(item, services)
+        if status == "unverified" or not item.get("official_url"):
+            unverified(unv, item, item.get("note") or "公式発表のページが見つからない", today)
+            skipped += 1
+            print(f"{n}. 確かめられない（利用者には出さない）：{label}")
+            continue
         sid, domains, problems = check(item, services)
         if problems:
             ng += 1
-            print(f"{n}. 取り込まない：{item.get('company') or sid}：" + "・".join(problems))
+            print(f"{n}. 取り込まない：{label}：" + "・".join(problems))
             continue
+        try:
+            text = fetch(item["official_url"])
+        except Exception as e:
+            text = ""
+            print(f"{n}. 公式ページを読めなかった：{e}")
+        if len(flat(text)) < 50:
+            unverified(unv, item, "公式ページを読めなかった", today)
+            skipped += 1
+            print(f"{n}. 確かめられない（公式ページを読めない・利用者には出さない）：{label}")
+            continue
+        dropped = check_on_page(item, text)
         if not sid:
             sid = ("imp-" + re.sub(r"[^a-z0-9]+", "-", verify.registrable_domain(item["official_url"])).strip("-"))[:40]
             if sid not in services:
                 autos[sid] = {"name": item.get("service_name") or item["company"], "domains": domains,
-                              "keywords": [item["company"]], "category": "その他", "auto_added": False,
+                              "keywords": [item["company"], *(item.get("aliases") or [])], "aliases": item.get("aliases") or [],
+                              "operator": item.get("company"), "category": "その他", "auto_added": False,
                               "added_at": today.isoformat(), "evidence_url": item["official_url"], "added_by": "import"}
                 services[sid] = autos[sid]
         rec = to_record(item, sid)
         iid = f"{sid}-{sha(item['official_url'])}"
         inc = incidents.get(iid) or {"id": iid, "service_id": sid, "url": item["official_url"], "title": item.get("title") or "",
                                      "published": item.get("announced_at") or today.isoformat(), "attempt": 1, "errors": 0}
-        inc.update(status="tracking", record=rec, imported=today.isoformat(), last_check=now().isoformat())
-        try:
-            text = fetch(item["official_url"])
-            inc["source_hash"], inc["lines"] = sha(text), line_hashes(text)
-        except Exception as e:
-            print(f"{n}. 公式ページを読めなかった（追跡の最初の回で読み直す）：{e}")
+        inc.update(status="tracking", record=rec, imported=today.isoformat(), last_check=now().isoformat(),
+                   source_hash=sha(text), lines=line_hashes(text), import_status=status, dropped=dropped)
         incidents[iid] = inc
         name = services[sid]["name"]
         company = item.get("company") or name
@@ -120,13 +219,17 @@ def run(path: Path, fetch=None) -> int:
             print(f"{n}. 取り込まない：配信文に言い切りの語が入る")
             ng += 1
             continue
-        outbound.deliver(iid, sid, free, paid, kind="alert" if rec["has_compensation"] else "flash", record=rec, silent=True)
+        outbound.deliver(iid, sid, free, paid, kind="alert" if rec["has_compensation"] else "flash", record=rec, silent=True,
+                         published=item.get("announced_at"), announced_at=item.get("announced_at"))
         ok += 1
-        print(f"{n}. 取り込んだ：{name}（見舞金：{rec['compensation_status']}・期限：{rec.get('deadline') or 'なし'}）")
+        note = f"・公式ページで確かめられず外した項目：{'・'.join(dropped)}" if dropped else ""
+        print(f"{n}. 取り込んだ：{name}（見舞金：{rec['compensation_status']}・期限：{rec.get('deadline') or 'なし'}{note}）")
     save_json(STATE / "incidents.json", incidents)
     save_json(STATE / "services_auto.json", autos)
-    print(f"== 取り込み：{ok}件・取り込まなかった {ng}件 ==")
+    save_json(STATE / "unverified.json", unv)
+    print(f"== 取り込み：{ok}件・確かめられない {skipped}件・取り込まなかった {ng}件 ==")
     return 0 if ng == 0 else 1
+
 
 
 def main() -> int:
