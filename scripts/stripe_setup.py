@@ -27,7 +27,7 @@ API = "https://api.stripe.com/v1"
 TAG = "mimache"  # 作ったものの metadata に付ける印（見つけるのに使う）
 
 EVENTS = ["checkout.session.completed", "customer.subscription.updated", "customer.subscription.deleted",
-          "invoice.paid", "charge.refunded"]
+          "invoice.paid", "charge.refunded", "charge.dispute.created"]
 PLANS = {"monthly": ("month", "price_monthly"), "annual": ("year", "price_annual")}
 
 
