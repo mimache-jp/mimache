@@ -13,12 +13,24 @@
  "d1_name": "mimache",
  "d1_id": "6cfd09d2-061a-47f8-8a90-4fb3315c5293",
  "r2_backup_bucket": "mimache-backup",
- "price": {"monthly": 300, "annual": 3000, "trial_days": 14},
+ "price": {
+  "monthly": 300,
+  "annual": 3000,
+  "trial_days": 14
+ },
  "reward_monthly": 600,
  "reward_annual": 1500,
  "stripe": {
   "active": "test",
-  "test": {"payment_link_monthly": "", "payment_link_annual": "", "portal_url": ""},
-  "live": {"payment_link_monthly": "", "payment_link_annual": "", "portal_url": ""}
+  "test": {
+   "payment_link_monthly": "https://buy.stripe.com/test_14AaEQdjraEY5iv3sUcQU00",
+   "payment_link_annual": "https://buy.stripe.com/test_bJe4gsgvD7sM9yL2oQcQU01",
+   "portal_url": "https://billing.stripe.com/p/login/test_14AaEQdjraEY5iv3sUcQU00"
+  },
+  "live": {
+   "payment_link_monthly": "",
+   "payment_link_annual": "",
+   "portal_url": ""
+  }
  }
 }
