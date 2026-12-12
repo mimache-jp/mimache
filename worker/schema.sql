@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   ref_at TEXT,                            -- 紹介コードを記録した日時（90日以内の申込みだけ成果の対象）
   ref_sub TEXT,                           -- 成果の対象になったサブスクリプション（対象外なら excluded:理由）
   ref_paid INTEGER NOT NULL DEFAULT 0,    -- そのサブスクリプションの支払い成功の回数
-  card_fp TEXT,                           -- カードの識別子のハッシュ（同じカードかどうかの比較だけに使う。カード番号ではない）
+  pay_fp TEXT,                           -- 支払い手段の識別子のハッシュ（同じ支払い手段かどうかの比較だけに使う。カード番号ではない）
   paid_count INTEGER NOT NULL DEFAULT 0,  -- 支払い回数（紹介報酬の確定に使う）
   age_band TEXT,                          -- 登録時アンケート（段階1）
   pref TEXT,                              -- 旧版の任意項目（今は使わない）

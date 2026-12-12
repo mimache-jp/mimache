@@ -108,7 +108,7 @@ test("月払い：1回目の支払いで300円、6回目で700円。再送では
   await reg(env, "U1", { ref: code });
   await handleStripeEvent(env, completed("evt_c1", "U1", "sub_m"));
   assert.equal((await user(env, "U1")).ref_sub, "sub_m");
-  assert.match((await user(env, "U1")).card_fp, /^[0-9a-f]{64}$/);       // カードの識別子そのものは持たない
+  assert.match((await user(env, "U1")).pay_fp, /^[0-9a-f]{64}$/);       // カードの識別子そのものは持たない
   const first = paid("sub_m");
   await handleStripeEvent(env, first);
   await handleStripeEvent(env, first);                                   // 再送

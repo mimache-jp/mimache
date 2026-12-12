@@ -99,16 +99,16 @@ async function sha256(s) {
 // fingerprint はカードの識別子（カード番号ではない）。ハッシュにして、同じカードかどうかの比較にだけ使う
 export async function qualifyReferral(env, uid, subId, fingerprint, now = new Date()) {
   const fp = fingerprint ? await sha256(`mimache:${fingerprint}`) : null;
-  if (fp) await env.DB.prepare("UPDATE users SET card_fp = ? WHERE user_id = ?").bind(fp, uid).run();
+  if (fp) await env.DB.prepare("UPDATE users SET pay_fp = ? WHERE user_id = ?").bind(fp, uid).run();
   const u = await env.DB.prepare("SELECT ref_code, ref_at, ref_sub FROM users WHERE user_id = ?").bind(uid).first();
   if (!u || !u.ref_code || u.ref_sub || !subId) return null;
   const set = (v) => env.DB.prepare("UPDATE users SET ref_sub = ? WHERE user_id = ?").bind(v, uid).run().then(() => v);
   if (!u.ref_at || now.getTime() - Date.parse(u.ref_at) > REF_DAYS * 864e5) return set("excluded:expired");
-  const a = await env.DB.prepare("SELECT a.user_id, a.status, r.card_fp FROM affiliates a LEFT JOIN users r ON r.user_id = a.user_id WHERE a.code = ?").bind(u.ref_code).first();
+  const a = await env.DB.prepare("SELECT a.user_id, a.status, r.pay_fp FROM affiliates a LEFT JOIN users r ON r.user_id = a.user_id WHERE a.code = ?").bind(u.ref_code).first();
   if (!a || a.status !== "active") return set("excluded:stopped");
-  if (a.user_id === uid || (fp && a.card_fp && a.card_fp === fp)) return set("excluded:self");
+  if (a.user_id === uid || (fp && a.pay_fp && a.pay_fp === fp)) return set("excluded:self");
   if (fp) {
-    const dup = await env.DB.prepare("SELECT 1 FROM users WHERE card_fp = ? AND user_id != ?").bind(fp, uid).first();
+    const dup = await env.DB.prepare("SELECT 1 FROM users WHERE pay_fp = ? AND user_id != ?").bind(fp, uid).first();
     if (dup) return set("excluded:samecard");
   }
   await logEvent(env, uid, "affiliate_signup", {});
