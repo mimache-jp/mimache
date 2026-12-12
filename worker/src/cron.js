@@ -12,6 +12,7 @@ import { monthlyPlanCheck } from "./lineplan.js";
 import { dispatch, dispatchWorkflow, every10 } from "./pipeline.js";
 
 import { confirmDue } from "./affiliate.js";
+import { paidMonthlySummary } from "./monthly.js";
 
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
@@ -64,6 +65,7 @@ export async function scheduled(event, env) {
     const now = new Date(event.scheduledTime);
     await shutdownEve(env, now);
     await monthlyPlanCheck(env, now);
+    try { await paidMonthlySummary(env, now); } catch (e) { console.error(e); }   // 有料の人へ月1回のまとめ（1日だけ送る）
     if (jstDate(now).endsWith("-01")) await dispatch(env, "report");   // 月報（pipeline/report.py）
     return monthlyReport(env, now);
   }
