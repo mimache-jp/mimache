@@ -197,7 +197,7 @@ test("支払い一覧：月末締め・翌々月15日払い・1,000円未満は�
   await add("back-m1", -300, "2027-03-03T00:00:00Z");
   assert.deepEqual(await payouts(env, "2027-02"), []);                                       // 1月分は3月15日まで払わない
   assert.deepEqual(await payouts(env, "2027-03"), [{ code: "AAAA2222", pay: 0, carry: 600, paidTotal: 0 }]);   // 600円は繰り越し
-  assert.deepEqual(await payouts(env, "2027-04"), [{ code: "AAAA2222", pay: 2100, carry: 0, paidTotal: 2100 }]);
+  assert.deepEqual(await payouts(env, "2027-04"), [{ code: "AAAA2222", pay: 2100, carry: 0, paidTotal: 0 }]);     // まだ支払い済みの記録はない
   // 4月分を「支払い済み」と記録していなければ、5月の一覧にそのまま残る（記録で決める）
   assert.deepEqual(await payouts(env, "2027-05"), [{ code: "AAAA2222", pay: 1800, carry: 0, paidTotal: 0 }]);
   assert.deepEqual(await markPaid(env, "AAAA2222", "2027-04", true, new Date("2027-04-15T03:00:00Z")), { ok: true, amount: 2100 });
