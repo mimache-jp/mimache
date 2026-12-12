@@ -25,7 +25,7 @@ test("status-preview：指定したサービスを登録した人に「受付中
     paid_text: "x", record: { compensation_status: "なし" } }, auth), env);
   assert.equal((await route(post("/api/status-preview", { service_ids: ["times"] }), env)).status, 401);
   const res = await (await route(post("/api/status-preview", { service_ids: ["times", "nitori", "../x"] }, auth), env)).json();
-  assert.match(res.status, /タイムズカー\s+3,000円相当\s+手続きが必要・期限 未公表/);
+  assert.match(res.status, /タイムズ（パーク24）\s+3,000円相当\s+手続きが必要・期限 未公表/);
   assert.ok(res.rows.some((r) => r.service_id === "nitori" && r.free_text.includes("流出した可能性")));
 });
 
@@ -37,7 +37,7 @@ test("自動で公式確認できていない事案：会社名・止まった�
     c: { status: "pending", company: "別の会社", reason: "blocked", first_seen: "2026-12-19T09:00:00+09:00", press_urls: ["javascript:alert(1)"] },
   }, now);
   assert.deepEqual(rows, [
-    { company: "見本の会社", reason: "報道だけで、公式発表がまだない", days: 6, press_url: "https://www.security-next.com/1" },
-    { company: "別の会社", reason: "403・429などで取得できない", days: 0, press_url: null },
+    { company: "見本の会社", reason: "報道だけで、公式発表がまだない", days: 7, press_url: "https://www.security-next.com/1" },
+    { company: "別の会社", reason: "403・429などで取得できない", days: 1, press_url: null },
   ]);
 });
