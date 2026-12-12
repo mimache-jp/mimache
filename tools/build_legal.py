@@ -23,7 +23,8 @@ CSS = ("body{margin:0;font-family:'BIZ UDPGothic','Hiragino Sans','Hiragino Kaku
        "ol,ul{padding-left:1.6em}table{width:100%;border-collapse:collapse;font-size:16px;margin:8px 0}"
        "th,td{border:1px solid #c7d8de;padding:8px;text-align:left;vertical-align:top}"
        "th{background:#dff0f0}tbody th{width:30%}nav{display:flex;flex-wrap:wrap;gap:0 16px}"
-       "nav a{display:inline-flex;align-items:center;min-height:44px;font-size:16px;color:#0e6a6f}")
+       "nav a{display:inline-flex;align-items:center;min-height:44px;font-size:16px;color:#0e6a6f}"
+       "@media(max-width:520px){table:not(:has(th:nth-child(3))) thead{display:none}table:not(:has(th:nth-child(3))) :is(tbody th,tbody td){display:block;width:auto}table:not(:has(th:nth-child(3))) tbody th{border-bottom:0;padding-bottom:2px}table:not(:has(th:nth-child(3))) tbody td{border-top:0}}")
 
 
 class LegalError(Exception):
