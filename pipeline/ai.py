@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 
 from . import common
@@ -154,7 +155,18 @@ def call(model: str, system: str, user: str, purpose: str, max_tokens: int = 150
         if model != SMALL:
             log_event("ai_over_budget_urgent", purpose=purpose)
     poster = poster or (lambda url, body, headers: http_post_json(url, body, headers=headers, timeout=120))
-    res = poster(f"{API}/messages", build(model, system, user, max_tokens, schema, tools), _headers())
+    try:
+        res = poster(f"{API}/messages", build(model, system, user, max_tokens, schema, tools), _headers())
+    except urllib.error.HTTPError as e:
+        # API の答えの理由（鍵は含まれない）をログに出す
+        detail = ""
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        log_event("ai_error", purpose=purpose, model=model, status=e.code, detail=detail[:300])
+        print(f"AI の呼び出しに失敗：{purpose}・{model}・HTTP {e.code}：{detail[:300]}")
+        raise RuntimeError(f"AI HTTP {e.code} {detail[:200]}") from None
     if res.get("stop_reason") == "refusal":
         raise ValueError("refusal")
     record(model, res.get("usage") or {}, purpose)

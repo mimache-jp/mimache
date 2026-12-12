@@ -269,4 +269,11 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
         lead.update(status="confirmed", incident=iid)
     common.bump_metric("confirmed", len(added), t)
     save_json(path, state)
+    counts = {}
+    for l in leads.values():
+        counts[l.get("status")] = counts.get(l.get("status"), 0) + 1
+    print("== 手がかりの確認 == " + "・".join(f"{k}：{v}" for k, v in sorted(counts.items(), key=lambda x: str(x[0]))) +
+          f"（今回、公式ページで確認できた事案 {len(added)}件）")
+    for iid in added:
+        print(f"- 確認：{incidents[iid]['service_id']} {incidents[iid]['url']}")
     return added
