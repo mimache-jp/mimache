@@ -23,8 +23,8 @@
  "stripe": {
   "active": "test",
   "test": {
-   "price_monthly": "",
-   "price_annual": "",
+   "price_monthly": "price_1UljZN4vs9pGEmANPxxVPbMg",
+   "price_annual": "price_1UljZN4vs9pGEmANEMKHD9ni",
    "portal_url": "https://billing.stripe.com/p/login/test_14AaEQdjraEY5iv3sUcQU00"
   },
   "live": {
