@@ -166,7 +166,8 @@ test("確認画面：申請期限が近い見舞金・補償（件数と直近1�
   await reg(env, "U2");
   assert.deepEqual(await (await account(env, "U2")).json(), { contract: false, message: NO_CONTRACT });
   assert.equal((await account(env, "bad")).status, 401);
-  assert.equal((await soonDeadlines(env, "U2")).count, 0);
+  assert.equal((await soonDeadlines(env, "U2")).count, 3);     // 申請済みにしたのは U1 だけ
+  assert.equal((await soonDeadlines(env, "Unknown")).count, 0);
 }));
 
 test("「解約手続きへ進む」：解約の画面を直接開き、選んだ理由をだれのものか分からない形で残す（理由なしでも進める）", withMode("test", async () => {
