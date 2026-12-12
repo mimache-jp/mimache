@@ -1,18 +1,473 @@
 {
- "example-carshare": {
-  "name": "（例）カーシェアA",
-  "category": "カーシェア・移動",
-  "keywords": ["カーシェアA"],
-  "domains": ["example-carshare.co.jp"],
-  "rss": ["https://www.example-carshare.co.jp/news/rss.xml"],
+ "amazon": {
+  "name": "Amazon",
+  "category": "通販・EC",
+  "keywords": [
+   "Amazon",
+   "アマゾン"
+  ],
+  "domains": [
+   "amazon.co.jp"
+  ],
+  "rss": [],
   "news_pages": []
  },
- "example-securities": {
-  "name": "（例）証券B",
-  "category": "証券・銀行",
-  "keywords": ["証券B"],
-  "domains": ["example-sec.co.jp"],
+ "rakuten-ichiba": {
+  "name": "楽天市場・楽天会員",
+  "category": "通販・EC",
+  "keywords": [
+   "楽天"
+  ],
+  "domains": [
+   "rakuten.co.jp"
+  ],
   "rss": [],
-  "news_pages": ["https://www.example-sec.co.jp/news/"]
+  "news_pages": []
+ },
+ "yahoo": {
+  "name": "Yahoo! JAPAN・LINEヤフー",
+  "category": "通販・EC",
+  "keywords": [
+   "ヤフー",
+   "LINEヤフー",
+   "Yahoo"
+  ],
+  "domains": [
+   "yahoo.co.jp",
+   "lycorp.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "mercari": {
+  "name": "メルカリ",
+  "category": "通販・EC",
+  "keywords": [
+   "メルカリ"
+  ],
+  "domains": [
+   "mercari.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "zozotown": {
+  "name": "ZOZOTOWN",
+  "category": "通販・EC",
+  "keywords": [
+   "ZOZO"
+  ],
+  "domains": [
+   "zozo.jp",
+   "zozo.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "uniqlo": {
+  "name": "ユニクロ",
+  "category": "通販・EC",
+  "keywords": [
+   "ユニクロ",
+   "ファーストリテイリング"
+  ],
+  "domains": [
+   "uniqlo.com",
+   "fastretailing.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "nitori": {
+  "name": "ニトリ",
+  "category": "通販・EC",
+  "keywords": [
+   "ニトリ"
+  ],
+  "domains": [
+   "nitori.co.jp",
+   "nitorihd.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "yodobashi": {
+  "name": "ヨドバシカメラ",
+  "category": "通販・EC",
+  "keywords": [
+   "ヨドバシ"
+  ],
+  "domains": [
+   "yodobashi.com",
+   "yodobashi.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "biccamera": {
+  "name": "ビックカメラ",
+  "category": "通販・EC",
+  "keywords": [
+   "ビックカメラ"
+  ],
+  "domains": [
+   "biccamera.com",
+   "biccamera.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "line": {
+  "name": "LINE",
+  "category": "SNS・アプリ",
+  "keywords": [
+   "LINE",
+   "LINEヤフー"
+  ],
+  "domains": [
+   "line.me",
+   "lycorp.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "paypay": {
+  "name": "PayPay",
+  "category": "決済・カード",
+  "keywords": [
+   "PayPay"
+  ],
+  "domains": [
+   "paypay.ne.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "smbc-card": {
+  "name": "三井住友カード",
+  "category": "決済・カード",
+  "keywords": [
+   "三井住友カード"
+  ],
+  "domains": [
+   "smbc-card.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "rakuten-card": {
+  "name": "楽天カード",
+  "category": "決済・カード",
+  "keywords": [
+   "楽天カード"
+  ],
+  "domains": [
+   "rakuten-card.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "jcb": {
+  "name": "JCBカード",
+  "category": "決済・カード",
+  "keywords": [
+   "JCB"
+  ],
+  "domains": [
+   "jcb.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "mufg-bank": {
+  "name": "三菱UFJ銀行",
+  "category": "銀行・証券",
+  "keywords": [
+   "三菱UFJ銀行"
+  ],
+  "domains": [
+   "mufg.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "yucho": {
+  "name": "ゆうちょ銀行",
+  "category": "銀行・証券",
+  "keywords": [
+   "ゆうちょ銀行"
+  ],
+  "domains": [
+   "japanpost.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "sbi-sec": {
+  "name": "SBI証券",
+  "category": "銀行・証券",
+  "keywords": [
+   "SBI証券"
+  ],
+  "domains": [
+   "sbisec.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "rakuten-sec": {
+  "name": "楽天証券",
+  "category": "銀行・証券",
+  "keywords": [
+   "楽天証券"
+  ],
+  "domains": [
+   "rakuten-sec.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "docomo": {
+  "name": "NTTドコモ",
+  "category": "携帯電話・通信",
+  "keywords": [
+   "ドコモ",
+   "NTTドコモ"
+  ],
+  "domains": [
+   "docomo.ne.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "au": {
+  "name": "au（KDDI）",
+  "category": "携帯電話・通信",
+  "keywords": [
+   "KDDI",
+   "au"
+  ],
+  "domains": [
+   "kddi.com",
+   "au.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "softbank": {
+  "name": "ソフトバンク",
+  "category": "携帯電話・通信",
+  "keywords": [
+   "ソフトバンク"
+  ],
+  "domains": [
+   "softbank.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "rakuten-mobile": {
+  "name": "楽天モバイル",
+  "category": "携帯電話・通信",
+  "keywords": [
+   "楽天モバイル"
+  ],
+  "domains": [
+   "rakuten.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "tepco": {
+  "name": "東京電力",
+  "category": "電気・ガス",
+  "keywords": [
+   "東京電力"
+  ],
+  "domains": [
+   "tepco.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "tokyo-gas": {
+  "name": "東京ガス",
+  "category": "電気・ガス",
+  "keywords": [
+   "東京ガス"
+  ],
+  "domains": [
+   "tokyo-gas.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "seven-eleven": {
+  "name": "セブン-イレブン",
+  "category": "コンビニ・スーパー",
+  "keywords": [
+   "セブン-イレブン",
+   "セブンイレブン"
+  ],
+  "domains": [
+   "sej.co.jp",
+   "7andi.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "familymart": {
+  "name": "ファミリーマート",
+  "category": "コンビニ・スーパー",
+  "keywords": [
+   "ファミリーマート"
+  ],
+  "domains": [
+   "family.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "lawson": {
+  "name": "ローソン",
+  "category": "コンビニ・スーパー",
+  "keywords": [
+   "ローソン"
+  ],
+  "domains": [
+   "lawson.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "aeon": {
+  "name": "イオン",
+  "category": "コンビニ・スーパー",
+  "keywords": [
+   "イオン"
+  ],
+  "domains": [
+   "aeon.info",
+   "aeon.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "mcdonalds": {
+  "name": "マクドナルド",
+  "category": "飲食",
+  "keywords": [
+   "マクドナルド"
+  ],
+  "domains": [
+   "mcdonalds.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "jal": {
+  "name": "JAL（日本航空）",
+  "category": "旅行・移動",
+  "keywords": [
+   "JAL",
+   "日本航空"
+  ],
+  "domains": [
+   "jal.co.jp",
+   "jal.com"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "ana": {
+  "name": "ANA（全日空）",
+  "category": "旅行・移動",
+  "keywords": [
+   "ANA",
+   "全日空"
+  ],
+  "domains": [
+   "ana.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "jalan": {
+  "name": "じゃらん（リクルート）",
+  "category": "旅行・移動",
+  "keywords": [
+   "じゃらん",
+   "リクルート"
+  ],
+  "domains": [
+   "jalan.net",
+   "recruit.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "times": {
+  "name": "タイムズ（パーク24）",
+  "category": "旅行・移動",
+  "keywords": [
+   "タイムズ",
+   "パーク24"
+  ],
+  "domains": [
+   "park24.co.jp",
+   "timescar.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "yamato": {
+  "name": "ヤマト運輸",
+  "category": "配送",
+  "keywords": [
+   "ヤマト運輸"
+  ],
+  "domains": [
+   "kuronekoyamato.co.jp",
+   "yamato-hd.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "sagawa": {
+  "name": "佐川急便",
+  "category": "配送",
+  "keywords": [
+   "佐川急便"
+  ],
+  "domains": [
+   "sagawa-exp.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "benesse": {
+  "name": "ベネッセ（進研ゼミなど）",
+  "category": "教育",
+  "keywords": [
+   "ベネッセ"
+  ],
+  "domains": [
+   "benesse.co.jp",
+   "benesse-hd.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
+ },
+ "unext": {
+  "name": "U-NEXT",
+  "category": "動画・音楽",
+  "keywords": [
+   "U-NEXT"
+  ],
+  "domains": [
+   "unext.co.jp"
+  ],
+  "rss": [],
+  "news_pages": []
  }
 }

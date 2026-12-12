@@ -38,14 +38,22 @@ button{width:100%;min-height:48px;border:none;border-radius:24px;background:#1f6
 </main>
 <script>
 // 設定：LIFF ID と Worker のURL（README参照）
-const LIFF_ID = "2013111353-Urd0mmKs"
+const LIFF_ID = "2013111353-Urd0mmKs";
 const WORKER_URL = "https://mimache-worker.mimache-support.workers.dev";
 
 (async () => {
   const ref = new URLSearchParams(location.search).get("ref") || "";
   await liff.init({ liffId: LIFF_ID });
   if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-  const services = await (await fetch("../services.json")).json();
+  let services = [];
+  try {
+    const r = await fetch("../services.json", { cache: "no-store" });
+    if (!r.ok) throw new Error(String(r.status));
+    services = await r.json();
+  } catch (err) {
+    document.getElementById("list").textContent = "サービスの一覧を読み込めませんでした。時間をおいて開き直してください。";
+    return;
+  }
   const byCat = {};
   services.forEach((s) => (byCat[s.category] = byCat[s.category] || []).push(s));
   const list = document.getElementById("list");
