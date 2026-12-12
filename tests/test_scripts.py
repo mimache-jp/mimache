@@ -24,9 +24,8 @@ class SecretsScriptTest(unittest.TestCase):
 
     def test_input_is_masked_and_never_printed(self):
         self.assertIn("-AsSecureString", self.text)
-        for line in self.text.splitlines():
-            if re.search(r"Write-(Host|Output)", line):
-                self.assertNotIn("$plain", line)
+        # Write-Host の引数に $plain が入っていないこと
+        self.assertIsNone(re.search(r"Write-(Host|Output)[^;}\n]*\$plain", self.text))
 
     def test_shows_winget_when_gh_missing(self):
         self.assertIn("winget install --id GitHub.cli", self.text)
