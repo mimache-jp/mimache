@@ -214,6 +214,8 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
             raise
         res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools, effort="medium")
     LAST["domain_results"] = len(verify.search_result_urls(res))
+    LAST["domain_debug"] = [b.get("type") + (":" + str((b.get("content") or {}).get("error_code")) if isinstance(b.get("content"), dict) else "")
+                            for b in res.get("content") or []] + [str(res.get("stop_reason"))]
     return res
 
 
@@ -411,7 +413,7 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
             return (search_domain_fn or (lambda x: search_domain(x, call, case.get("aliases"))))(c)
     LAST.clear()
     domains, by, sid = resolve_domains(company, case.get("aliases") or [], services, incidents, dom_search)
-    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件（会社名が題名にある結果：{LAST.get('domain_counts') or 'なし'}）" if "domain_results" in LAST else ""))
+    steps.append(f"ドメイン：{'・'.join(domains) or 'なし'}（{by or '決まらない'}）" + (f"・ドメインの検索結果 {LAST['domain_results']}件（会社名が題名にある結果：{LAST.get('domain_counts') or 'なし'}・返事 {LAST.get('domain_debug')}）" if "domain_results" in LAST else ""))
     base = {"ok": False, "domains": domains, "by": by, "service_id": sid, "steps": steps, "url": None, "title": case.get("title")}
     if not domains:
         return {**base, "reason": "no_domain"}
