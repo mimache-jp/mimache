@@ -8,7 +8,7 @@ import secrets
 import time
 import urllib.parse
 
-from .common import env, http_post_json, log_event
+from .common import env, http_post_json, log_event, worker_url
 
 
 def dry_run() -> bool:
@@ -20,15 +20,15 @@ def dry_run() -> bool:
 
 def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
             kind: str = "alert", record: dict | None = None) -> dict:
-    url = env("WORKER_URL")
+    url = worker_url()
     token = env("DELIVER_TOKEN")
     if not url or not token:
-        log_event("deliver_skipped", incident=incident_id, reason="WORKER_URL/DELIVER_TOKEN 未設定")
+        log_event("deliver_skipped", incident=incident_id, reason="DELIVER_TOKEN 未設定")
         return {"skipped": True}
     if dry_run():
         log_event("deliver_dry_run", incident=incident_id, service_id=service_id, kind=kind)
         return {"dry_run": True}
-    res = http_post_json(url.rstrip("/") + "/api/deliver", {
+    res = http_post_json(url + "/api/deliver", {
         "incident_id": incident_id, "service_id": service_id, "kind": kind,
         "free_text": free_text, "paid_text": paid_text, "record": record or {},
     }, headers={"Authorization": f"Bearer {token}"})
@@ -38,9 +38,9 @@ def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
 
 
 def notify_operator(text: str) -> None:
-    url, token = env("WORKER_URL"), env("DELIVER_TOKEN")
+    url, token = worker_url(), env("DELIVER_TOKEN")
     if url and token and not dry_run():
-        http_post_json(url.rstrip("/") + "/api/notify-operator", {"text": text},
+        http_post_json(url + "/api/notify-operator", {"text": text},
                        headers={"Authorization": f"Bearer {token}"})
 
 

@@ -17,7 +17,9 @@ DATA = ROOT / "data"
 STATE = ROOT / "state"
 DOCS = ROOT / "docs"
 JST = timezone(timedelta(hours=9))
-UA = "mimache-bot/1.0 (+https://github.com/; contact in README)"
+# 秘密ではない設定（LIFF ID・URL など）は config/public.json だけに置く
+CONFIG = json.loads((ROOT / "config" / "public.json").read_text(encoding="utf-8"))
+UA = f"mimache-bot/1.0 (+{CONFIG['worker_url']}/)"
 
 
 def now() -> datetime:
@@ -27,6 +29,11 @@ def now() -> datetime:
 def env(name: str, default: str | None = None) -> str | None:
     v = os.environ.get(name)
     return v if v else default
+
+
+def worker_url() -> str:
+    """Worker の URL。環境変数 WORKER_URL があればそれ（テスト用）、なければ config/public.json。"""
+    return (env("WORKER_URL") or CONFIG["worker_url"]).rstrip("/")
 
 
 def load_json(path: Path, default):

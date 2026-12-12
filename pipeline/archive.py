@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 
-from .common import DOCS, env
+from .common import CONFIG, DOCS
 
 CSS = """body{font-family:system-ui,'Noto Sans JP',sans-serif;max-width:720px;margin:0 auto;padding:24px;color:#16302a;line-height:1.7}
 a{color:#1f6f5c}.note{font-size:13px;color:#4d615c}.cta{display:inline-block;background:#1f6f5c;color:#fff;padding:10px 18px;border-radius:22px;text-decoration:none}
@@ -25,7 +25,7 @@ def write_incident(inc: dict, service_name: str) -> str:
     rec = inc["record"]
     title = f"{service_name}の見舞金の発表"
     deadline = html.escape(rec.get("deadline") or "公式発表をご確認ください")
-    line_url = html.escape(env("LINE_ADD_URL", "#"))
+    line_url = html.escape(CONFIG["line_add_url"])
     body = (f"<h1>{html.escape(title)}</h1>"
             f"<p>発表日：{html.escape(inc['published'])}<br>期限：{deadline}</p>"
             f"<p>公式発表：<a href='{html.escape(rec['official_url'])}' rel='nofollow'>{html.escape(rec['official_url'])}</a></p>"

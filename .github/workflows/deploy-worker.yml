@@ -21,18 +21,23 @@ jobs:
         working-directory: worker
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: read config
+        # 秘密でない設定は config/public.json だけから読む
+        run: |
+          node build-config.mjs
+          echo "CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id ../config/public.json)" >> "$GITHUB_ENV"
+          echo "D1_NAME=$(jq -r .d1_name ../config/public.json)" >> "$GITHUB_ENV"
       - name: create tables
-        run: npx --yes wrangler@4 d1 execute mimache --remote --file=schema.sql
+        run: npx --yes wrangler@4 d1 execute "$D1_NAME" --remote --file=schema.sql
       - name: add new columns
         run: |
           grep -v '^[[:space:]]*--' migrations.sql | grep -v '^[[:space:]]*$' | while IFS= read -r stmt; do
-            if out=$(npx --yes wrangler@4 d1 execute mimache --remote --command "$stmt" 2>&1); then
+            if out=$(npx --yes wrangler@4 d1 execute "$D1_NAME" --remote --command "$stmt" 2>&1); then
               echo "added: ${stmt:0:70}"
             elif echo "$out" | grep -qi "duplicate column"; then
               echo "exists: ${stmt:0:70}"

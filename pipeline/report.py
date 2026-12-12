@@ -7,7 +7,7 @@ import urllib.request
 from collections import Counter
 from datetime import timedelta
 
-from .common import STATE, UA, env, now
+from .common import STATE, UA, env, now, worker_url
 from .outbound import notify_operator
 
 
@@ -27,8 +27,8 @@ def main() -> int:
             if k == "news_without_official":
                 missing[e["service_id"]] += 1
     stats = {}
-    if env("WORKER_URL") and env("DELIVER_TOKEN"):
-        req = urllib.request.Request(env("WORKER_URL").rstrip("/") + "/api/stats",
+    if env("DELIVER_TOKEN"):
+        req = urllib.request.Request(worker_url() + "/api/stats",
                                      headers={"Authorization": f"Bearer {env('DELIVER_TOKEN')}", "User-Agent": UA})
         with urllib.request.urlopen(req, timeout=30) as r:
             stats = json.loads(r.read().decode())
