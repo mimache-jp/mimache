@@ -8,55 +8,105 @@
 body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
 main{max-width:480px;margin:0 auto;padding:16px}
 h1{font-size:18px;margin:8px 0}
+h2{font-size:16px;margin:16px 0 4px}
 .note{font-size:12px;color:#4d615c;line-height:1.6}
 fieldset{border:1px solid #d9e1df;border-radius:12px;background:#fff;margin:12px 0;padding:8px 12px}
 legend{font-weight:700;font-size:14px;padding:0 4px}
 label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
-input[type=checkbox]{width:20px;height:20px}
+label.block{display:block;min-height:0;margin:8px 0}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
 select{width:100%;min-height:44px;font-size:15px;margin-top:4px}
 button{width:100%;min-height:48px;border:none;border-radius:24px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:12px 0}
-#msg{font-size:14px;line-height:1.6;white-space:pre-wrap}
+button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44px;font-weight:600;margin-top:0}
+#msg,#done{font-size:14px;line-height:1.6;white-space:pre-wrap}
+[hidden]{display:none!important}
 </style>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
 <main>
-  <h1>使ったことのあるサービスを選ぶ</h1>
-  <p class="note">退会したサービスも選べます。名前・メール・会員番号・口座は一切お聞きしません。</p>
   <form id="f">
+    <h1>使ったことのあるサービスを選ぶ</h1>
+    <p class="note">退会したサービスも選べます。名前・メールアドレス・会員番号・口座・パスワードは一切お聞きしません。</p>
     <div id="list">読み込み中…</div>
-    <fieldset>
-      <legend>任意：同じ年代の人に多い漏えいを見る</legend>
-      <label for="age" style="display:block">年代
-        <select id="age"><option value="">答えない</option><option>16〜19歳</option><option>20代</option><option>30代</option><option>40代</option><option>50代</option><option>60代</option><option>70歳以上</option></select>
-      </label>
-      <p class="note">年代別の集計とサービス改善に使います。個人が分かる形では公開・提供しません。</p>
+    <fieldset id="stage1" hidden>
+      <legend>あなたについて（3問）</legend>
+      <div id="s1"></div>
+      <p class="note">ご利用の条件の確認と、個人が分からない形での集計・サービス改善に使います。</p>
     </fieldset>
     <button type="submit">この内容で登録する</button>
   </form>
   <p id="msg" role="status"></p>
+
+  <section id="after" hidden>
+    <p id="done"></p>
+    <form id="f2" hidden>
+      <h2>あと2問だけ、サービス改善のためにご協力ください（スキップできます）</h2>
+      <div id="s2"></div>
+      <button type="submit">回答を送る</button>
+      <button type="button" class="sub" id="skip">スキップ</button>
+    </form>
+    <p id="thanks" class="note" role="status"></p>
+  </section>
 </main>
 <script>
 // 設定：LIFF ID と Worker のURL（README参照）
 const LIFF_ID = "2013111353-Urd0mmKs";
 const WORKER_URL = "https://mimache-worker.mimache-support.workers.dev";
 
+const $ = (id) => document.getElementById(id);
+const post = (path, body) => fetch(WORKER_URL + path, {
+  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+});
+
+function selectQuestion(q) {
+  const label = document.createElement("label");
+  label.className = "block";
+  label.textContent = q.label;
+  const sel = document.createElement("select");
+  sel.name = q.key; sel.required = true;
+  sel.append(new Option("選んでください", ""));
+  q.options.forEach((o) => sel.append(new Option(o, o)));
+  label.appendChild(sel);
+  return label;
+}
+
+function choiceQuestion(q) {
+  const fs = document.createElement("fieldset");
+  const lg = document.createElement("legend");
+  lg.textContent = q.label;
+  fs.appendChild(lg);
+  q.options.forEach((o) => {
+    const label = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = q.multi ? "checkbox" : "radio"; inp.name = q.key; inp.value = o;
+    label.append(inp, document.createTextNode(o));
+    fs.appendChild(label);
+  });
+  return fs;
+}
+
 (async () => {
   const ref = new URLSearchParams(location.search).get("ref") || "";
   await liff.init({ liffId: LIFF_ID });
   if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-  let services = [];
+  const idToken = liff.getIDToken();
+  let services = [], survey, mine;
   try {
-    const r = await fetch("../services.json", { cache: "no-store" });
-    if (!r.ok) throw new Error(String(r.status));
-    services = await r.json();
+    const [r1, r2, r3] = await Promise.all([
+      fetch("../services.json", { cache: "no-store" }),
+      fetch(WORKER_URL + "/survey.json"),
+      post("/api/me", { idToken }),
+    ]);
+    if (!r1.ok || !r2.ok || !r3.ok) throw new Error("load");
+    services = await r1.json(); survey = await r2.json(); mine = await r3.json();
   } catch (err) {
-    document.getElementById("list").textContent = "サービスの一覧を読み込めませんでした。時間をおいて開き直してください。";
+    $("list").textContent = "読み込めませんでした。時間をおいて開き直してください。";
     return;
   }
   const byCat = {};
   services.forEach((s) => (byCat[s.category] = byCat[s.category] || []).push(s));
-  const list = document.getElementById("list");
+  const list = $("list");
   list.textContent = "";
   for (const [cat, items] of Object.entries(byCat)) {
     const fs = document.createElement("fieldset");
@@ -66,27 +116,58 @@ const WORKER_URL = "https://mimache-worker.mimache-support.workers.dev";
     for (const s of items) {
       const label = document.createElement("label");
       const cb = document.createElement("input");
-      cb.type = "checkbox"; cb.name = "svc"; cb.value = s.id;
+      cb.type = "checkbox"; cb.name = "svc"; cb.value = s.id; cb.checked = mine.services.includes(s.id);
       label.append(cb, document.createTextNode(s.name));
       fs.appendChild(label);
     }
     list.appendChild(fs);
   }
-  document.getElementById("f").addEventListener("submit", async (e) => {
+  // 段階1：初めての登録のときだけ、サービスの下で3問（必須）
+  if (!mine.stage1_done) {
+    survey.stage1.forEach((q) => $("s1").appendChild(selectQuestion(q)));
+    $("stage1").hidden = false;
+  }
+  survey.stage2.forEach((q) => $("s2").appendChild(choiceQuestion(q)));
+
+  $("f").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const msg = $("msg");
     const picked = [...document.querySelectorAll("input[name=svc]:checked")].map((c) => c.value);
-    const msg = document.getElementById("msg");
+    const answers = {};
+    if (!mine.stage1_done) {
+      for (const q of survey.stage1) answers[q.key] = $("f").elements[q.key].value;
+      if (Object.values(answers).some((v) => !v)) { msg.textContent = "「あなたについて」の3問を選んでください。"; return; }
+      if (answers.age_band === survey.underage) { msg.textContent = "みまチェは16歳以上の方がご利用いただけます。"; return; }
+    }
     msg.textContent = "登録しています…";
-    const res = await fetch(WORKER_URL + "/api/register", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ idToken: liff.getIDToken(), services: picked, ref, ageBand: document.getElementById("age").value }),
-    });
+    const res = await post("/api/register", { idToken, services: picked, ref, answers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 403 && data.error === "underage") { msg.textContent = data.message; return; }
     if (!res.ok) { msg.textContent = "登録できませんでした。時間をおいてもう一度お試しください。"; return; }
-    const data = await res.json();
-    msg.textContent = data.open.length
+    msg.textContent = "";
+    $("f").hidden = true;
+    $("after").hidden = false;
+    $("done").textContent = data.open.length
       ? "登録しました。いま受付中の発表があります：\n\n" + data.open.map((o) => o.free_text).join("\n\n")
       : "登録しました。選んだサービスで発表があればLINEでお知らせします。";
+    $("f2").hidden = !data.ask_stage2;
   });
+
+  // 段階2：登録は完了済み。答えてもスキップしてもよい
+  const sendStage2 = async (skip) => {
+    const answers = {};
+    if (!skip) {
+      for (const q of survey.stage2) {
+        const checked = [...document.querySelectorAll(`input[name=${q.key}]:checked`)].map((i) => i.value);
+        answers[q.key] = q.multi ? checked : checked[0];
+      }
+    }
+    $("f2").hidden = true;
+    await post("/api/survey", { idToken, answers, skip }).catch(() => {});
+    $("thanks").textContent = skip ? "このページは閉じてかまいません。" : "ご協力ありがとうございました。このページは閉じてかまいません。";
+  };
+  $("f2").addEventListener("submit", (e) => { e.preventDefault(); sendStage2(false); });
+  $("skip").addEventListener("click", () => sendStage2(true));
 })();
 </script>
 </body>

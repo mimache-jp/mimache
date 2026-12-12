@@ -1,0 +1,24 @@
+{
+ "note": "秘密ではない設定値はすべてここに置く。鍵・トークンは書かない（GitHub Secrets だけ）",
+ "service_name": "みまチェ",
+ "liff_id": "2013111353-Urd0mmKs",
+ "line_login_channel_id": "2013111353",
+ "line_add_url": "https://lin.ee/pvOxOCq",
+ "contact_email": "mimache.support@gmail.com",
+ "github_repo": "mimache-jp/mimache",
+ "cloudflare_account_id": "e90573d973493829ff5874b0214d8152",
+ "worker_name": "mimache-worker",
+ "worker_url": "https://mimache-worker.mimache-support.workers.dev",
+ "old_pages_url": "https://mimache-jp.github.io/mimache/",
+ "d1_name": "mimache",
+ "d1_id": "6cfd09d2-061a-47f8-8a90-4fb3315c5293",
+ "r2_backup_bucket": "mimache-backup",
+ "price": {"monthly": 300, "annual": 3000, "trial_days": 14},
+ "reward_monthly": 600,
+ "reward_annual": 1500,
+ "stripe": {
+  "active": "test",
+  "test": {"payment_link_monthly": "", "payment_link_annual": "", "portal_url": ""},
+  "live": {"payment_link_monthly": "", "payment_link_annual": "", "portal_url": ""}
+ }
+}
