@@ -69,11 +69,11 @@ class ImporterTest(unittest.TestCase):
         self.assertIn("【漏えいの公式発表】サンプル通販株式会社が", args[2])
 
 
-    def run_page(self, items, page):
+    def run_page(self, items, page, search=lambda item, domains: ("", [])):
         path = self.root / "in.json"
         path.write_text(json.dumps({"incidents": items}, ensure_ascii=False), encoding="utf-8")
         with mock.patch("builtins.print"):
-            return importer.run(path, fetch=lambda url: page)
+            return importer.run(path, fetch=lambda url: page, search=search)
 
     def test_only_facts_on_the_official_page_are_kept(self):
         # 追加 C：公式ページにない金額・期限・件数は外す。ページにあるものだけ採用
@@ -128,3 +128,80 @@ class ImporterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+URL = "https://www.sample-shop.co.jp/news/1"
+
+
+def search_answer(cites, listed=None, model_text="（モデルの文）お見舞金は10,000円です。"):
+    """検索 API の答えの形：検索結果の一覧と、API が付けた引用（cited_text）。"""
+    listed = listed if listed is not None else [c[0] for c in cites]
+    return {"content": [
+        {"type": "server_tool_use", "name": "web_search"},
+        {"type": "web_search_tool_result", "content": [{"type": "web_search_result", "url": u, "title": "t"} for u in listed]},
+        {"type": "text", "text": model_text, "citations": [
+            {"type": "web_search_result_location", "url": u, "title": "t", "cited_text": t} for u, t in cites]},
+    ]}
+
+
+class SearchEvidenceTest(ImporterTest):
+    ITEM = {"service_id": "shop", "company": "サンプル通販株式会社", "official_url": URL, "status": "open",
+            "compensation": {"status": "あり", "amount_yen": 500, "form": "QUOカード"}, "deadline": "2027-01-31"}
+
+    def run_search(self, answer, item=None):
+        from pipeline import ai
+        calls = []
+        def call(*a, **k):
+            calls.append(k.get("tools"))
+            return answer
+        with mock.patch.object(ai, "searches_left", return_value=5):
+            self.run_page([dict(item or self.ITEM)], "", search=lambda it, d: importer.search_evidence(it, d, call=call))
+        return calls
+
+    def test_uses_only_api_quotes_from_the_official_page(self):
+        calls = self.run_search(search_answer([(URL, PAGE)]))
+        self.assertEqual(calls[0][0]["allowed_domains"], ["sample-shop.co.jp"])   # 公式ドメインだけを検索
+        inc = next(iter(common.load_json(common.STATE / "incidents.json", {}).values()))
+        self.assertEqual(inc["verified_by"], "検索結果")
+        self.assertEqual(inc["evidence_quotes"][0]["url"], URL)
+        self.assertEqual(inc["record"]["amount_yen"], 500)
+        self.assertEqual(inc["record"]["deadline"], "2027-01-31")
+
+    def test_model_text_and_other_domains_are_not_evidence(self):
+        # 金額はモデルの文と公式でないサイトにしかない → 金額は外す。公式ページの引用に漏えいの語はある
+        other = "https://news.example.com/a"
+        self.run_search(search_answer([(URL, "不正アクセスによる個人情報漏えいに関するお詫び。調査を進めております。詳細は判明しだいお知らせします。"),
+                                       (other, "お見舞金としてQUOカード500円分、2027年1月31日まで")]))
+        inc = next(iter(common.load_json(common.STATE / "incidents.json", {}).values()))
+        self.assertIsNone(inc["record"]["amount_yen"])
+        self.assertIsNone(inc["record"]["deadline"])
+        self.assertEqual([q["url"] for q in inc["evidence_quotes"]], [URL])
+
+    def test_quote_not_in_search_results_list_is_rejected(self):
+        # 検索結果の一覧に無い URL の引用は使わない → 確かめられない
+        self.run_search(search_answer([(URL, PAGE)], listed=["https://www.sample-shop.co.jp/other"]))
+        self.assertEqual(common.load_json(common.STATE / "incidents.json", {}), {})
+        self.assertEqual(self.sent, [])
+
+    def test_no_search_when_monthly_limit_reached(self):
+        from pipeline import ai
+        called = []
+        with mock.patch.object(ai, "searches_left", return_value=0):
+            self.run_page([dict(self.ITEM)], "", search=lambda it, d: importer.search_evidence(it, d, call=lambda *a, **k: called.append(1)))
+        self.assertEqual(called, [])
+        self.assertEqual(common.load_json(common.STATE / "incidents.json", {}), {})
+
+    def test_direct_read_is_recorded_as_direct(self):
+        self.run_page([dict(self.ITEM)], PAGE)
+        inc = next(iter(common.load_json(common.STATE / "incidents.json", {}).values()))
+        self.assertEqual(inc["verified_by"], "直接")
+
+
+class CitedTextTest(unittest.TestCase):
+    def test_quote_in_results(self):
+        from pipeline import verify
+        text, parts = verify.cited_official_text(search_answer([(URL, "お見舞金 500円"), ("http://www.sample-shop.co.jp/x", "1,000円")]),
+                                                 ["sample-shop.co.jp"])
+        self.assertEqual(text, "お見舞金 500円")                       # http の引用は使わない
+        self.assertTrue(verify.quote_in_results("お見舞金500円", parts))
+        self.assertFalse(verify.quote_in_results("1,000円", parts))

@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 15
     env:
       DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      # 公式ページを直接読めない事案は、検索結果に含まれる公式ページの本文の一部で確かめる（検索は月の上限に数える）
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FILE: ${{ inputs.file }}
     steps:
       - uses: actions/checkout@v4

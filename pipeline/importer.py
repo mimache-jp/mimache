@@ -152,7 +152,41 @@ def unverified(store: dict, item: dict, reason: str, today) -> None:
                       "reason": reason, "imported": today.isoformat(), "url": item.get("official_url")}
 
 
-def run(path: Path, fetch=None) -> int:
+SEARCH_EVIDENCE_SYSTEM = """あなたは、ある組織が自社の公式サイトに出した個人情報の漏えいのお知らせを確かめる係です。
+ウェブ検索を1回だけ使い、指定されたお知らせのページを探してください。見つかったら、漏えいの内容、見舞金・補償の有無と額、申請の期限、対象者、件数が書かれた箇所を、検索結果から引用して短く答えてください。見つからなければ「見つからない」とだけ答えてください。"""
+SEARCH_LEAK_WORDS = ("漏えい", "漏洩", "流出", "不正アクセス", "不正ログイン", "ランサム", "サイバー攻撃", "個人情報", "閲覧可能")
+
+
+def same_page(a: str, b: str) -> bool:
+    cut = lambda u: re.sub(r"[#?].*$", "", u or "").rstrip("/")
+    return cut(a) == cut(b)
+
+
+def search_evidence(item: dict, domains: list[str], call=None) -> tuple[str, list[dict]]:
+    """公式ページを直接読めないとき：検索 API で公式ドメインだけを検索し、そのお知らせのページから API が
+    切り出した本文の一部を返す（verify.cited_official_text の確認を通ったものだけ）。検索は月の上限に数える。"""
+    from . import ai
+    if ai.searches_left() <= 0:
+        print("   検索の月の上限に達しているため、検索結果での確認はしません")
+        return "", []
+    call = call or ai.call
+    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1, "allowed_domains": domains}]
+    user = (f"組織名：{item.get('company') or ''}\n公式ドメイン：{'、'.join(domains)}\n"
+            f"お知らせのURL：{item['official_url']}\n題名：{item.get('title') or ''}")
+    try:
+        res = call(ai.SMALL, SEARCH_EVIDENCE_SYSTEM, user, purpose="search_evidence", max_tokens=800, tools=tools)
+    except Exception as e:
+        print(f"   検索できなかった：{str(e)[:120]}")
+        return "", []
+    _, parts = verify.cited_official_text(res, domains)
+    parts = [p for p in parts if same_page(p["url"], item["official_url"])]   # そのお知らせのページの本文だけ
+    text = "\n".join(p["text"] for p in parts)
+    if not any(w in unicodedata.normalize("NFKC", text) for w in SEARCH_LEAK_WORDS):
+        return "", []
+    return text, parts
+
+
+def run(path: Path, fetch=None, search=None) -> int:
     from .run import fetch_text, line_hashes
     fetch = fetch or fetch_text
     data = load_json(path, {})
@@ -181,13 +215,20 @@ def run(path: Path, fetch=None) -> int:
             ng += 1
             print(f"{n}. 取り込まない：{label}：" + "・".join(problems))
             continue
+        method, cited = verify.METHOD_DIRECT, []
         try:
             text = fetch(item["official_url"])
         except Exception as e:
             text = ""
             print(f"{n}. 公式ページを読めなかった：{e}")
         if len(flat(text)) < 50:
-            unverified(unv, item, "公式ページを読めなかった", today)
+            # 直接読めない（403・429・中身が空など）：検索結果に含まれる公式ページの本文の一部で確かめる
+            text, cited = (search or search_evidence)(item, domains)
+            method = verify.METHOD_SEARCH
+            if cited:
+                print(f"{n}. 検索結果で確認：公式ページの本文の一部 {len(cited)}か所（{cited[0]['url']}）")
+        if len(flat(text)) < 50:
+            unverified(unv, item, "公式ページを読めなかった（検索結果でも確かめられない）", today)
             skipped += 1
             print(f"{n}. 確かめられない（公式ページを読めない・利用者には出さない）：{label}")
             continue
@@ -205,7 +246,9 @@ def run(path: Path, fetch=None) -> int:
         inc = incidents.get(iid) or {"id": iid, "service_id": sid, "url": item["official_url"], "title": item.get("title") or "",
                                      "published": item.get("announced_at") or today.isoformat(), "attempt": 1, "errors": 0}
         inc.update(status="tracking", record=rec, imported=today.isoformat(), last_check=now().isoformat(),
-                   source_hash=sha(text), lines=line_hashes(text), import_status=status, dropped=dropped)
+                   source_hash=sha(text), lines=line_hashes(text), import_status=status, dropped=dropped,
+                   verified_by=method, evidence_quotes=cited[:5])
+        rec["verified_by"] = method
         incidents[iid] = inc
         name = services[sid]["name"]
         company = item.get("company") or name
@@ -223,7 +266,7 @@ def run(path: Path, fetch=None) -> int:
                          published=item.get("announced_at"), announced_at=item.get("announced_at"))
         ok += 1
         note = f"・公式ページで確かめられず外した項目：{'・'.join(dropped)}" if dropped else ""
-        print(f"{n}. 取り込んだ：{name}（見舞金：{rec['compensation_status']}・期限：{rec.get('deadline') or 'なし'}{note}）")
+        print(f"{n}. 取り込んだ（確認：{method}）：{name}（見舞金：{rec['compensation_status']}・期限：{rec.get('deadline') or 'なし'}{note}）")
     save_json(STATE / "incidents.json", incidents)
     save_json(STATE / "services_auto.json", autos)
     save_json(STATE / "unverified.json", unv)

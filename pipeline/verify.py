@@ -306,3 +306,46 @@ def merge(old: dict, new: dict) -> dict:
     ev.update({k: v for k, v in (new.get("evidence") or {}).items() if v})
     out["evidence"] = ev
     return out
+
+
+# ---- 公式ページを直接読めないとき（HTTP 403・429 など）の根拠：検索結果に含まれる公式ページの本文の一部 ----
+# 使うのは、検索 API が検索結果のページから「そのまま」切り出して付ける引用（citations の cited_text）だけ。
+# モデルが書いた文は一切使わない。次の両方をコードで確かめたものだけを採用する：
+#   1. 引用元の URL が https で、公式ドメインにある
+#   2. 引用元の URL が、同じ答えの検索結果の一覧（web_search_tool_result）に実在する
+# 取り出した本文に対して、直接読んだときと同じ照合（金額・期限・件数などが本文にそのまま有るか）を行う。
+METHOD_DIRECT, METHOD_SEARCH = "直接", "検索結果"
+
+
+def search_result_urls(res: dict) -> set[str]:
+    urls = set()
+    for block in res.get("content") or []:
+        if block.get("type") == "web_search_tool_result" and isinstance(block.get("content"), list):
+            urls |= {r["url"] for r in block["content"] if isinstance(r, dict) and isinstance(r.get("url"), str)}
+    return urls
+
+
+def cited_official_text(res: dict, allowed: list[str]) -> tuple[str, list[dict]]:
+    """(照合に使う本文, [{"url", "text"}])。公式ドメインの検索結果から API が切り出した引用だけをつなぐ。"""
+    listed = search_result_urls(res)
+    parts, seen = [], set()
+    for block in res.get("content") or []:
+        if block.get("type") != "text":
+            continue
+        for c in block.get("citations") or []:
+            if not isinstance(c, dict) or c.get("type") != "web_search_result_location":
+                continue
+            url, text = c.get("url") or "", (c.get("cited_text") or "").strip()
+            if not text or (url, text) in seen:
+                continue
+            if not url.startswith("https://") or not domain_ok(url, allowed) or url not in listed:
+                continue
+            seen.add((url, text))
+            parts.append({"url": url, "text": text})
+    return "\n".join(p["text"] for p in parts), parts
+
+
+def quote_in_results(quote: str, parts: list[dict]) -> bool:
+    """根拠の引用が、検索結果の本文（公式ドメインのもの）にそのまま含まれているか。"""
+    q = normalize(quote)
+    return bool(q) and any(q in normalize(p["text"]) for p in parts)
