@@ -4,51 +4,127 @@ import { setup, post } from "./helpers.mjs";
 import { route } from "../src/index.js";
 import { allocate, flushOutbox, pruneOutbox, splitByPriority } from "../src/outbox.js";
 import { recommend, planCost, ltv, monthlyPlanCheck, planMessage } from "../src/lineplan.js";
-import { answerMenu } from "../src/webhook.js";
+import { answerMenu, answerFlash } from "../src/webhook.js";
 import { loadDashboard, renderDashboard } from "../src/admin.js";
+import { jstDate } from "../src/util.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
 const auth = { authorization: "Bearer deliver-token" };
 const multicasts = (sent) => sent.filter((s) => s.url.endsWith("/message/multicast"));
 const deliverBody = (kind, i = "i1", extra = {}) => ({ incident_id: i, service_id: "amazon", kind, free_text: `free-${kind}-${i}`, paid_text: `paid-${kind}-${i}`, record: { official_url: "https://x" }, ...extra });
+const deliver = (env, kind, i, extra) => route(post("/api/deliver", deliverBody(kind, i, extra), auth), env);
+const comp = { record: { official_url: "https://x", compensation_status: "あり", has_compensation: true } };
 
-async function users(env, list) {
+async function users(env, list, service = "amazon") {
   for (const [id, plan] of list) {
-    await env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked) VALUES (?, 'x', ?, 0)").bind(id, plan).run();
-    await env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, 'amazon')").bind(id).run();
+    await env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked, registered_at) VALUES (?, 'x', ?, 0, 'x')").bind(id, plan).run();
+    if (service) await env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?)").bind(id, service).run();
   }
 }
 
-test("有料の人の見舞金はすぐ、無料の人と漏えい速報は19時のまとめ送りへ", async () => {
+test("速報：登録している人にはすぐ送る（有料も無料も）。知らない種類は断る", async () => {
   const { env, sent } = setup();
   await users(env, [["p", "paid"], ["f", "free"]]);
-  const r = await (await route(post("/api/deliver", deliverBody("alert"), auth), env)).json();
-  assert.deepEqual([r.sent_now, r.queued], [1, 1]);
-  assert.deepEqual(multicasts(sent)[0].body.to, ["p"]);
-  await route(post("/api/deliver", deliverBody("leak", "i2"), auth), env);
-  assert.equal(multicasts(sent).length, 1);   // 漏えい速報は有料の人にもすぐには送らない
-  const q = (await env.DB.prepare("SELECT user_id, priority FROM outbox ORDER BY id").all()).results;
-  assert.deepEqual(q.map((x) => [x.user_id, x.priority]), [["f", 2], ["p", 1], ["f", 4]]);
+  const r = await (await deliver(env, "flash")).json();
+  assert.deepEqual([r.paid, r.free, r.sent_now, r.queued], [1, 1, 2, 0]);
+  const m = multicasts(sent);
+  assert.deepEqual(m.map((x) => [x.body.to, x.body.messages[0].text]).sort(), [[["f"], "free-flash-i1"], [["p"], "paid-flash-i1"]]);
+  assert.equal((await deliver(env, "nonsense")).status, 400);
 });
 
-test("19時：1人1回の push に順位の高い順で5個まで。同じ中身の人はまとめて送る", async () => {
+test("1日1通：同じ日の2件目はまとめ送りに回し、翌日の次のお知らせ（または19時）で1通にまとめる", async () => {
   const { env, sent } = setup();
-  await users(env, [["f1", "free"], ["f2", "free"], ["f3", "free"]]);
-  for (let i = 0; i < 3; i++) await route(post("/api/deliver", deliverBody("leak", `L${i}`), auth), env);   // 漏えい速報は月1通まで → 1人1件
-  await env.DB.prepare("DELETE FROM user_services WHERE user_id = 'f3'").run();   // f3 は漏えい速報だけ
-  for (let i = 0; i < 6; i++) await route(post("/api/deliver", deliverBody("alert", `A${i}`), auth), env);
-  await route(post("/api/deliver", deliverBody("reminder_free", "A0"), auth), env);   // f1・f2 だけ
-  const r = await flushOutbox(env, new Date("2026-12-12T10:00:00Z"));
-  assert.equal(r.users, 3);
+  await users(env, [["f", "free"]]);
+  await deliver(env, "followup_compensation", "A1", comp);
+  await deliver(env, "followup_application", "A2", comp);
+  assert.equal(multicasts(sent).length, 1);                                   // 2件目は送らない
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'queued'").first("n")), 1);
+  assert.equal((await flushOutbox(env)).users, 0);                           // きょうはもう送ったので19時も送らない
+  await env.DB.prepare("UPDATE users SET last_push_day = '2000-01-01'").run();  // 翌日になったことにする
+  await deliver(env, "followup_compensation", "A3", comp);
+  const last = multicasts(sent).at(-1);
+  assert.deepEqual(last.body.messages.map((x) => x.text), ["free-followup_application-A2", "free-followup_compensation-A3"]);   // 1通にまとめる
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'queued'").first("n")), 0);
+});
+
+test("1日1通の例外：有料の期限前日と訂正は、その日2通目でもすぐ送る", async () => {
+  const { env, sent } = setup();
+  await users(env, [["p", "paid"]]);
+  await deliver(env, "flash", "A1");
+  await deliver(env, "reminder_eve", "A1");
+  await deliver(env, "followup_correction", "A1");
+  await deliver(env, "followup_scam", "A1");
+  assert.deepEqual(multicasts(sent).map((m) => m.body.messages[0].text), ["paid-flash-A1", "paid-reminder_eve-A1", "paid-followup_correction-A1"]);
+  assert.equal((await env.DB.prepare("SELECT kind FROM outbox WHERE status = 'queued'").first("kind")), "followup_scam");
+});
+
+test("無料の速報は月1件まで。見舞金ありの速報と、見舞金・申請開始の続報は無制限", async () => {
+  const { env } = setup();
+  await users(env, [["f", "free"]]);
+  const free = async (kind, i, extra) => (await (await deliver(env, kind, i, extra)).json()).free;
+  assert.equal(await free("flash", "L1"), 1);
+  assert.equal(await free("flash", "L2"), 0);                                // 同じ月の2件目は送らない（受付中では見られる）
+  assert.equal(await free("flash", "L3", comp), 1);                          // 見舞金ありの速報
+  assert.equal(await free("followup_compensation", "L1", comp), 1);
+  assert.equal(await free("followup_application", "L1", comp), 1);
+  assert.equal(await free("followup_scam", "L1"), 0);                        // 無料版に届く続報は見舞金・申請開始だけ
+  assert.equal(await free("followup_eligibility", "L1"), 0);
+  assert.equal(await free("reminder", "L1"), 0);
+  assert.equal(await free("reminder_free", "L1"), 1);
+});
+
+test("大きな事案は、登録していない人に「使っていますか」と聞く。対象者かどうかは聞かない", async () => {
+  const { env, sent } = setup();
+  await users(env, [["reg", "free"]]);
+  await users(env, [["other", "free"], ["otherp", "paid"]], null);
+  await env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked) VALUES ('friend', 'x', 'free', 0)").run();   // 登録を済ませていない人には聞かない
+  const ask = { big: true, ask_text: "【漏えいの公式発表】…アマゾンを使っていますか（以前使っていましたか）？", answer_text: "続報が公式に発表されたらお知らせします。" };
+  await deliver(env, "flash", "B1", ask);
   const m = multicasts(sent);
-  assert.equal(m.length, 2);                                     // f1・f2 は同じ中身 → 1回、f3 → 1回
-  const both = m.find((x) => x.body.to.length === 2);
-  assert.equal(both.body.messages.length, 5);
-  assert.deepEqual(both.body.messages.map((x) => x.text), ["free-alert-A0", "free-alert-A1", "free-alert-A2", "free-alert-A3", "free-alert-A4"]);
+  const asked = m.filter((x) => x.body.messages[0].text.startsWith("【漏えいの公式発表】"));
+  assert.deepEqual(asked.flatMap((x) => x.body.to).sort(), ["other", "otherp"]);
+  const qr = asked[0].body.messages[0].quickReply.items.map((x) => [x.action.label, x.action.data]);
+  assert.deepEqual(qr, [["使っている", "u=yes&i=B1"], ["以前使っていた", "u=past&i=B1"], ["使っていない", "u=no&i=B1"]]);
+  assert.ok(!JSON.stringify(m).includes("対象者ですか"));
+  // 小さな事案は聞かない
+  const before = multicasts(sent).length;
+  await env.DB.prepare("UPDATE users SET last_push_day = NULL, free_leak_month = NULL").run();
+  await deliver(env, "flash", "B2", { ...ask, big: false });
+  assert.deepEqual(multicasts(sent).slice(before).flatMap((x) => x.body.to), ["reg"]);
+});
+
+test("「使っている」で、そのサービスを自動で登録し、続報を届ける。「使っていない」人にはこの件を送らない", async () => {
+  const { env, sent } = setup();
+  await users(env, [["a", "free"], ["b", "free"]], null);
+  await deliver(env, "flash", "C1", { big: true, ask_text: "ask", answer_text: "続報（見舞金・補償・申請期限など）が公式に発表されたらお知らせします。" });
+  assert.match(await answerFlash(env, "a", "C1", "using"), /続報（見舞金・補償・申請期限など）/);
+  assert.match(await answerFlash(env, "b", "C1", "not_using"), /ここまで/);
+  const svc = (await env.DB.prepare("SELECT user_id, service_id FROM user_services ORDER BY user_id").all()).results;
+  assert.deepEqual(svc.map((r) => [r.user_id, r.service_id]), [["a", "amazon"]]);
+  await env.DB.prepare("UPDATE users SET last_push_day = NULL").run();
+  const before = multicasts(sent).length;
+  await deliver(env, "followup_compensation", "C1", comp);
+  assert.deepEqual(multicasts(sent).slice(before).flatMap((x) => x.body.to), ["a"]);
+  const counts = (await env.DB.prepare("SELECT answer, COUNT(*) n FROM flash_answers GROUP BY answer ORDER BY answer").all()).results;
+  assert.deepEqual(counts.map((r) => [r.answer, r.n]), [["not_using", 1], ["using", 1]]);
+});
+
+test("19時：まだ送っていない人に、1人1回の push に順位の高い順で5個まで。同じ中身の人はまとめて送る", async () => {
+  const { env, sent } = setup();
+  await users(env, [["f1", "free"], ["f2", "free"]]);
+  const today = jstDate();
+  for (let i = 0; i < 6; i++) {
+    await env.DB.prepare("INSERT INTO outbox (user_id, created_at, day, priority, kind, incident_id, text) VALUES ('f1', 'x', ?, ?, 'k', ?, ?), ('f2', 'x', ?, ?, 'k', ?, ?)")
+      .bind(today, i === 5 ? 3 : 2, `A${i}`, `t${i}`, today, i === 5 ? 3 : 2, `A${i}`, `t${i}`).run();
+  }
+  const r = await flushOutbox(env, new Date());
+  assert.equal(r.users, 2);
+  const m = multicasts(sent);
+  assert.equal(m.length, 1);
+  assert.deepEqual(m[0].body.to, ["f1", "f2"]);
+  assert.deepEqual(m[0].body.messages.map((x) => x.text), ["t0", "t1", "t2", "t3", "t4"]);
   const left = (await env.DB.prepare("SELECT status, COUNT(*) n FROM outbox GROUP BY status ORDER BY status").all()).results;
-  assert.deepEqual(left.map((x) => [x.status, x.n]), [["sent", 11], ["skipped", 6]]);
-  const d = await env.DB.prepare("SELECT * FROM deliveries WHERE kind = 'batch_p2'").first();
-  assert.equal(d.messages, 2);                                   // 吹き出しが5個でも1人1通
+  assert.deepEqual(left.map((x) => [x.status, x.n]), [["sent", 10], ["skipped", 2]]);
   assert.equal((await flushOutbox(env)).users, 0);
 });
 
@@ -64,21 +140,24 @@ test("枠の配分：有料の人は必ず、取り置きを残し、足りな�
   assert.deepEqual(std.send.map((x) => x.user_id), ["d", "c", "e", "b"]);   // 超過できるプラン：2・3は届け、4は止める
 });
 
-test("サービス終了の予告から30日後は、無料の人のまとめ送りも止まる", async () => {
+test("サービス終了の予告から30日後は、無料の人には送らない", async () => {
   const { env, sent } = setup();
   await users(env, [["p", "paid"], ["f", "free"]]);
-  await route(post("/api/deliver", deliverBody("leak"), auth), env);
   await route(post("/api/shutdown", { end_date: "2099-01-01", free_stop: "2000-01-01" }, auth), env);
-  await flushOutbox(env);
+  await deliver(env, "flash");
   assert.deepEqual(multicasts(sent).map((m) => m.body.to), [["p"]]);
 });
 
-test("止めたお知らせも「受付中」で見られる（漏えい速報は30日）", async () => {
+test("送らなかったお知らせも「受付中」で見られる。登録していないサービスの7日以内の速報は新着で見られる", async () => {
   const { env } = setup();
   await users(env, [["f", "free"]]);
-  await route(post("/api/deliver", deliverBody("leak"), auth), env);
+  await deliver(env, "flash", "i1");
+  await deliver(env, "flash", "i2");                                      // 月1件の上限で送らなかった分
+  await route(post("/api/deliver", { ...deliverBody("flash", "n1"), service_id: "rakuten" }, auth), env);
   const r = await answerMenu(env, "f", "受付中");
-  assert.ok(r.messages.some((m) => m.text === "free-leak-i1"));
+  const texts = r.messages.map((m) => m.text);
+  assert.ok(texts.includes("free-flash-i2"));
+  assert.ok(texts.includes("【新着】free-flash-n1"));
 });
 
 test("送った・止めたものは7日、待っているものも40日で消す", async () => {

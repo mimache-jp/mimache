@@ -52,6 +52,9 @@ async function handle(env, ev, uid, ctx) {
     if (edit) return reply(env, ev.replyToken, [edit]);
     const answered = await answerPostback(env, uid, p);
     if (answered) return reply(env, ev.replyToken, [text(answered)]);
+    // 速報の「使っていますか」への答え。使っている・以前使っていた → そのサービスを登録して続報を送る／使っていない → この件はここまで
+    const use = { yes: "using", past: "used_before", no: "not_using" }[p.get("u")];
+    if (use && p.get("i")) return reply(env, ev.replyToken, [text(await answerFlash(env, uid, p.get("i"), use))]);
     const status = { applied: "applied", na: "not_eligible", later: "later" }[p.get("s")];
     if (status && p.get("i")) {
       await env.DB.prepare(
@@ -70,6 +73,23 @@ async function handle(env, ev, uid, ctx) {
     const messages = r.button ? await maybeAsk(env, uid, r.messages) : r.messages;
     return reply(env, ev.replyToken, messages);
   }
+}
+
+export async function answerFlash(env, uid, incidentId, use) {
+  const inc = await env.DB.prepare("SELECT service_id, answer_text FROM incidents WHERE id = ?").bind(incidentId).first();
+  if (!inc) return "このお知らせは見つかりませんでした。";
+  const stmts = [env.DB.prepare(
+    "INSERT INTO flash_answers (user_id, incident_id, answer, at) VALUES (?, ?, ?, ?) " +
+    "ON CONFLICT(user_id, incident_id) DO UPDATE SET answer = excluded.answer, at = excluded.at"
+  ).bind(uid, incidentId, use, nowIso())];
+  if (use !== "not_using") {
+    stmts.push(env.DB.prepare("INSERT INTO users (user_id, created_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(uid, nowIso()));
+    stmts.push(env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(uid, inc.service_id));
+  }
+  await env.DB.batch(stmts);
+  await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
+  if (use !== "not_using") await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
+  return use === "not_using" ? "わかりました。この件のお知らせはここまでにします。" : (inc.answer_text || "続報が公式に発表されたらお知らせします。");
 }
 
 // リッチメニューのボタンは文字を送る形。button: 自分でボタンを押した返事なら true（アンケートを1問添えてよい）
@@ -99,13 +119,20 @@ export async function answerMenu(env, uid, raw) {
   if (t.includes("受付中")) {
     await menu("open");
     const user = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
-    const rows = await env.DB.prepare(
-      "SELECT i.* FROM incidents i JOIN user_services s ON s.service_id = i.service_id " +
-      "WHERE s.user_id = ? AND ((i.kind != 'leak' AND (i.deadline IS NULL OR i.deadline >= date('now'))) OR (i.kind = 'leak' AND i.updated_at >= datetime('now', '-30 days'))) ORDER BY i.updated_at DESC LIMIT 5"
-    ).bind(uid).all();
-    if (!rows.results.length) return one("登録したサービスで、いま受付中の見舞金はありません。発表があればお知らせします。", true);
+    // 登録したサービスの、受付中の見舞金・補償と30日以内の発表（続報で送らなかった変化もここで見られる）
+    const rows = (await env.DB.prepare(
+      "SELECT i.* FROM incidents i JOIN user_services s ON s.service_id = i.service_id WHERE s.user_id = ? AND (" +
+      "((i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash'))) AND (i.deadline IS NULL OR i.deadline >= date('now'))) " +
+      "OR i.updated_at >= datetime('now', '-30 days')) ORDER BY i.updated_at DESC LIMIT 4"
+    ).bind(uid).all()).results;
+    // 新着：登録していないサービスの、7日以内の漏えいの公式発表（ここでは聞かずに見せるだけ）
+    const fresh = (await env.DB.prepare(
+      "SELECT i.* FROM incidents i WHERE i.flashed_at >= ? AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = ? AND s.service_id = i.service_id) " +
+      "ORDER BY i.flashed_at DESC LIMIT ?"
+    ).bind(new Date(Date.now() - 7 * 864e5).toISOString(), uid, rows.length ? 1 : 3).all()).results;
+    if (!rows.length && !fresh.length) return one("登録したサービスで、いま受付中の見舞金はありません。発表があればお知らせします。", true);
     const paid = user && user.plan === "paid";
-    return { messages: rows.results.map((r) => text(paid ? r.paid_text : r.free_text)), button: true };
+    return { messages: [...rows.map((r) => text(paid ? r.paid_text : r.free_text)), ...fresh.map((r) => text(`【新着】${r.free_text}`))], button: true };
   }
   if (t.includes("プラン")) {
     await menu("plan");

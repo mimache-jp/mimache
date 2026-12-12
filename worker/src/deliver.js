@@ -1,57 +1,92 @@
-// 配信（GitHub Actions の pipeline から）。登録サービスとプランで出し分ける
+// 配信（GitHub Actions の pipeline から）。だれに何を届けるかは tracking-design.md 6. のとおり
+// A 速報：そのサービスを登録している人にはすぐ。登録していない人には大きな事案だけ「使っていますか」と聞く
+// B 続報：登録している人だけ、5つの条件のときだけ（見舞金の発表・申請開始・期限前・対象者の変更や訂正・詐欺の注意喚起）
+// D 無料：速報は月1件まで（見舞金ありの速報と B の1・2は無制限）、期限前は3日前に1回。有料：A・B すべて、期限は7日前と前日
+// E 1人1日1通まで（同じ日の分は1通にまとめる）。有料の期限前日と訂正だけは例外
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
-import { enqueue, FREE_PRIORITY, IMMEDIATE_PAID } from "./outbox.js";
+import { pushNow } from "./outbox.js";
+
+// kind ごとの届け先。free: 無料の人に届けるか（"capA"＝月1件まで）、prio: 無料の人の順位（A13）、exempt: 1日1通の例外
+export const KINDS = {
+  flash: { free: "capA", prio: 4, ask: true, buttons: false },
+  safe: { free: "capA", prio: 4 },
+  leak: { free: "capA", prio: 4 },                       // 以前の名前
+  alert: { free: true, prio: 2 },                        // 以前の名前（見舞金の発表）
+  followup_compensation: { free: true, prio: 2 },
+  followup_application: { free: true, prio: 2 },
+  followup_eligibility: { free: false },
+  followup_scam: { free: false },
+  followup_correction: { free: true, prio: 1, exempt: true },   // 訂正は有料と同じ順位
+  correction: { free: true, prio: 1, exempt: true },
+  reminder: { free: false, notDone: true },
+  reminder_eve: { free: false, notDone: true, exempt: true },
+  reminder_free: { free: true, paid: false, prio: 3, notDone: true },
+};
+const STATUS_BUTTON_KINDS = new Set(["alert", "followup_compensation", "followup_application", "reminder", "reminder_eve"]);
 
 export async function deliver(req, env) {
-  const { incident_id, service_id, kind, free_text, paid_text, record = {} } = await req.json();
-  const isReminder = kind === "reminder" || kind === "reminder_free";
-  if (!isReminder) {
+  const b = await req.json();
+  const { incident_id, service_id, kind, free_text, paid_text, record = {} } = b;
+  const k = KINDS[kind];
+  if (!k) return json({ error: "unknown kind" }, 400);
+  if (!kind.startsWith("reminder")) {
     await env.DB.prepare(
-      "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT(id) DO UPDATE SET deadline = excluded.deadline, free_text = excluded.free_text, paid_text = excluded.paid_text, kind = excluded.kind, updated_at = excluded.updated_at"
-    ).bind(incident_id, service_id, record.official_url || "", record.deadline || null, free_text || paid_text, paid_text, kind, nowIso()).run();
+      "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = excluded.deadline, free_text = excluded.free_text, " +
+      "paid_text = excluded.paid_text, kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
+      "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
+      "answer_text = COALESCE(NULLIF(excluded.answer_text, ''), incidents.answer_text), flashed_at = COALESCE(incidents.flashed_at, excluded.flashed_at)"
+    ).bind(incident_id, service_id, record.official_url || "", record.deadline || null, free_text || paid_text, paid_text || free_text, kind, nowIso(),
+      record.compensation_status || null, b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" ? nowIso() : null).run();
   }
   if (!liveDelivery(env)) {
-    await recordDelivery(env, { incident_id, service_id, kind, dry_run: 1 });
+    await recordDryRun(env, { incident_id, service_id, kind });
     return json({ paid: 0, free: 0, dry_run: true });
   }
   const gate = deliveryGate(await shutdownState(env));
   if (!gate.all) return json({ paid: 0, free: 0, ended: true });
-  const base = "SELECT u.user_id, u.plan, u.free_leak_month FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE s.service_id = ? AND u.blocked = 0";
-  const notDone = " AND NOT EXISTS (SELECT 1 FROM statuses t WHERE t.user_id = u.user_id AND t.incident_id = ? AND t.status IN ('applied','not_eligible'))";
-  const q = kind === "reminder" ? env.DB.prepare(base + " AND u.plan = 'paid'" + notDone).bind(service_id, incident_id)
-    : kind === "reminder_free" ? env.DB.prepare(base + " AND u.plan != 'paid'" + notDone).bind(service_id, incident_id)
-    : env.DB.prepare(base).bind(service_id);
-  const rows = (await q.all()).results;
-  const buttons = {
-    items: [["申請した", "applied"], ["対象外", "na"], ["あとで", "later"]].map(([label, s]) => ({
-      type: "action", action: { type: "postback", label, data: `s=${s}&i=${incident_id}`, displayText: label },
-    })),
-  };
-  const paid = kind === "reminder_free" ? [] : rows.filter((r) => r.plan === "paid").map((r) => r.user_id);
-  // 無料版の漏えいのお知らせは1人につき月1通まで（通数を抑える）
   const month = jstMonth();
-  let freeRows = kind === "reminder" || !gate.free ? [] : rows.filter((r) => r.plan !== "paid");
-  if (kind === "leak") freeRows = freeRows.filter((r) => r.free_leak_month !== month);
-  const free = freeRows.map((r) => r.user_id);
-  if (kind === "leak") {
-    for (let i = 0; i < free.length; i += 90) {
-      const ids = free.slice(i, i + 90);
-      await env.DB.prepare(`UPDATE users SET free_leak_month = ? WHERE user_id IN (${ids.map(() => "?").join(",")})`).bind(month, ...ids).run();
+  const compensation = record.compensation_status === "あり" || record.has_compensation === true;
+  const capA = k.free === "capA" && !compensation;       // 見舞金ありの速報は B-1 と同じく無制限
+  const freePrio = kind === "flash" && compensation ? 2 : k.prio;
+  const notUsing = " AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ? AND a.answer = 'not_using')";
+  const notDone = k.notDone ? " AND NOT EXISTS (SELECT 1 FROM statuses t WHERE t.user_id = u.user_id AND t.incident_id = ? AND t.status IN ('applied','not_eligible'))" : "";
+  const registered = (await env.DB.prepare(
+    "SELECT u.user_id, u.plan, u.free_leak_month FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE s.service_id = ? AND u.blocked = 0" + notUsing + notDone
+  ).bind(service_id, incident_id, ...(k.notDone ? [incident_id] : [])).all()).results;
+  const entries = [];
+  const freeOk = (r) => gate.free && k.free && (!capA || r.free_leak_month !== month);
+  const statusQr = STATUS_BUTTON_KINDS.has(kind) ? `status:${incident_id}` : null;
+  for (const r of registered) {
+    if (r.plan === "paid" && k.paid !== false) entries.push({ user_id: r.user_id, priority: 1, text: paid_text || free_text, qr: statusQr });
+    else if (r.plan !== "paid" && freeOk(r) && free_text) entries.push({ user_id: r.user_id, priority: freePrio, text: free_text, qr: null, capA });
+  }
+  // 登録していない人：大きな事案だけ「使っていますか」と聞く（答えた人・登録を済ませていない人には聞かない）
+  if (k.ask && b.big && b.ask_text) {
+    const others = (await env.DB.prepare(
+      "SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND u.registered_at IS NOT NULL " +
+      "AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id = ?) " +
+      "AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ?)"
+    ).bind(service_id, incident_id).all()).results;
+    for (const r of others) {
+      if (r.plan === "paid") entries.push({ user_id: r.user_id, priority: 1, text: b.ask_text, qr: `ask:${incident_id}` });
+      else if (freeOk(r)) entries.push({ user_id: r.user_id, priority: freePrio, text: b.ask_text, qr: `ask:${incident_id}`, capA });
     }
   }
-  // 有料の人の見舞金・期限前日リマインドはすぐに送る。それ以外は19時のまとめ送り（outbox.js）
-  const now = IMMEDIATE_PAID.has(kind) ? paid : [];
-  for (let i = 0; i < now.length; i += 500) {
-    await lineCall(env, "/message/multicast", { to: now.slice(i, i + 500), messages: [text(paid_text, buttons)], customAggregationUnits: [kind] });
+  const r = await pushNow(env, entries, { kind, incident_id, service_id, exempt: !!k.exempt });
+  // 無料の速報は月1件まで：実際に届けた人（またはまとめ送りに入れた人）の月を記録する
+  const capped = entries.filter((e) => e.capA).map((e) => e.user_id);
+  for (let i = 0; i < capped.length; i += 90) {
+    const ids = capped.slice(i, i + 90);
+    await env.DB.prepare(`UPDATE users SET free_leak_month = ? WHERE user_id IN (${ids.map(() => "?").join(",")})`).bind(month, ...ids).run();
   }
-  const laterPaid = IMMEDIATE_PAID.has(kind) ? [] : paid;
-  if (laterPaid.length) await enqueue(env, laterPaid, { priority: 1, kind, incident_id, text: paid_text });
-  if (free.length) await enqueue(env, free, { priority: FREE_PRIORITY[kind] || 4, kind, incident_id, text: free_text });
-  await recordDelivery(env, { incident_id, service_id, kind, priority: now.length ? 1 : null, paid_users: now.length, messages: now.length, queued: laterPaid.length + free.length });
-  return json({ paid: paid.length, free: free.length, sent_now: now.length, queued: laterPaid.length + free.length });
+  return json({ paid: entries.filter((e) => e.priority === 1).length, free: entries.filter((e) => e.priority > 1).length, ...r });
+}
+
+async function recordDryRun(env, d) {
+  await recordDelivery(env, { ...d, dry_run: 1 });
 }
 
 // 配信ごとの記録（A3）。件数・種類・対象サービスだけ（だれに送ったかは残さない）

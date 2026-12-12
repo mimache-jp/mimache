@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
   paid_started_at TEXT,                   -- 有料（無料期間を含む）を始めた日時
   canceled_at TEXT,                       -- 有料をやめた日時
   stripe_subscription TEXT,               -- いまの（最後の）サブスクリプションID。前の契約の知らせで上書きしないため
-  cancel_at_period_end INTEGER NOT NULL DEFAULT 0  -- 解約の手続き済み（期間の終わりで終了）
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0, -- 解約の手続き済み（期間の終わりで終了）
+  last_push_day TEXT                      -- 最後にお知らせを push した日（JST）。1日1通にまとめるため
 );
 CREATE TABLE IF NOT EXISTS user_services (
   user_id TEXT NOT NULL,
@@ -42,8 +43,22 @@ CREATE TABLE IF NOT EXISTS incidents (
   free_text TEXT NOT NULL,
   paid_text TEXT NOT NULL,
   kind TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  comp_status TEXT,                       -- 見舞金・補償：なし／検討中／あり／不明
+  big INTEGER NOT NULL DEFAULT 0,         -- 大きな事案（公表件数10万件以上か見舞金あり）：登録していない人にも聞く
+  ask_text TEXT,                          -- 登録していない人への速報（使っているかを聞く）
+  answer_text TEXT,                       -- 「使っている」と答えた人への返事
+  flashed_at TEXT                         -- 速報を出した日時（受付中の新着に使う）
 );
+-- 速報の「使っていますか」への答え（使っている／以前使っていた／使っていない）。ダッシュボードの件数と、使っていない人に続報を送らないため
+CREATE TABLE IF NOT EXISTS flash_answers (
+  user_id TEXT NOT NULL,
+  incident_id TEXT NOT NULL,
+  answer TEXT NOT NULL,                   -- using / used_before / not_using
+  at TEXT NOT NULL,
+  PRIMARY KEY (user_id, incident_id)
+);
+CREATE INDEX IF NOT EXISTS idx_flash_answers_incident ON flash_answers(incident_id, answer);
 CREATE TABLE IF NOT EXISTS statuses (
   user_id TEXT NOT NULL,
   incident_id TEXT NOT NULL,
@@ -173,7 +188,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   incident_id TEXT,
   text TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
-  sent_at TEXT
+  sent_at TEXT,
+  qr TEXT                                 -- 吹き出しにつけるボタン（ask:事案ID・status:事案ID）
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, user_id, priority);
 

@@ -6,6 +6,7 @@ export function deleteUserStatements(env, uid) {
   return [
     env.DB.prepare("DELETE FROM user_services WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM statuses WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM flash_answers WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM survey_answers WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM outbox WHERE user_id = ?").bind(uid),
     env.DB.prepare("UPDATE events SET user_id = NULL WHERE user_id = ?").bind(uid),

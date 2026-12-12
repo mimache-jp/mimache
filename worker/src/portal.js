@@ -46,7 +46,7 @@ export async function soonDeadlines(env, uid, today = jstDate()) {
   const rows = (await env.DB.prepare(
     "SELECT i.service_id, i.deadline FROM incidents i JOIN user_services s ON s.service_id = i.service_id AND s.user_id = ? " +
     "LEFT JOIN statuses st ON st.user_id = s.user_id AND st.incident_id = i.id " +
-    "WHERE i.kind != 'leak' AND i.deadline IS NOT NULL AND i.deadline >= ? AND i.deadline <= ? " +
+    "WHERE (i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash'))) AND i.deadline IS NOT NULL AND i.deadline >= ? AND i.deadline <= ? " +
     "AND (st.status IS NULL OR st.status NOT IN ('applied', 'not_eligible')) ORDER BY i.deadline, i.service_id"
   ).bind(uid, today, until).all()).results;
   if (!rows.length) return { count: 0, next: null, days: SOON_DAYS };

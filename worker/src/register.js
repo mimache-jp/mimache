@@ -74,7 +74,7 @@ export async function register(req, env) {
   for (const s of before.filter((s) => !clean.includes(s))) await logEvent(env, uid, "service_remove", { service: s });
   const open = clean.length ? (await env.DB.prepare(
     `SELECT service_id, free_text FROM incidents WHERE service_id IN (${clean.map(() => "?").join(",")}) ` +
-    "AND kind != 'leak' AND (deadline IS NULL OR deadline >= date('now'))"
+    "AND (comp_status = 'あり' OR (comp_status IS NULL AND kind NOT IN ('leak','safe','flash'))) AND (deadline IS NULL OR deadline >= date('now'))"
   ).bind(...clean).all()).results : [];
   const s2 = await env.DB.prepare("SELECT COUNT(*) n FROM survey_answers WHERE user_id = ? AND survey_version = ? AND stage >= 2")
     .bind(uid, survey.version).first("n");

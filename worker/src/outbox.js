@@ -1,8 +1,8 @@
-// 配信のまとめ送り（A13）。通数＝push の回数 × 届けた人数。返信（reply）は数えない。
-// - 有料の人の見舞金（alert・correction）と期限前日リマインド（reminder）だけは、すぐに送る
-// - それ以外（無料の人へのすべて、有料の人への漏えいのお知らせなど）は outbox に入れ、毎日19時に1人1回の push にまとめる
-//   （1回の push に吹き出し5個まで。5個を超えた分は「受付中」の返信で見られる）
-// - 届ける順位：1 有料の人へのすべて／2 無料の人への見舞金の発表／3 無料の人への期限3日前リマインド／4 無料の人への漏えい速報
+// 配信の送り方（A13・tracking-design.md 6. E）。通数＝push の回数 × 届けた人数。返信（reply）は数えない。
+// - お知らせはすぐに送る。ただし1人1日1通まで：その日すでに送った人の分は outbox に入れ、次の push（翌日以降の
+//   次のお知らせ、または毎日19時のまとめ送り）に1通（吹き出し5個まで）にまとめる
+// - 例外：有料の期限前日のお知らせ（reminder_eve）と訂正は、その日2通目でもすぐに送る
+// - 届ける順位：1 有料の人へのすべて・訂正／2 無料の人への見舞金の発表・申請開始／3 無料の人への期限3日前／4 無料の人への漏えい速報
 // - 毎月の枠から、有料の人の分（今月の見込み × 1.5）を先に取り置き、足りなければ低い順位から止める
 import { jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, text } from "./line.js";
@@ -10,21 +10,103 @@ import { recordDelivery } from "./deliver.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
-export const IMMEDIATE_PAID = new Set(["alert", "correction", "reminder"]);
-export const FREE_PRIORITY = { alert: 2, correction: 2, reminder_free: 3, leak: 4, safe: 4 };
+export const FREE_PRIORITY = { alert: 2, correction: 1, followup_correction: 1, followup_compensation: 2, followup_application: 2, reminder_free: 3, leak: 4, safe: 4, flash: 4 };
 export const MAX_BUBBLES = 5;
 export const RESERVE_FACTOR = 1.5;
 
 export const currentPlan = (plans = linePlans) => plans.plans.find((p) => p.id === plans.current) || plans.plans[0];
 
-export async function enqueue(env, userIds, { priority, kind, incident_id, text: body }) {
+// 吹き出しのボタン。ask：速報の「使っていますか」、status：申請した／対象外／あとで
+export function quickReply(qr) {
+  if (!qr) return undefined;
+  const [type, id] = [qr.slice(0, qr.indexOf(":")), qr.slice(qr.indexOf(":") + 1)];
+  const items = type === "ask"
+    ? [["使っている", "yes"], ["以前使っていた", "past"], ["使っていない", "no"]].map(([label, v]) => ["u", label, v])
+    : [["申請した", "applied"], ["対象外", "na"], ["あとで", "later"]].map(([label, v]) => ["s", label, v]);
+  return { items: items.map(([key, label, v]) => ({ type: "action", action: { type: "postback", label, data: `${key}=${v}&i=${id}`, displayText: label } })) };
+}
+
+// 1回の push の吹き出し：順位の高い順に5個まで。ボタンは最後の吹き出しにしか出ないので、ボタンつきを最後に置く
+export function bubbles(rows) {
+  const picked = [...rows].sort((a, b) => a.priority - b.priority || (a.id || 0) - (b.id || 0)).slice(0, MAX_BUBBLES);
+  const withQr = picked.filter((r) => r.qr);
+  const keep = withQr.length ? withQr.at(-1) : null;
+  const ordered = [...picked.filter((r) => r !== keep), ...(keep ? [keep] : [])];
+  return { picked, messages: ordered.map((r) => text(r.text, r === keep ? quickReply(r.qr) : undefined)) };
+}
+
+export async function enqueue(env, entries, { kind, incident_id }) {
   const now = nowIso(), day = jstDate();
-  for (let i = 0; i < userIds.length; i += 20) {
-    const ids = userIds.slice(i, i + 20);
+  for (let i = 0; i < entries.length; i += 15) {
+    const part = entries.slice(i, i + 15);
     await env.DB.prepare(
-      `INSERT INTO outbox (user_id, created_at, day, priority, kind, incident_id, text) VALUES ${ids.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`
-    ).bind(...ids.flatMap((u) => [u, now, day, priority, kind, incident_id || null, body])).run();
+      `INSERT INTO outbox (user_id, created_at, day, priority, kind, incident_id, text, qr) VALUES ${part.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`
+    ).bind(...part.flatMap((e) => [e.user_id, now, day, e.priority, kind, incident_id || null, e.text, e.qr || null])).run();
   }
+}
+
+async function inChunks(env, sql, ids, ...head) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    out.push(...(await env.DB.prepare(sql.replace("(?*)", `(${part.map(() => "?").join(",")})`)).bind(...head, ...part).all()).results);
+  }
+  return out;
+}
+
+// すぐに送る（1日1通の決まりと枠の配分のうえで）。entries: [{ user_id, priority, text, qr }]
+export async function pushNow(env, entries, { kind, incident_id, service_id, exempt = false }, now = new Date()) {
+  if (!entries.length) {
+    await recordDelivery(env, { incident_id, service_id, kind });
+    return { sent_now: 0, queued: 0 };
+  }
+  const today = jstDate(now);
+  let ready = entries, later = [];
+  if (!exempt) {
+    const pushed = new Set((await inChunks(env, "SELECT user_id FROM users WHERE last_push_day = ? AND user_id IN (?*)", entries.map((e) => e.user_id), today)).map((r) => r.user_id));
+    later = entries.filter((e) => pushed.has(e.user_id));
+    ready = entries.filter((e) => !pushed.has(e.user_id));
+    const plan = currentPlan();
+    const usage = await monthUsage(env);
+    const reserve = await paidReserve(env);
+    const { send, skip } = allocate(ready.map((e) => ({ ...e, top: e.priority })), { quota: plan.quota, overage: plan.overage, used: usage.total, reserveLeft: reserve.left });
+    ready = send;
+    later.push(...skip);
+  }
+  // 待っている分（前の日にまとめに回した分）も、この push に入れる
+  const queued = exempt || !ready.length ? [] : await inChunks(env, "SELECT * FROM outbox WHERE status = 'queued' AND user_id IN (?*)", ready.map((e) => e.user_id));
+  const byUser = new Map(ready.map((e) => [e.user_id, [{ ...e, id: Number.MAX_SAFE_INTEGER }]]));
+  for (const r of queued) byUser.get(r.user_id).push(r);
+  const groups = new Map();
+  const sentRows = [];
+  for (const [user_id, rows] of byUser) {
+    const { picked, messages } = bubbles(rows);
+    sentRows.push(...picked.filter((r) => r.id !== Number.MAX_SAFE_INTEGER).map((r) => r.id));
+    const key = JSON.stringify(messages);
+    if (!groups.has(key)) groups.set(key, { messages, top: Math.min(...picked.map((r) => r.priority)), ids: [] });
+    groups.get(key).ids.push(user_id);
+  }
+  let paidUsers = 0, freeUsers = 0;
+  for (const g of groups.values()) {
+    for (let i = 0; i < g.ids.length; i += 500) {
+      await lineCall(env, "/message/multicast", { to: g.ids.slice(i, i + 500), messages: g.messages, customAggregationUnits: [kind] });
+    }
+    if (g.top === 1) paidUsers += g.ids.length; else freeUsers += g.ids.length;
+  }
+  await markRows(env, sentRows, "sent");
+  const extra = queued.filter((r) => !sentRows.includes(r.id)).map((r) => r.id);
+  await markRows(env, extra, "skipped");                                  // 5個を超えた分は「受付中」で見られる
+  if (!exempt) {
+    const ids = [...byUser.keys()];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      await env.DB.prepare(`UPDATE users SET last_push_day = ? WHERE user_id IN (${part.map(() => "?").join(",")})`).bind(today, ...part).run();
+    }
+  }
+  if (later.length) await enqueue(env, later, { kind, incident_id });
+  const top = ready.length ? Math.min(...ready.map((e) => e.priority)) : null;
+  await recordDelivery(env, { incident_id, service_id, kind, priority: top, paid_users: paidUsers, free_users: freeUsers, messages: byUser.size, queued: later.length });
+  return { sent_now: byUser.size, queued: later.length };
 }
 
 // 今月使った通数（試運転は数えない）と、そのうち有料の人の分
@@ -69,7 +151,7 @@ export function allocate(users, { quota, overage, used, reserveLeft }) {
   return { send, skip, count: count - used };
 }
 
-// 毎日19時（JST）
+// 毎日19時（JST）：待っている分を、その日まだ送っていない人に1通（吹き出し5個まで）にまとめて送る
 export async function flushOutbox(env, now = new Date()) {
   const today = jstDate(now);
   const rows = (await env.DB.prepare("SELECT * FROM outbox WHERE status = 'queued' ORDER BY user_id, priority, id").all()).results;
@@ -78,6 +160,7 @@ export async function flushOutbox(env, now = new Date()) {
   const gate = deliveryGate(await shutdownState(env), today);
   const saving = !!linePlans.saving_mode;
   const digestDay = today.endsWith("-01");
+  const pushed = new Set((await inChunks(env, "SELECT user_id FROM users WHERE last_push_day = ? AND user_id IN (?*)", [...new Set(rows.map((r) => r.user_id))], today)).map((r) => r.user_id));
   const byUser = new Map();
   for (const r of rows) {
     const isFree = r.priority > 1;
@@ -87,14 +170,15 @@ export async function flushOutbox(env, now = new Date()) {
       if (r.priority > 2) { skipIds.push(r.id); continue; }
       if (!digestDay) continue;                                         // 1日まで待つ
     }
+    if (pushed.has(r.user_id)) continue;                                // きょうはもう送った：あしたに回す
     if (!byUser.has(r.user_id)) byUser.set(r.user_id, []);
     byUser.get(r.user_id).push(r);
   }
   const users = [];
   for (const [user_id, list] of byUser) {
-    const picked = list.slice(0, MAX_BUBBLES);                          // 順位の高い順に5個まで（残りは「受付中」で見られる）
-    skipIds.push(...list.slice(MAX_BUBBLES).map((r) => r.id));
-    users.push({ user_id, top: picked[0].priority, rows: picked });
+    const { picked, messages } = bubbles(list);                         // 順位の高い順に5個まで（残りは「受付中」で見られる）
+    skipIds.push(...list.filter((r) => !picked.includes(r)).map((r) => r.id));
+    users.push({ user_id, top: Math.min(...picked.map((r) => r.priority)), rows: picked, messages });
   }
   const plan = currentPlan();
   const usage = await monthUsage(env);
@@ -105,17 +189,15 @@ export async function flushOutbox(env, now = new Date()) {
   // 同じ中身の人どうしは multicast でまとめて送る
   const groups = new Map();
   for (const u of send) {
-    const key = u.rows.map((r) => r.text).join("\u0000");
-    if (!groups.has(key)) groups.set(key, { rows: u.rows, top: u.top, ids: [] });
+    const key = JSON.stringify(u.messages);
+    if (!groups.has(key)) groups.set(key, { messages: u.messages, top: u.top, ids: [] });
     groups.get(key).ids.push(u.user_id);
   }
   const perPriority = {};
   for (const g of groups.values()) {
     if (live) {
       for (let i = 0; i < g.ids.length; i += 500) {
-        await lineCall(env, "/message/multicast", {
-          to: g.ids.slice(i, i + 500), messages: g.rows.map((r) => text(r.text)), customAggregationUnits: [`batch_p${g.top}`],
-        });
+        await lineCall(env, "/message/multicast", { to: g.ids.slice(i, i + 500), messages: g.messages, customAggregationUnits: [`batch_p${g.top}`] });
       }
     }
     perPriority[g.top] = (perPriority[g.top] || 0) + g.ids.length;
@@ -126,6 +208,13 @@ export async function flushOutbox(env, now = new Date()) {
   }
   await markRows(env, send.flatMap((u) => u.rows.map((r) => r.id)), live ? "sent" : "dry_run");
   await markRows(env, skipIds, "skipped");
+  if (live) {
+    const ids = send.map((u) => u.user_id);
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      await env.DB.prepare(`UPDATE users SET last_push_day = ? WHERE user_id IN (${part.map(() => "?").join(",")})`).bind(today, ...part).run();
+    }
+  }
   return { users: send.length, skipped_users: skip.length, per_priority: perPriority };
 }
 
