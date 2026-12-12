@@ -334,3 +334,11 @@ CREATE TABLE IF NOT EXISTS affiliate_rewards (
   UNIQUE (referred, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_affiliate_rewards_code ON affiliate_rewards (code, status);
+-- 紹介報酬を振り込んだ記録（運営者がダッシュボードで付ける）。紹介コードと支払い月と額だけ。未払いはこの記録から出す
+CREATE TABLE IF NOT EXISTS affiliate_payouts (
+  code TEXT NOT NULL,
+  month TEXT NOT NULL,                    -- 支払い月（YYYY-MM、15日払い）
+  amount INTEGER NOT NULL,
+  paid_at TEXT NOT NULL,
+  PRIMARY KEY (code, month)
+);

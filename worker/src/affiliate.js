@@ -170,28 +170,43 @@ function addMonths(month, k) {
 // 支払い月（YYYY-MM、15日に払う月）の一覧：締めは月末、翌々月15日払い、1,000円未満は繰り越し
 // 状態を持たずに、確定した報酬の記録から毎回同じ結果を計算する（運営者が何度ダウンロードしても同じ）
 export async function payouts(env, payMonth) {
+  // 支払い月 pm に払う額 ＝（pm の2か月前の月末までに確定した報酬）−（pm より前に「支払い済み」と記録した額）。
+  // 1,000円未満は払わず繰り越す。支払い済みかどうかは、運営者がダッシュボードで付けた記録（affiliate_payouts）だけで決める
   const rows = (await env.DB.prepare(
     "SELECT r.code, r.amount, r.confirmed_at FROM affiliate_rewards r JOIN affiliates a ON a.code = r.code WHERE r.status = 'confirmed' AND a.status = 'active'"
   ).all()).results;
+  const paidRows = (await env.DB.prepare("SELECT code, month, amount, paid_at FROM affiliate_payouts").all()).results;
+  const closed = addMonths(payMonth, -2);
   const byCode = new Map();
-  for (const r of rows) {
-    const m = monthOf(r.confirmed_at);
-    if (!byCode.has(r.code)) byCode.set(r.code, []);
-    byCode.get(r.code).push({ m, amount: r.amount });
+  const get = (code) => { if (!byCode.has(code)) byCode.set(code, { earned: 0, before: 0, recorded: null }); return byCode.get(code); };
+  for (const r of rows) if (monthOf(r.confirmed_at) <= closed) get(r.code).earned += r.amount;
+  for (const p of paidRows) {
+    if (p.month < payMonth) get(p.code).before += p.amount;
+    else if (p.month === payMonth) get(p.code).recorded = p;
   }
   const out = [];
-  for (const [code, list] of [...byCode.entries()].sort()) {
-    const first = list.reduce((a, b) => (a < b.m ? a : b.m), "9999-12");
-    let paid = 0, pay = 0, due = 0;
-    for (let pm = addMonths(first, 2); pm <= payMonth; pm = addMonths(pm, 1)) {
-      const closed = addMonths(pm, -2);
-      due = list.filter((x) => x.m <= closed).reduce((a, b) => a + b.amount, 0) - paid;
-      pay = due >= MIN_PAYOUT ? due : 0;
-      paid += pay;
-    }
-    if (due !== 0 || pay !== 0 || paid !== 0) out.push({ code, pay, carry: due - pay, paidTotal: paid });
+  for (const [code, x] of [...byCode.entries()].sort()) {
+    const due = x.earned - x.before;
+    const pay = x.recorded ? x.recorded.amount : due >= MIN_PAYOUT ? due : 0;
+    const row = { code, pay, carry: due - pay, paidTotal: x.before + (x.recorded ? x.recorded.amount : 0) };
+    if (x.recorded) row.paidAt = x.recorded.paid_at;
+    if (due !== 0 || pay !== 0 || row.paidTotal !== 0) out.push(row);
   }
   return out;
+}
+
+// 運営者がダッシュボードで「支払い済み」と記録する／取り消す。額はその時点の支払い一覧の額
+export async function markPaid(env, code, payMonth, paid, now = new Date()) {
+  if (!validCode(code) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(payMonth)) return { ok: false, error: "bad request" };
+  if (!paid) {
+    await env.DB.prepare("DELETE FROM affiliate_payouts WHERE code = ? AND month = ?").bind(code, payMonth).run();
+    return { ok: true };
+  }
+  const row = (await payouts(env, payMonth)).find((r) => r.code === code);
+  if (!row || row.pay <= 0) return { ok: false, error: "nothing to pay" };
+  await env.DB.prepare("INSERT OR IGNORE INTO affiliate_payouts (code, month, amount, paid_at) VALUES (?, ?, ?, ?)")
+    .bind(code, payMonth, row.pay, now.toISOString()).run();
+  return { ok: true, amount: row.pay };
 }
 
 export function payoutsCsv(month, list) {
@@ -216,9 +231,8 @@ export async function affiliateDashboard(env, now = new Date()) {
     "SELECT COUNT(*) signups, SUM(CASE WHEN ref_sub IS NOT NULL AND ref_sub NOT LIKE 'excluded:%' THEN 1 ELSE 0 END) paid, " +
     "SUM(CASE WHEN ref_sub IS NOT NULL AND ref_sub NOT LIKE 'excluded:%' AND plan = 'paid' THEN 1 ELSE 0 END) still FROM users WHERE ref_code IS NOT NULL");
   const confirmed = (await one("SELECT COALESCE(SUM(amount), 0) y FROM affiliate_rewards WHERE status = 'confirmed'")).y;
-  // 支払い済み＝その月の15日を過ぎた支払い月までの支払い額の合計（運営者が手作業で振り込む前提の目安）
-  const through = Number(jstDate(now).slice(8, 10)) >= 15 ? jstMonth(now) : addMonths(jstMonth(now), -1);
-  const paidOut = (await payouts(env, through)).reduce((a, b) => a + b.paidTotal, 0);
+  // 支払い済み＝運営者がダッシュボードで「支払い済み」と記録した額の合計。未払い＝確定した報酬の合計 − 支払い済み
+  const paidOut = (await one("SELECT COALESCE(SUM(amount), 0) y FROM affiliate_payouts")).y;
   const unpaid = confirmed - paidOut;
   return { members, signups: ref.signups || 0, paid: ref.paid || 0, retention: ref.paid ? Math.round((100 * (ref.still || 0)) / ref.paid) : null,
     confirmed, unpaid, paidOut };

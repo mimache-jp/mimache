@@ -5,7 +5,7 @@ import { setup, post, STAGE1 } from "./helpers.mjs";
 import { route } from "../src/index.js";
 import { answerMenu } from "../src/webhook.js";
 import { handleStripeEvent } from "../src/stripe.js";
-import { confirmDue, payouts, payoutsCsv, affiliateDashboard, SAMPLE_POSTS, GUIDE } from "../src/affiliate.js";
+import { confirmDue, markPaid, payouts, payoutsCsv, affiliateDashboard, SAMPLE_POSTS, GUIDE } from "../src/affiliate.js";
 import { deleteUserStatements } from "../src/retention.js";
 import { admin } from "../src/admin.js";
 
@@ -198,7 +198,14 @@ test("支払い一覧：月末締め・翌々月15日払い・1,000円未満は�
   assert.deepEqual(await payouts(env, "2027-02"), []);                                       // 1月分は3月15日まで払わない
   assert.deepEqual(await payouts(env, "2027-03"), [{ code: "AAAA2222", pay: 0, carry: 600, paidTotal: 0 }]);   // 600円は繰り越し
   assert.deepEqual(await payouts(env, "2027-04"), [{ code: "AAAA2222", pay: 2100, carry: 0, paidTotal: 2100 }]);
+  // 4月分を「支払い済み」と記録していなければ、5月の一覧にそのまま残る（記録で決める）
+  assert.deepEqual(await payouts(env, "2027-05"), [{ code: "AAAA2222", pay: 1800, carry: 0, paidTotal: 0 }]);
+  assert.deepEqual(await markPaid(env, "AAAA2222", "2027-04", true, new Date("2027-04-15T03:00:00Z")), { ok: true, amount: 2100 });
   assert.deepEqual(await payouts(env, "2027-05"), [{ code: "AAAA2222", pay: 0, carry: -300, paidTotal: 2100 }]); // 差し引きは次回へ
+  assert.equal((await affiliateDashboard(env)).unpaid, 1800 - 2100);                          // 未払い＝確定の合計 − 支払い済みの記録
+  assert.deepEqual(await markPaid(env, "AAAA2222", "2027-04", false), { ok: true });          // 取り消し
+  assert.equal((await affiliateDashboard(env)).paidOut, 0);
+  assert.equal((await markPaid(env, "bad", "2027-04", true)).ok, false);
   const csv = payoutsCsv("2027-04", await payouts(env, "2027-04"));
   assert.equal(csv, "﻿支払い月,紹介コード,支払い額,繰越額\r\n2027-04-15,AAAA2222,2100,0\r\n");
   assert.doesNotMatch(csv, /Ua|口座|氏名/);
@@ -226,4 +233,23 @@ test("ダッシュボードと運営者用 CSV、データ削除では紹介の�
   assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM affiliate_rewards WHERE referred = 'U1'").first("n"), 0);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM affiliates WHERE user_id = 'Uaff'").first("n"), 0);
   assert.equal(await env.DB.prepare("SELECT SUM(amount) y FROM affiliate_rewards").first("y"), 300);     // 金額の記録は残る
+});
+
+test("ダッシュボードの「支払い済み」のチェックは署名つきの URL からだけ記録する", async () => {
+  const { env } = setup({ env: { DELIVER_TOKEN: "t0ken" } });
+  await env.DB.prepare("INSERT INTO affiliates (user_id, code, joined_at) VALUES ('Ua', 'BBBB3333', '2027-01-01')").run();
+  await env.DB.prepare("INSERT INTO affiliate_rewards (code, referred, kind, amount, status, due_at, confirmed_at, created_at) VALUES ('BBBB3333', 'R1', 'a1', 1500, 'confirmed', ?, ?, ?)")
+    .bind("2027-01-05T00:00:00Z", "2027-01-05T00:00:00Z", "2027-01-05T00:00:00Z").run();
+  const { signAdmin } = await import("../src/admin.js");
+  const body = () => new URLSearchParams({ code: "BBBB3333", month: "2027-03", paid: "1" });
+  const post = (qs) => route(new Request(`https://w/admin/affiliate/paid?${qs}`, { method: "POST", body: body() }), env);
+  assert.equal((await post("exp=1&sig=x")).status, 404);
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM affiliate_payouts").first("n"), 0);
+  const res = await post(await signAdmin(env));
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get("location"), /pay_month=2027-03#affiliate/);
+  assert.deepEqual({ ...(await env.DB.prepare("SELECT code, month, amount FROM affiliate_payouts").first()) }, { code: "BBBB3333", month: "2027-03", amount: 1500 });
+  const page = await (await admin(new Request(`https://w/admin?${await signAdmin(env)}&pay_month=2027-03`), env)).text();
+  assert.match(page, /BBBB3333/);
+  assert.match(page, /checked/);
 });

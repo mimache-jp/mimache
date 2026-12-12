@@ -12,7 +12,7 @@ import linePlans from "../../config/line_plans.json" with { type: "json" };
 import costs from "../../config/costs.json" with { type: "json" };
 import { stopsForDashboard } from "./stops.js";
 import { candidatesForDashboard } from "./candidates.js";
-import { affiliateDashboard, payouts, payoutsCsv } from "./affiliate.js";
+import { affiliateDashboard, markPaid, payouts, payoutsCsv } from "./affiliate.js";
 
 export const LINK_MINUTES = 10;
 const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -183,7 +183,7 @@ ${exitLine(monthly, cur)}
 ${lineSection(d.line)}
 ${trackingSection(d.tracking, names)}
 ${planFunnelSection(d.plans)}
-${affiliateSection(d.affiliate)}
+${affiliateSection(d.affiliate, d.affiliatePay, qs)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -221,6 +221,9 @@ export async function admin(req, env) {
   if (!(await verifyAdmin(env, url))) return notFound();
   const qs = `exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`;
   const d = await loadDashboard(env);
+  // 紹介報酬の支払い一覧（既定は今月15日払い）。?pay_month=YYYY-MM で別の月
+  const pm = /^\d{4}-\d{2}$/.test(url.searchParams.get("pay_month") || "") ? url.searchParams.get("pay_month") : jstMonth();
+  d.affiliatePay = { month: pm, list: await payouts(env, pm) };
   const html = (body) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   const csv = (body, name) => new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
   if (url.pathname === "/admin") return html(renderDashboard(d, qs));
@@ -384,15 +387,42 @@ ${tile("無料版で5件に達した人", `${num(p.atLimit)}人`, "")}</div>
 }
 
 // ---- 紹介プログラム（affiliate-terms.md）。個人を特定しない数字だけ ----
-export function affiliateSection(a) {
+export function affiliateSection(a, pay, qs = "") {
   if (!a) return "";
   const yen = (v) => `${num(v)}円`;
-  return `<section><h2>紹介プログラム</h2>
+  let table = "";
+  if (pay) {
+    const rows = pay.list.filter((r) => r.pay || r.carry || r.paidAt).map((r) => {
+      const done = Boolean(r.paidAt);
+      const form = r.pay > 0 || done
+        ? `<form method="post" action="/admin/affiliate/paid?${esc(qs)}" style="margin:0"><input type="hidden" name="code" value="${esc(r.code)}"><input type="hidden" name="month" value="${esc(pay.month)}"><input type="hidden" name="paid" value="${done ? "0" : "1"}"><label><input type="checkbox" ${done ? "checked" : ""} onchange="this.form.submit()"> 支払い済み</label></form>`
+        : "繰り越し";
+      return `<tr><td>${esc(r.code)}</td><td>${yen(r.pay)}</td><td>${yen(r.carry)}</td><td>${form}</td></tr>`;
+    }).join("");
+    table = `<form method="get" action="/admin" class="foot"><input type="hidden" name="exp" value="${esc(qs.match(/exp=([^&]*)/)?.[1] || "")}"><input type="hidden" name="sig" value="${esc(qs.match(/sig=([^&]*)/)?.[1] || "")}">支払い月 <input type="month" name="pay_month" value="${esc(pay.month)}"> <button>表示</button></form>
+<table><tr><th>紹介コード</th><th>支払い額</th><th>繰越額</th><th>記録</th></tr>${rows || `<tr><td colspan="4">この月に払う報酬はありません</td></tr>`}</table>`;
+  }
+  return `<section id="affiliate"><h2>紹介プログラム</h2>
 <div class="tiles">${tile("参加者", `${num(a.members)}人`, "")}
 ${tile("紹介経由の登録", `${num(a.signups)}人`, "")}
 ${tile("紹介経由の有料", `${num(a.paid)}人`, a.retention === null ? "" : `継続率 ${a.retention}%`)}
 ${tile("確定した報酬の合計", yen(a.confirmed), "差し引きを含む")}
-${tile("未払い", yen(a.unpaid), `支払い済み ${yen(a.paidOut)}`)}</div>
-<p class="foot">支払いは自動では行いません。毎月1日以降に「紹介報酬の支払い一覧（CSV）」をダウンロードし、15日に手作業で振り込みます（1,000円未満は繰り越し）。</p>
+${tile("未払い", yen(a.unpaid), `支払い済みの記録 ${yen(a.paidOut)}`)}</div>
+${table}
+<p class="foot">支払いは自動では行いません。毎月15日に手作業で振り込み、振り込んだら上の表の「支払い済み」にチェックします（1,000円未満は繰り越し）。未払いの合計は、この記録から出しています。チェックしなかった月の額は、次の支払い月に繰り越されます。</p>
 </section>`;
+}
+
+// ダッシュボードの「支払い済み」のチェック（POST）。署名つきの URL からだけ受け付ける
+export async function adminPost(req, env) {
+  const url = new URL(req.url);
+  if (!(await verifyAdmin(env, url))) return notFound();
+  if (url.pathname !== "/admin/affiliate/paid") return notFound();
+  const f = await req.formData().catch(() => null);
+  if (!f) return notFound();
+  const month = String(f.get("month") || "");
+  const r = await markPaid(env, String(f.get("code") || ""), month, f.get("paid") === "1");
+  if (!r.ok) return new Response(JSON.stringify(r), { status: 400, headers: { "content-type": "application/json; charset=utf-8" } });
+  const qs = `exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`;
+  return new Response(null, { status: 303, headers: { location: `/admin?${qs}&pay_month=${month}#affiliate`, "cache-control": "no-store" } });
 }

@@ -14,7 +14,7 @@ import { stats } from "./stats.js";
 import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
 import { health } from "./health.js";
-import { admin } from "./admin.js";
+import { admin, adminPost } from "./admin.js";
 import { affiliateJoin } from "./affiliate.js";
 import { publicNotice, setShutdown } from "./shutdown.js";
 import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipeline.js";
@@ -35,6 +35,7 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/config.json") return configJson();
   if (req.method === "GET" && p === "/health") return health(env);
   if (req.method === "GET" && (p === "/admin" || p.startsWith("/admin/"))) return admin(req, env);
+  if (req.method === "POST" && p === "/admin/affiliate/paid") return adminPost(req, env);
   if (req.method === "POST" && p === "/line/webhook") return lineWebhook(req, env, ctx);
   if (req.method === "POST" && p === "/stripe/webhook") return stripeWebhook(req, env);
   if (req.method === "POST" && p === "/api/me") return me(req, env);
