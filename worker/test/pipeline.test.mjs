@@ -53,7 +53,7 @@ test("10分ごとの Cron の :00・:30 で巡回を起動する", async () => {
   globalThis.fetch = async (url) => { urls.push(String(url)); return new Response(null, { status: 204 }); };
   const r = await scheduled({ cron: "*/10 * * * *", scheduledTime: Date.parse("2026-12-12T00:30:00Z") }, env);
   assert.deepEqual(r.dispatch, { ok: true });
-  assert.ok(urls[0].endsWith("/pipeline.yml/dispatches"));
+  assert.ok(urls.some((u) => u.endsWith("/pipeline.yml/dispatches")));
 });
 
 test("巡回が自動で追加した会社は、登録フォームの一覧（/services.json）にも出る。おかしな id は出さない", async () => {

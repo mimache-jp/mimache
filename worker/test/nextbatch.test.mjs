@@ -143,6 +143,7 @@ test("D の8：登録された会社の一覧を条件つき GET で見て、新
   let page = '<a href="/n/1">年末年始の営業について</a><a href="/n/2">新しいサービスのお知らせ</a>';
   const fetcher = async (url, init) => {
     calls.push({ url: String(url), headers: init.headers });
+    if (!String(url).includes("park24")) return new Response("<a>年末年始の営業について</a>", { status: 200 });   // ほかの会社の一覧は変わらない
     if (init.headers["if-none-match"] === "v2") return new Response(null, { status: 304 });
     return new Response(page, { status: 200, headers: { etag: page.includes("不正アクセス") ? "v2" : "v1" } });
   };
