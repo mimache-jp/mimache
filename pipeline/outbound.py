@@ -40,7 +40,8 @@ def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
 
 def notify_operator(text: str) -> None:
     url, token = worker_url(), env("DELIVER_TOKEN")
-    if url and token and not dry_run():
+    # 試運転中も運営者への通知だけは届ける（next-batch.md 追加 D の6）。利用者への配信は止めたまま
+    if url and token:
         http_post_json(url + "/api/notify-operator", {"text": text},
                        headers={"Authorization": f"Bearer {token}"})
 

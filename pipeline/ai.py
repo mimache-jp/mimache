@@ -3,8 +3,8 @@
 - 小さいモデル（claude-haiku-5-5）：漏えいかどうか・会社名の取り出し・意味のある変化かの判定
 - 上位モデル（claude-sonnet-5-5）：項目の読み取りだけ
 - 固定の指示文（system）はプロンプトキャッシュに載せる。急がない読み直しは Batch API（半額）
-- 1日・1か月のトークン上限は config/costs.json の ai。80%で運営者に LINE、上限では小さいモデルだけにして
-  読み取りは翌日に回す（新しい見舞金・申請開始の可能性がある件だけは読む）
+- 1か月の上限（ドル）は config/costs.json の ai。8割で運営者に LINE、上限では AI を止める（next-batch.md 追加 D の5）
+- 残高不足・上限超過のエラーはすぐ、一時的なエラーは30分続いたら「止まっています」（stops.py）
 - 使用量は state/metrics.json に月・日ごとに足す（個人の情報は入れない）
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import common
+from . import common, stops
 from .common import env, http_post_json, load_json, log_event, now, save_json
 
 API = "https://api.anthropic.com/v1"
@@ -28,13 +28,13 @@ CACHE_READ = {SMALL: 0.1, LARGE: 0.05}
 
 
 class OverBudget(Exception):
-    """上限に達したので、この読み取りは翌日に回す。"""
+    """月の上限に達したので AI は使わない（AI を使わない部分だけで進める）。"""
 
 
 def limits() -> dict:
     cfg = load_json(common.ROOT / "config" / "costs.json", {}).get("ai", {})
-    return {"day": int(cfg.get("daily_tokens", 1_500_000)), "month": int(cfg.get("monthly_tokens", 20_000_000)),
-            "alert": float(cfg.get("alert_ratio", 0.8)), "yen_per_usd": float(cfg.get("yen_per_usd", 155))}
+    return {"month_usd": float(cfg.get("monthly_usd", 9)), "alert": float(cfg.get("alert_ratio", 0.8)),
+            "searches": int(cfg.get("monthly_searches", 60)), "yen_per_usd": float(cfg.get("yen_per_usd", 155))}
 
 
 def cost_usd(model: str, usage: dict, batch: bool = False) -> float:
@@ -59,19 +59,20 @@ def _metrics() -> dict:
 
 def used(t=None) -> dict:
     t = t or now()
-    m = _metrics()
-    day = m.get("days", {}).get(t.strftime("%Y-%m-%d"), {})
-    month = m.get("months", {}).get(t.strftime("%Y-%m"), {})
-    return {"day": day.get("ai_tokens", 0), "month": month.get("ai_tokens", 0)}
+    month = _metrics().get("months", {}).get(t.strftime("%Y-%m"), {})
+    return {"usd": month.get("ai_usd", 0), "tokens": month.get("ai_tokens", 0), "searches": month.get("searches", 0)}
 
 
 def over_limit(t=None) -> bool:
-    u, lim = used(t), limits()
-    return u["day"] >= lim["day"] or u["month"] >= lim["month"]
+    return used(t)["usd"] >= limits()["month_usd"]
+
+
+def searches_left(t=None) -> int:
+    return max(0, limits()["searches"] - int(used(t)["searches"]))
 
 
 def record(model: str, usage: dict, purpose: str, batch: bool = False, t=None) -> None:
-    """使用量を足し、80%を超えたら運営者に1回だけ知らせる。"""
+    """使用量を足し、8割で運営者に1回だけ知らせる。上限に達したら「止まっています」にする。"""
     t = t or now()
     toks, usd = tokens_of(usage), cost_usd(model, usage, batch)
     path = common.STATE / "metrics.json"
@@ -80,23 +81,27 @@ def record(model: str, usage: dict, purpose: str, batch: bool = False, t=None) -
     days = m.setdefault("days", {})
     d = days.setdefault(day_key, {})
     mo = m.setdefault("months", {}).setdefault(month_key, {})
+    n_search = (usage.get("server_tool_use") or {}).get("web_search_requests", 0)
     for bucket in (d, mo):
         bucket["ai_tokens"] = bucket.get("ai_tokens", 0) + toks
         bucket["ai_usd"] = round(bucket.get("ai_usd", 0) + usd, 6)
         by = bucket.setdefault("ai_by_purpose", {})
         by[purpose] = by.get(purpose, 0) + toks
+        byu = bucket.setdefault("ai_usd_by_purpose", {})
+        byu[purpose] = round(byu.get(purpose, 0) + usd, 6)
+        if n_search:
+            bucket["searches"] = bucket.get("searches", 0) + n_search
     for k in sorted(days)[:-40]:
         del days[k]
     lim = limits()
     alerts = m.setdefault("ai_alerts", {})
     msgs = []
-    for span, key, cur, cap in (("今日", day_key, d["ai_tokens"], lim["day"]), ("今月", month_key, mo["ai_tokens"], lim["month"])):
-        for level, ratio in (("80", lim["alert"]), ("100", 1.0)):
-            mark = f"{key}:{level}"
-            if cur >= cap * ratio and mark not in alerts:
-                alerts[mark] = t.isoformat()
-                msgs.append(f"AI の使用量が{span}の上限の{int(ratio * 100)}%に達しました（{cur:,}／{cap:,} トークン）。"
-                            + ("上限を超えた分は小さいモデルだけで動かし、読み取りは翌日に回します（新しい見舞金・申請開始の可能性がある件は読みます）。" if level == "100" else ""))
+    cur, cap = mo["ai_usd"], lim["month_usd"]
+    mark = f"{month_key}:80"
+    if cur >= cap * lim["alert"] and mark not in alerts:
+        alerts[mark] = t.isoformat()
+        msgs.append(f"【みまチェ】AI の費用が今月の上限の{int(lim['alert'] * 100)}%に達しました（約{cur:.2f}／{cap:.2f}ドル）。"
+                    "上限に達すると AI を止め、お金に関わる項目は「公式ページでご確認ください（確認中）」として送ります。")
     for k in sorted(alerts)[:-20]:
         del alerts[k]
     save_json(path, m)
@@ -106,6 +111,8 @@ def record(model: str, usage: dict, purpose: str, batch: bool = False, t=None) -
             outbound.notify_operator(msg)
         except Exception as e:
             log_event("ai_alert_error", error=str(e)[:200])
+    if cur >= cap:
+        stops.set_stop("budget", f"約{cur:.2f}／{cap:.2f}ドル", t)
 
 
 def _headers() -> dict:
@@ -146,14 +153,35 @@ def json_of(res: dict):
         return json.loads(m.group(0))
 
 
+# 残高不足・上限超過（すぐ「止まっています」）と、一時的なエラー（30分続いたら「止まっています」）の見分け
+CREDIT_WORDS = ("credit balance", "billing", "spend limit", "usage limit", "workspace limit", "insufficient")
+
+
+def classify_error(status: int, detail: str) -> str:
+    d = (detail or "").lower()
+    if status in (402, 403) or any(w in d for w in CREDIT_WORDS):
+        return "api_credit"
+    if status in (408, 429, 500, 502, 503, 504, 529) or status == 0:
+        return "transient"
+    return "other"
+
+
+def _failed(kind: str, purpose: str, model: str, status: int, detail: str) -> None:
+    log_event("ai_error", purpose=purpose, model=model, status=status, detail=detail[:300], error_kind=kind)
+    print(f"AI の呼び出しに失敗：{purpose}・{model}・HTTP {status}：{detail[:300]}")
+    if kind == "api_credit":
+        stops.set_stop("api_credit", f"HTTP {status} {detail[:120]}")
+    elif kind == "transient":
+        stops.set_stop("transient", f"HTTP {status} {detail[:120]}")
+
+
 def call(model: str, system: str, user: str, purpose: str, max_tokens: int = 1500, schema: dict | None = None,
          tools: list | None = None, urgent: bool = False, poster=None) -> dict:
-    """1回呼ぶ。上限に達していたら：小さいモデルの判定はそのまま、上位モデルの読み取りは urgent のときだけ。"""
+    """1回呼ぶ。月の上限に達していたら呼ばずに OverBudget（小さいモデルだけで金額を出すこともしない）。"""
     if over_limit():
-        if model != SMALL and not urgent:
-            raise OverBudget(purpose)
-        if model != SMALL:
-            log_event("ai_over_budget_urgent", purpose=purpose)
+        stops.set_stop("budget", "月の上限")
+        raise OverBudget(purpose)
+    stops.clear("budget")
     poster = poster or (lambda url, body, headers: http_post_json(url, body, headers=headers, timeout=120))
     try:
         res = poster(f"{API}/messages", build(model, system, user, max_tokens, schema, tools), _headers())
@@ -164,9 +192,14 @@ def call(model: str, system: str, user: str, purpose: str, max_tokens: int = 150
             detail = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
         except Exception:
             pass
-        log_event("ai_error", purpose=purpose, model=model, status=e.code, detail=detail[:300])
-        print(f"AI の呼び出しに失敗：{purpose}・{model}・HTTP {e.code}：{detail[:300]}")
+        kind = classify_error(e.code, detail)
+        _failed(kind, purpose, model, e.code, detail)
         raise RuntimeError(f"AI HTTP {e.code} {detail[:200]}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        _failed("transient", purpose, model, 0, str(e))
+        raise RuntimeError(f"AI 接続エラー {str(e)[:200]}") from None
+    stops.clear("api_credit")
+    stops.clear("transient")
     if res.get("stop_reason") == "refusal":
         raise ValueError("refusal")
     record(model, res.get("usage") or {}, purpose)
@@ -215,7 +248,7 @@ def month_summary(t=None) -> dict:
     mo = _metrics().get("months", {}).get(t.strftime("%Y-%m"), {})
     usd = mo.get("ai_usd", 0)
     return {"tokens": mo.get("ai_tokens", 0), "usd": round(usd, 4), "yen": round(usd * limits()["yen_per_usd"]),
-            "by_purpose": mo.get("ai_by_purpose", {})}
+            "by_purpose": mo.get("ai_usd_by_purpose") or mo.get("ai_by_purpose", {}), "searches": mo.get("searches", 0)}
 
 
 def wait(seconds: float) -> None:

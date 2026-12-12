@@ -34,6 +34,10 @@ def paid_guide(service_name: str, rec: dict, today: date) -> str:
     lines = [f"【受け取りガイド】{service_name}の見舞金"]
     if rec.get("amount_text"):
         lines.append(f"内容：{rec['amount_text']}")
+    for key, label in (("payout_method", "受け取り方"), ("payout_schedule", "予定の時期"),
+                       ("user_action", "利用者がすること"), ("notify_method", "会社からの連絡")):
+        if rec.get(key):
+            lines.append(f"{label}（会社の発表）：{rec[key][:120]}")
     if rec.get("eligibility"):
         lines.append(f"会社が発表した対象条件：{rec['eligibility']}")
     steps = rec.get("steps") or []
@@ -174,22 +178,46 @@ def flash_facts(rec: dict) -> str:
 
 def cause_text(source_text: str) -> str:
     if "ランサム" in source_text:
-        return "ランサムウェア被害による"
+        return "ランサムウェア被害により"
     if "不正アクセス" in source_text:
-        return "不正アクセスによる"
+        return "不正アクセスにより"
     return ""
+
+
+def vendor_cause(rec: dict) -> str:
+    """委託先・外部サービス経由の漏えい（公式の説明どおり：外部サービスの名前は発表文の表記）。"""
+    v = (rec.get("via_vendor") or "").strip()
+    return f"利用していた外部サービス（{v[:30]}）への不正アクセスにより" if v else ""
+
+
+def announced(rec: dict, cause: str) -> str:
+    """「漏えいした」と「漏えいした可能性がある」を公式の言い方のまま分ける（可能性・不明のときは言い切らない）。"""
+    cause = vendor_cause(rec) or cause
+    if rec.get("leak_certainty") == "漏えい":
+        return f"{cause}個人情報が漏えいしたと発表しました{flash_facts(rec)}"
+    return f"{cause}個人情報が漏えいした可能性があると発表しました{flash_facts(rec)}"
+
+
+def pending_line(rec: dict) -> str:
+    return ("\n" + verify.PENDING_NOTE) if rec.get("money_pending") else ""
 
 
 def flash(company: str, rec: dict, cause: str = "") -> str:
     """A：新しい事案の速報（そのサービスを登録している人へ。質問はしない）。"""
-    return (f"【漏えいの公式発表】{company}が、{cause}個人情報の漏えいを発表しました{flash_facts(rec)}。\n"
+    return (f"【漏えいの公式発表】{company}が、{announced(rec, cause)}。{pending_line(rec)}\n"
             f"{FOLLOW_UP_PROMISE}\n公式発表：{rec['official_url']}")
 
 
 def flash_ask(company: str, service_name: str, rec: dict, cause: str = "") -> str:
     """A：登録していない人への速報（大きな事案だけ）。使っているかを聞く（対象者かどうかは聞かない）。"""
-    return (f"【漏えいの公式発表】{company}が、{cause}個人情報の漏えいを発表しました{flash_facts(rec)}。\n"
+    return (f"【漏えいの公式発表】{company}が、{announced(rec, cause)}。\n"
             f"{service_name}を使っていますか（以前使っていましたか）？\n公式発表：{rec['official_url']}")
+
+
+def answer_unsure(company: str, rec: dict) -> str:
+    """「分からない」と答えた人への返事（続報は受け取る扱い）。"""
+    return (f"対象かどうかは{company}からの案内でご確認ください。{FOLLOW_UP_PROMISE}\n"
+            f"公式発表：{rec['official_url']}")
 
 
 def answer_using(company: str, rec: dict) -> str:
@@ -214,11 +242,22 @@ FOLLOW_UP_TITLES = {
     "eligibility": "対象者の条件の変更",
     "correction": "公式発表の訂正",
     "scam": "不審なメール・電話への注意の呼びかけ",
+    "action": "利用者がすることの案内",
+    "confirmed": "見舞金・補償の内容の確認",
+    "retraction": "公式発表の訂正（撤回）",
 }
 
 
 def follow_up(company: str, service_name: str, rec: dict, condition: str, today: date, paid: bool) -> str:
     """B：続報（登録している人だけ。5つの条件のときだけ送る）。"""
+    if condition == "confirmed":
+        head = f"【続報】{service_name}：公式ページの見舞金・補償の内容を確認できました。"
+        if rec.get("has_compensation"):
+            return head + "\n" + (paid_guide(service_name, rec, today) if paid else free_alert(service_name, rec, today))
+        return "\n".join([head, f"公式発表の内容：見舞金・補償は「{rec.get('compensation_status')}」です。", f"公式発表：{rec['official_url']}"])
+    if condition == "retraction":
+        return (f"【訂正】{service_name}：以前お知らせした発表について、{company}が訂正（撤回）を発表しました。\n"
+                f"詳しくは公式発表をご確認ください。\n公式発表：{rec['official_url']}")
     head = f"【続報】{service_name}：{FOLLOW_UP_TITLES[condition]}がありました。"
     if condition in ("compensation", "application") and rec.get("has_compensation"):
         if rec.get("application_required") is False:
@@ -229,8 +268,17 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
         lines.append(f"公式発表の呼びかけ：{rec['scam_warning'][:100]}")
     if condition == "eligibility" and rec.get("who_is_affected"):
         lines.append(f"公式発表の対象の書き方：{rec['who_is_affected'][:100]}")
+    if condition == "action" and rec.get("user_action"):
+        lines.append(f"公式発表の案内：{rec['user_action'][:100]}")
+        if rec.get("notify_method"):
+            lines.append(f"会社からの連絡：{rec['notify_method'][:100]}")
     if rec.get("application_required") is False:
         lines.append(no_application(company))
     lines.append(f"詳しくは公式発表をご確認ください。{NO_JUDGE}")
     lines.append(f"公式発表：{rec['official_url']}")
     return "\n".join(lines)
+
+
+def lawsuit(company: str, group: str, url: str) -> str:
+    """集団訴訟・原告募集（next-batch.md 追加 A の10）。事実と公式ページだけ。参加を勧めない・判断しない。"""
+    return f"【お知らせ】{company}の件で、{group}が原告の募集を公表しています（公式ページ）。\n公式ページ：{url}"

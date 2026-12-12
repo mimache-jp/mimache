@@ -2,11 +2,19 @@
  "note": "月ごとの費用（円・税込）を手で入れる。未入力の月はダッシュボードで空欄になる。売上はここに書かない",
  "line_budget_yen": 5500,
  "ai": {
-  "note": "Claude API の使用量の上限（入力＋出力のトークン数）。80%で運営者に LINE、上限に達したら小さいモデルだけにして、読み取りは翌日に回す（新しい見舞金・申請開始の可能性がある件だけは読む）",
-  "daily_tokens": 1500000,
-  "monthly_tokens": 20000000,
+  "note": "Claude API の月の上限（ドル）。Anthropic Console の上限（10ドル）の手前に置く。8割で運営者に LINE を1回、上限に達したら AI を止め、AI を使わない部分（発見・ルールでの確認・追跡・速報の事実部分）だけ続ける。お金に関わる項目は「公式ページでご確認ください（確認中）」として送る。monthly_searches はウェブ検索の月の回数の上限",
+  "monthly_usd": 9,
   "alert_ratio": 0.8,
+  "monthly_searches": 60,
   "yen_per_usd": 155
+ },
+ "stop_alert": {
+  "note": "「止まっています」の運営者への通知。止まっているあいだ repeat_minutes ごとに送り直し、quiet_start〜quiet_end 時（JST）は送らず quiet_end 時に1回まとめて送る。一時的なエラーは transient_minutes 続いたら止まっている扱い。巡回が stale_minutes 動いていなければ止まっている扱い",
+  "repeat_minutes": 30,
+  "quiet_start": 0,
+  "quiet_end": 7,
+  "transient_minutes": 30,
+  "stale_minutes": 60
  },
  "months": {
   "2026-12": {"line": 0, "claude_api": null, "x_api": null, "other": null}

@@ -18,7 +18,8 @@ from . import ai, common, verify
 from .common import html_to_text, load_json, log_event, now, save_json, sha
 
 GIVE_UP_HOURS = 48
-RECHECK_HOURS = 3
+# 見つからない手がかりを探し直す時刻（最初に見た時から。next-batch.md 追加 D の2）。最後で見つからなければ捨てる
+CHECK_AT_HOURS = [0, 1, 12, 24, 48]
 MAX_CANDIDATES = 4
 CLASSIFY_CHUNK = 40
 LEAK_WORDS = ["漏えい", "漏洩", "流出", "不正アクセス", "不正ログイン", "ランサム", "閲覧可能", "情報漏れ", "サイバー攻撃"]
@@ -85,7 +86,10 @@ def match_services(company: str, services: dict) -> list[str]:
         return []
     hits = []
     for sid, s in services.items():
-        for k in [s.get("name", "")] + s.get("keywords", []):
+        if s.get("group") and core_name(s["group"]) == c:
+            hits.append(sid)          # 親会社・グループの名前で出た発表（A の2）
+            continue
+        for k in [s.get("name", ""), s.get("operator", "")] + s.get("keywords", []) + s.get("aliases", []) + s.get("former_names", []):
             k = core_name(k)
             if len(k) >= 2 and (k == c or k in c or (len(c) >= 3 and c in k)):
                 hits.append(sid)
@@ -114,6 +118,12 @@ def classify(leads: list[tuple[str, dict]], call=ai.call) -> None:
             res = call(ai.SMALL, CLASSIFY_SYSTEM, "見出し:\n" + lines, purpose="classify", max_tokens=200 + 60 * len(chunk),
                        schema=CLASSIFY_SCHEMA)
             items = {int(x["i"]): x for x in ai.json_of(res).get("items", [])}
+        except ai.OverBudget:
+            # AI の上限：見出しの言葉と「… - 会社名」の形だけで仕分ける（会社名が取れたものだけ確認に進める）
+            for _, l in chunk:
+                if l.get("company"):
+                    l["status"] = "checking"
+            continue
         except Exception as e:
             log_event("classify_error", error=str(e)[:200])
             return
@@ -188,13 +198,26 @@ def auto_service_id(domain: str) -> str:
     return ("auto-" + re.sub(r"[^a-z0-9]+", "-", domain.lower()).strip("-"))[:40]
 
 
-def add_auto_service(company: str, url: str, t) -> tuple[str, dict]:
+COPYRIGHT = re.compile(r"(?:copyright\s*(?:©|\(c\))?|©|\(c\))\s*(?:\d{4}(?:\s*[-–]\s*\d{4})?)?\s*([^\n。|｜]{2,60})", re.I)
+
+
+def operator_of(top_text: str) -> str:
+    """公式サイトのトップページの著作権表示から、運営会社名を取る（A の2）。取れなければ空。"""
+    m = COPYRIGHT.search(nfkc(top_text or ""))
+    if not m:
+        return ""
+    name = re.split(r"(?i)all rights|\.\s", m.group(1))[0].strip(" ,.")
+    return name[:40] if len(core_name(name)) >= 2 else ""
+
+
+def add_auto_service(company: str, url: str, t, operator: str = "") -> tuple[str, dict]:
     domain = verify.registrable_domain(url)
     sid = auto_service_id(domain)
     path = common.STATE / "services_auto.json"
     autos = load_json(path, {})
     if sid not in autos:
-        autos[sid] = {"name": nfkc(company).strip()[:40], "domains": [domain], "keywords": [core_name(company)],
+        keywords = [core_name(company)] + ([core_name(operator)] if operator and core_name(operator) != core_name(company) else [])
+        autos[sid] = {"name": nfkc(company).strip()[:40], "domains": [domain], "keywords": keywords, "operator": operator,
                       "category": "自動追加", "auto_added": True, "added_at": t.date().isoformat(), "evidence_url": url}
         save_json(path, autos)
         common.bump_metric("auto_added", 1, t)
@@ -206,39 +229,126 @@ def add_auto_service(company: str, url: str, t) -> tuple[str, dict]:
     return sid, autos[sid]
 
 
-def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call) -> dict | None:
-    """公式ページが見つかれば {"service_id", "url"} を返す。"""
+def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call, last: bool = False) -> dict | None:
+    """公式ページを、ルール → 小さいモデル → 検索（最後の確認のときだけ1回）の順で探す（next-batch.md 追加 D の2）。
+    見つかれば {"service_id", "url", "by"} を返す。"""
     company = lead.get("company") or ""
     if len(core_name(company)) < 2:
         return None
     known = match_services(company, services)
-    candidates = [u for u in article_candidates(polite, lead["urls"][0]) if notice_url(u)]
+    domains = [d for sid in known for d in services[sid]["domains"]]
+
+    def confirm_urls(urls: list[str]) -> dict | None:
+        seen = set()
+        for url in urls:
+            if url in seen or len(seen) >= MAX_CANDIDATES or not notice_url(url):
+                continue
+            if known and not verify.domain_ok(url, domains):
+                continue
+            seen.add(url)
+            try:
+                text = read_page(polite, url)
+            except Exception as e:
+                log_event("candidate_error", url=url, error=str(e)[:200])
+                continue
+            if not page_confirms(text, company):
+                continue
+            if known:
+                return {"service_id": next(s for s in known if verify.domain_ok(url, services[s]["domains"])), "url": url}
+            if official_top_ok(polite, url, company):
+                return {"service_id": None, "url": url}
+        return None
+
+    # 1. 手がかりの記事にある、発表元へのリンク
+    article = article_candidates(polite, lead["urls"][0])
+    hit = confirm_urls(article)
+    if hit:
+        return {**hit, "by": "rule"}
+    # 2・3. 公式のお知らせ一覧・RSS・sitemap から、漏えいの言葉がある題名を探す
     if known:
-        domains = [d for sid in known for d in services[sid]["domains"]]
-        candidates = [u for u in candidates if verify.domain_ok(u, domains)]
-    if not candidates:
-        found = [u for u in search_candidates(company, call) if notice_url(u)]
-        if known:
-            found = [u for u in found if verify.domain_ok(u, domains)]
-        candidates = found
-    seen = set()
-    for url in candidates:
-        if url in seen or len(seen) >= MAX_CANDIDATES:
-            continue
-        seen.add(url)
-        try:
-            text = read_page(polite, url)
-        except Exception as e:
-            log_event("candidate_error", url=url, error=str(e)[:200])
-            continue
-        if not page_confirms(text, company):
-            continue
-        if known:
-            sid = next(s for s in known if verify.domain_ok(url, services[s]["domains"]))
-            return {"service_id": sid, "url": url}
-        if official_top_ok(polite, url, company):
-            return {"service_id": None, "url": url}
+        lists = [u for sid in known for u in services[sid].get("rss", []) + services[sid].get("news_pages", [])]
+    else:
+        lists = guess_list_urls(article)
+    titles = list_titles(polite, lists)
+    hit = confirm_urls([u for u, tx in titles if any(w in nfkc(tx) for w in LEAK_WORDS)])
+    if hit:
+        return {**hit, "by": "rule"}
+    # 4. 題名の一覧から小さいモデルに候補を選ばせる
+    if titles:
+        hit = confirm_urls(pick_titles(company, titles, call))
+        if hit:
+            return {**hit, "by": "haiku"}
+    # 5. それでもなければ、最後の確認のときだけ検索 API で1回
+    if last and not lead.get("searched") and ai.searches_left() > 0:
+        lead["searched"] = True
+        hit = confirm_urls(search_candidates(company, call))
+        if hit:
+            return {**hit, "by": "search"}
     return None
+
+
+LIST_PATHS = ["/news/", "/info/", "/topics/", "/information/", "/important/", "/security/", "/ir/", "/sitemap.xml",
+              "/feed", "/rss.xml", "/index.rdf"]
+MAX_GUESS_DOMAINS = 2
+MAX_LIST_FETCHES = 8
+
+
+def guess_list_urls(article_links: list[str]) -> list[str]:
+    """未登録の会社：手がかりの記事のリンク先から公式ドメインを推定し、お知らせ一覧のありそうな場所を並べる。"""
+    hosts = []
+    for u in article_links:
+        if not u.startswith("https://") or not_official(u):
+            continue
+        host = urllib.parse.urlsplit(u).hostname or ""
+        if host and host not in hosts:
+            hosts.append(host)
+    out = []
+    for host in hosts[:MAX_GUESS_DOMAINS]:
+        out += [f"https://{host}{p}" for p in LIST_PATHS]
+    return out
+
+
+def list_titles(polite, urls: list[str]) -> list[tuple[str, str]]:
+    """お知らせ一覧・RSS・sitemap から (URL, 題名) を集める（sitemap は URL を題名の代わりにする）。"""
+    from .collect import parse_rss
+    out = []
+    for url in urls[:MAX_LIST_FETCHES]:
+        try:
+            res = polite.fetch(url)
+        except Exception as e:
+            log_event("list_error", url=url, error=str(e)[:120])
+            continue
+        body = res.get("text", "") or ""
+        if "<rss" in body[:500] or "<rdf" in body[:500] or "<feed" in body[:500]:
+            out += parse_rss(body)
+        elif "<urlset" in body[:500]:
+            out += [(u, u) for u in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", body)[:300]]
+        else:
+            _, links = html_to_text(body)
+            out += [(urllib.parse.urljoin(url, h), tx) for h, tx in links if h and tx]
+    seen, uniq = set(), []
+    for u, tx in out:
+        if u not in seen:
+            seen.add(u)
+            uniq.append((u, tx))
+    return uniq[:300]
+
+
+PICK_SYSTEM = """あなたは、会社のお知らせ一覧の題名から、個人情報の漏えい（不正アクセス・流出・お詫びなど）に関するお知らせを選ぶ係です。
+指定の会社の漏えいに関するお知らせと思われる題名の番号を、可能性が高い順に最大3つ答えてください。なければ空の配列にしてください。出力は指定の JSON だけ。"""
+PICK_SCHEMA = {"type": "object", "properties": {"picks": {"type": "array", "items": {"type": "integer"}}},
+               "required": ["picks"], "additionalProperties": False}
+
+
+def pick_titles(company: str, titles: list[tuple[str, str]], call=ai.call) -> list[str]:
+    lines = "\n".join(f"{i}. {tx[:80]}" for i, (_, tx) in enumerate(titles[:150]))
+    try:
+        res = call(ai.SMALL, PICK_SYSTEM, f"会社：{company}\n題名:\n{lines}", purpose="find", max_tokens=100, schema=PICK_SCHEMA)
+        picks = ai.json_of(res).get("picks", [])
+    except Exception as e:
+        log_event("pick_error", error=str(e)[:200])
+        return []
+    return [titles[i][0] for i in picks if isinstance(i, int) and 0 <= i < len(titles)][:3]
 
 
 def purge_bad_autos(services: dict, incidents: dict) -> list[str]:
@@ -277,21 +387,48 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
     for lid, lead in leads.items():
         if lead.get("status") != "checking" or lead.get("next_check", "") > t.isoformat():
             continue
-        if datetime.fromisoformat(lead["first_seen"]) < t - timedelta(hours=GIVE_UP_HOURS):
+        n = lead.get("checks", 0)
+        if n >= len(CHECK_AT_HOURS):
             lead["status"] = "discarded"      # 公式ページが48時間見つからない：利用者には一切出さない
+            common.bump_metric("found_none", 1, t)
             continue
-        lead["checks"] = lead.get("checks", 0) + 1
+        lead["checks"] = n + 1
+        last = n + 1 == len(CHECK_AT_HOURS)
+        if is_lawsuit(lead.get("title", "")):
+            try:
+                law = check_lawsuit(polite, lead, services)
+            except Exception as e:
+                log_event("lawsuit_error", lead=lid, error=str(e)[:200])
+                law = None
+            if law:
+                iid = f"{law['service_id']}-law-{sha(law['url'])}"
+                incidents.setdefault(iid, {"id": iid, "service_id": law["service_id"], "url": law["url"], "title": lead["title"],
+                                           "published": t.date().isoformat(), "status": "lawsuit", "group": law["group"],
+                                           "errors": 0, "lead_id": lid})
+                lead.update(status="confirmed", incident=iid)
+                continue
         try:
-            hit = check_lead(polite, lid, lead, services, call)
+            hit = check_lead(polite, lid, lead, services, call, last=last)
         except Exception as e:
             log_event("confirm_error", lead=lid, error=str(e)[:200])
             hit = None
         if not hit:
-            lead["next_check"] = (t + timedelta(hours=RECHECK_HOURS)).isoformat()
+            if last:
+                lead["status"] = "discarded"
+                common.bump_metric("found_none", 1, t)
+            else:
+                first = datetime.fromisoformat(lead["first_seen"])
+                lead["next_check"] = max(t, first + timedelta(hours=CHECK_AT_HOURS[n + 1])).isoformat()
             continue
+        common.bump_metric(f"found_{hit.get('by', 'rule')}", 1, t)
+        lead["found_by"] = hit.get("by", "rule")
         sid = hit["service_id"]
         if sid is None:
-            sid, svc = add_auto_service(lead["company"], hit["url"], t)
+            try:
+                top = read_page(polite, f"https://{urllib.parse.urlsplit(hit['url']).hostname}/")
+            except Exception:
+                top = ""
+            sid, svc = add_auto_service(lead["company"], hit["url"], t, operator_of(top))
             services.setdefault(sid, svc)
         iid = f"{sid}-{sha(hit['url'])}"
         if iid not in incidents:
@@ -310,3 +447,43 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
     for iid in added:
         print(f"- 確認：{incidents[iid]['service_id']} {incidents[iid]['url']}")
     return added
+
+
+# ---- 集団訴訟・原告募集（next-batch.md 追加 A の10） ----
+# 裁判所の公表、または法律事務所・弁護団の公式ページで確認できる事実だけを扱う。参加を勧めない・判断しない。
+# 法律事務所からお金を受け取る仕組みは作らない
+LAWSUIT_WORDS = ["集団訴訟", "原告", "弁護団", "損害賠償請求訴訟"]
+GROUP_RE = re.compile(r"([^\s　、。「」()（）]{2,30}?(?:弁護団|法律事務所|弁護士法人[^\s　、。「」]{0,20}))")
+
+
+def is_lawsuit(title: str) -> bool:
+    return any(w in nfkc(title) for w in LAWSUIT_WORDS)
+
+
+def lawsuit_page(text: str, company: str) -> str | None:
+    """弁護団・法律事務所のページで、その会社の件の原告募集が書かれていれば、弁護団（事務所）の名前を返す。"""
+    t = nfkc(text)
+    if core_name(company) not in core_name(t) or not any(w in t for w in ("原告", "募集", "訴訟")):
+        return None
+    m = GROUP_RE.search(t)
+    return m.group(1) if m else None
+
+
+def check_lawsuit(polite, lead: dict, services: dict) -> dict | None:
+    company = lead.get("company") or ""
+    known = match_services(company, services)
+    if not known:
+        return None                                   # 登録できる会社の件だけ
+    for url in article_candidates(polite, lead["urls"][0])[:MAX_CANDIDATES * 2]:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if not url.startswith("https://") or not_official(url):
+            continue
+        try:
+            text = read_page(polite, url)
+        except Exception:
+            continue
+        court = host.endswith("courts.go.jp")
+        group = "裁判所" if court and core_name(company) in core_name(text) else lawsuit_page(text, company)
+        if group:
+            return {"service_id": known[0], "url": url, "group": group}
+    return None

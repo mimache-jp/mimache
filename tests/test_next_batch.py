@@ -1,0 +1,106 @@
+"""next-batch.md（追加 A・D）のうち、ほかのテストに入らないもの。"""
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from pipeline import common, confirm, outbound, stops, templates, verify
+
+T = datetime(2026, 12, 12, 9, 0, tzinfo=common.JST)
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Pages:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def fetch(self, url, cache=None):
+        if url not in self.pages:
+            raise RuntimeError("HTTP 404")
+        return {"status": 200, "text": self.pages[url], "pdf": False}
+
+
+class LawsuitTest(unittest.TestCase):
+    """A の10：弁護団・法律事務所（または裁判所）の公式ページで確認できる事実だけ。参加を勧めない。"""
+
+    def test_lawsuit_is_confirmed_only_on_the_law_firm_page(self):
+        services = {"shop": {"name": "サンプル通販", "domains": ["sample-shop.co.jp"], "keywords": ["サンプル通販"]}}
+        lead = {"company": "サンプル通販", "urls": ["https://www.security-next.com/law"]}
+        pages = Pages({"https://www.security-next.com/law": '<a href="https://www.mihon-law.jp/case">弁護団</a>',
+                       "https://www.mihon-law.jp/case": "<p>サンプル通販の個人情報漏えいについて、見本弁護団は原告を募集しています。</p>"})
+        hit = confirm.check_lawsuit(pages, lead, services)
+        self.assertEqual(hit["service_id"], "shop")
+        self.assertEqual(hit["group"], "見本弁護団")
+        msg = templates.lawsuit("サンプル通販", hit["group"], hit["url"])
+        self.assertIn("見本弁護団が原告の募集を公表しています（公式ページ）", msg)
+        for w in ("参加", "おすすめ", "すべき", "もらえ"):
+            self.assertNotIn(w, msg)
+        self.assertIsNone(confirm.check_lawsuit(pages, {**lead, "company": "登録のない会社"}, services))
+        self.assertTrue(confirm.is_lawsuit("サンプル通販の漏えいで集団訴訟、原告を募集"))
+
+    def test_news_page_alone_is_not_enough(self):
+        services = {"shop": {"name": "サンプル通販", "domains": ["sample-shop.co.jp"], "keywords": ["サンプル通販"]}}
+        pages = Pages({"https://www.security-next.com/law": "<p>サンプル通販に集団訴訟</p>"})
+        self.assertIsNone(confirm.check_lawsuit(pages, {"company": "サンプル通販", "urls": ["https://www.security-next.com/law"]}, services))
+
+
+class OperatorTest(unittest.TestCase):
+    def test_operator_from_copyright(self):
+        self.assertEqual(confirm.operator_of("トップ\n© 2026 Mihon Shoji Co., Ltd. All rights reserved."), "Mihon Shoji Co., Ltd")
+        self.assertEqual(confirm.operator_of("Copyright(C) 株式会社見本商事"), "株式会社見本商事")
+        self.assertEqual(confirm.operator_of("なにもない"), "")
+
+
+class OperatorNoticeTest(unittest.TestCase):
+    def test_operator_notice_is_sent_even_in_dry_run(self):
+        """D の6：試運転中も運営者への通知だけは届ける（利用者への配信は止めたまま）。"""
+        with mock.patch.dict("os.environ", {"DRY_RUN": "1", "DELIVER_TOKEN": "t"}), \
+             mock.patch("pipeline.outbound.worker_url", return_value="https://w.example"), \
+             mock.patch("pipeline.outbound.http_post_json") as post:
+            outbound.notify_operator("テスト")
+            self.assertEqual(post.call_args.args[0], "https://w.example/api/notify-operator")
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(common, "STATE", Path(tmp)):
+                self.assertEqual(outbound.deliver("i", "s", "f", "p", kind="flash"), {"dry_run": True})
+            self.assertEqual(post.call_count, 1)
+
+
+class StopsTest(unittest.TestCase):
+    def test_report_sends_active_stops_to_worker(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(common, "STATE", Path(tmp)), \
+             mock.patch.dict("os.environ", {"DELIVER_TOKEN": "t"}), \
+             mock.patch("pipeline.stops.worker_url", return_value="https://w.example"):
+            sent = []
+            stops.set_stop("budget", "9.01／9.00ドル", T)
+            items = stops.report(T, poster=lambda url, body, headers: sent.append((url, body)))
+            self.assertEqual(sent[0][0], "https://w.example/api/stops")
+            self.assertEqual([i["key"] for i in sent[0][1]["active"]], ["budget"])
+            self.assertIn("costs.json", items[0]["fix"])
+            stops.clear("budget")
+            stops.report(T, poster=lambda url, body, headers: sent.append((url, body)))
+            self.assertEqual(sent[-1][1]["active"], [])                     # 直ったことも渡す（Worker が「復旧しました」を送る）
+
+
+class CostConfigTest(unittest.TestCase):
+    def test_monthly_cap_is_under_the_console_limit(self):
+        cfg = json.loads((ROOT / "config" / "costs.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["ai"]["monthly_usd"], 9)
+        self.assertEqual(cfg["stop_alert"]["repeat_minutes"], 30)
+        self.assertEqual((cfg["stop_alert"]["quiet_start"], cfg["stop_alert"]["quiet_end"]), (0, 7))
+
+
+class MergeTest(unittest.TestCase):
+    def test_diff_reading_keeps_earlier_values(self):
+        old = {"amount_yen": 500, "compensation_status": "あり", "has_compensation": True, "scam_warning": None,
+               "evidence": {"compensation": "500円"}}
+        new = {"amount_yen": None, "compensation": {"status": "不明"}, "compensation_status": "不明", "has_compensation": False,
+               "scam_warning": "不審なメールに注意", "evidence": {"scam_warning": "不審なメールに注意"}}
+        out = verify.merge(old, new)
+        self.assertEqual((out["amount_yen"], out["has_compensation"], out["scam_warning"]), (500, True, "不審なメールに注意"))
+        pending = verify.merge(old, verify.facts_only({**new, "compensation": {"status": "あり", "amount_yen": 900}}))
+        self.assertEqual(pending["amount_yen"], 500)
+
+
+if __name__ == "__main__":
+    unittest.main()

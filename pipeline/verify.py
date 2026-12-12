@@ -139,16 +139,21 @@ def decide(a: dict, b: dict, source_text: str, allowed: list[str], published: da
 # ---- ③ 読み取りの根拠の確かめ（tracking-design.md 3.） ----
 
 # 根拠（evidence）が要る項目。根拠がページに実在しなければ、その項目を空（不明）にする
-EVIDENCED = ["company", "service_names", "announced_at", "report_no", "affected_count", "leaked_items",
+EVIDENCED = ["company", "service_names", "announced_at", "report_no", "affected_count", "leaked_items", "leak_certainty",
              "who_is_affected", "compensation", "application_required", "application_url", "deadline",
-             "how_notified", "scam_warning", "steps", "needed"]
-EMPTY = {"service_names": [], "leaked_items": [], "steps": [], "needed": [],
+             "payout_method", "user_action", "notify_method", "payout_schedule",
+             "how_notified", "scam_warning", "steps", "needed", "via_vendor", "affected_companies"]
+EMPTY = {"service_names": [], "leaked_items": [], "steps": [], "needed": [], "affected_companies": [],
+         "leak_certainty": "不明", "payout_method": "", "user_action": "", "notify_method": "", "payout_schedule": "",
+         "via_vendor": "",
          "compensation": {"status": "不明", "amount_yen": None, "form": None}}
 
 
 def _empty(v) -> bool:
     if isinstance(v, dict):
         return v.get("status") in (None, "不明") and not v.get("amount_yen") and not v.get("form")
+    if v == "不明":
+        return True
     return v in (None, "", [])
 
 
@@ -219,3 +224,85 @@ def finalize(raw: dict, source_text: str, service_id: str, official_url: str) ->
                quotes={"amount_text": ev.get("compensation") if comp.get("form") else None,
                        "deadline": ev.get("deadline"), "eligibility": ev.get("who_is_affected")})
     return rec
+
+
+# ---- お金に関わる項目の確かめ（next-batch.md 追加 D の4。承認なしで自動で回す） ----
+
+# お金に関わる項目：金額・形態・対象条件・申請の要否・期限
+MONEY_FIELDS = ["compensation", "who_is_affected", "application_required", "application_url", "deadline",
+                "payout_method", "user_action", "payout_schedule", "steps", "needed"]
+PENDING_NOTE = "金額や手続きは公式ページでご確認ください（みまチェで確認中）。"
+
+
+def money_mismatch(rec: dict, check: dict | None, published: date) -> list[str]:
+    """お金に関わる項目が、利用者に出してよい条件を満たさない理由の一覧（空なら出してよい）。
+
+    1. 標準モデルの読み取りに根拠の引用がある 2. 引用がページにそのまま存在する 3. 数字が引用の中にある
+    （1〜3は strip_unsupported で確かめ、満たさない項目は unknown に入る） 4. 小さいモデルの2回目の読み取りと
+    金額・申請の要否・期限が一致する。"""
+    out = [f"evidence:{f}" for f in rec.get("unknown") or [] if f in MONEY_FIELDS]
+    if check is None:
+        return out + ["no_check"]
+    if rec.get("compensation_status") != check.get("status"):
+        out.append("status")
+    if rec.get("amount_yen") != check.get("amount_yen"):
+        out.append("amount_yen")
+    if rec.get("application_required") != check.get("application_required"):
+        out.append("application_required")
+    if (rec.get("deadline") or None) != (check.get("deadline") or None):
+        out.append("deadline")
+    if not deadline_ok(rec, published):
+        out.append("deadline_range")
+    return out
+
+
+def facts_only(rec: dict) -> dict:
+    """確認できた事実（会社名・公表日・漏えいの内容・公式リンク）だけを残し、お金に関わる項目を空にする。"""
+    r = dict(rec)
+    for f in MONEY_FIELDS:
+        r[f] = EMPTY.get(f, None)
+    r.update(compensation_status="確認中", has_compensation=False, amount_yen=None, amount_text=None, eligibility=None,
+             quotes={}, money_pending=True)
+    return r
+
+
+def judge(raw: dict, check: dict | None, source_text: str, service_id: str, official_url: str,
+          allowed: list[str], published: date) -> dict:
+    """読み取りを配信に使う形にする。action は send（届ける）か drop（公式の出どころが確認できない）。
+    money_ok が False のときは facts_only の記録を返し、お金に関わる項目は確認中として送る。"""
+    if not domain_ok(official_url, allowed):
+        return {"action": "drop", "reason": "official_url_domain"}
+    rec = finalize(raw, source_text, service_id, official_url)
+    if rec.get("application_url") and not domain_ok(rec["application_url"], allowed):
+        rec["application_url"] = None
+        rec["unknown"] = list(rec.get("unknown") or []) + ["application_url"]
+    if banned_words_in(rec.get("who_is_affected") or "", " ".join(rec.get("steps") or []), rec.get("user_action") or ""):
+        rec["unknown"] = list(rec.get("unknown") or []) + ["who_is_affected"]
+    mismatch = money_mismatch(rec, check, published)
+    if mismatch:
+        return {"action": "send", "record": facts_only(rec), "money_ok": False, "mismatch": mismatch, "full": rec}
+    rec["money_pending"] = False
+    return {"action": "send", "record": rec, "money_ok": True, "mismatch": []}
+
+
+def merge(old: dict, new: dict) -> dict:
+    """変わった部分だけを読んだ結果を、前の記録に重ねる（新しく値が取れた項目だけ上書き）。"""
+    out = dict(old)
+    for k, v in new.items():
+        if k in ("evidence", "unknown", "quotes"):
+            continue
+        if new.get("money_pending") and k in ("compensation_status", "has_compensation", "amount_yen", "amount_text",
+                                               "eligibility", "money_pending"):
+            continue
+        if k == "compensation" and isinstance(v, dict) and v.get("status") in (None, "不明"):
+            continue
+        if k in ("compensation_status", "has_compensation", "amount_yen", "amount_text") and \
+                (new.get("compensation") or {}).get("status") in (None, "不明"):
+            continue
+        if v in (None, "", []) or v == "不明":
+            continue
+        out[k] = v
+    ev = dict(old.get("evidence") or {})
+    ev.update({k: v for k, v in (new.get("evidence") or {}).items() if v})
+    out["evidence"] = ev
+    return out

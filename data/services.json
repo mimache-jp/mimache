@@ -15,6 +15,7 @@
  },
  "rakuten-ichiba": {
   "name": "楽天市場・楽天会員",
+  "group": "楽天グループ", "operator": "楽天グループ株式会社",
   "category": "通販・EC",
   "keywords": [
    "楽天"
@@ -30,6 +31,7 @@
  },
  "yahoo": {
   "name": "Yahoo! JAPAN・LINEヤフー",
+  "group": "LINEヤフー", "operator": "LINEヤフー株式会社", "former_names": ["ヤフー株式会社", "Zホールディングス"],
   "category": "通販・EC",
   "keywords": [
    "ヤフー",
@@ -93,6 +95,7 @@
  },
  "nitori": {
   "name": "ニトリ",
+  "operator": "株式会社ニトリ",
   "category": "通販・EC",
   "keywords": [
    "ニトリ"
@@ -135,6 +138,7 @@
  },
  "line": {
   "name": "LINE",
+  "group": "LINEヤフー", "operator": "LINEヤフー株式会社", "former_names": ["LINE株式会社"],
   "category": "SNS・アプリ",
   "keywords": [
    "LINE",
@@ -152,6 +156,7 @@
  },
  "paypay": {
   "name": "PayPay",
+  "group": "LINEヤフー", "operator": "PayPay株式会社",
   "category": "決済・カード",
   "keywords": [
    "PayPay"
@@ -182,6 +187,7 @@
  },
  "rakuten-card": {
   "name": "楽天カード",
+  "group": "楽天グループ", "operator": "楽天カード株式会社",
   "category": "決済・カード",
   "keywords": [
    "楽天カード"
@@ -254,6 +260,7 @@
  },
  "rakuten-sec": {
   "name": "楽天証券",
+  "group": "楽天グループ", "operator": "楽天証券株式会社",
   "category": "銀行・証券",
   "keywords": [
    "楽天証券"
@@ -268,6 +275,7 @@
  },
  "docomo": {
   "name": "NTTドコモ",
+  "operator": "株式会社NTTドコモ", "aliases": ["docomo", "ドコモオンラインショップ", "My docomo"],
   "category": "携帯電話・通信",
   "keywords": [
    "ドコモ",
@@ -285,6 +293,7 @@
  },
  "au": {
   "name": "au（KDDI）",
+  "operator": "KDDI株式会社",
   "category": "携帯電話・通信",
   "keywords": [
    "KDDI",
@@ -318,6 +327,7 @@
  },
  "rakuten-mobile": {
   "name": "楽天モバイル",
+  "group": "楽天グループ", "operator": "楽天モバイル株式会社",
   "category": "携帯電話・通信",
   "keywords": [
    "楽天モバイル"
@@ -359,6 +369,7 @@
  },
  "seven-eleven": {
   "name": "セブン-イレブン",
+  "group": "セブン＆アイ", "operator": "株式会社セブン-イレブン・ジャパン",
   "category": "コンビニ・スーパー",
   "keywords": [
    "セブン-イレブン",
@@ -393,6 +404,7 @@
  },
  "lawson": {
   "name": "ローソン",
+  "aliases": ["ローソンID", "Ponta"],
   "category": "コンビニ・スーパー",
   "keywords": [
    "ローソン"
@@ -465,6 +477,7 @@
  },
  "jalan": {
   "name": "じゃらん（リクルート）",
+  "group": "リクルート", "operator": "株式会社リクルート",
   "category": "旅行・移動",
   "keywords": [
    "じゃらん",
@@ -481,6 +494,7 @@
  },
  "times": {
   "name": "タイムズ（パーク24）",
+  "operator": "パーク24株式会社", "aliases": ["タイムズカー", "タイムズクラブ", "パーク24"],
   "category": "旅行・移動",
   "keywords": [
    "タイムズ",

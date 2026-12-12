@@ -19,7 +19,8 @@ class AiBudgetTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.p = [mock.patch.object(common, "STATE", Path(self.tmp.name) / "state"),
-                  mock.patch.object(ai, "limits", return_value={"day": 10_000, "month": 100_000, "alert": 0.8, "yen_per_usd": 150}),
+                  mock.patch.object(ai, "limits", return_value={"month_usd": 0.001, "alert": 0.8, "searches": 2, "yen_per_usd": 150}),
+                  mock.patch("pipeline.stops.transient_minutes", return_value=30),
                   mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test"})]
         for x in self.p:
             x.start()
@@ -50,19 +51,44 @@ class AiBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(ai.cost_usd(ai.LARGE, {"cache_read_input_tokens": 1_000_000}), 0.10)
 
     def test_switches_at_the_limit(self):
+        """D の5：8割で1回知らせ、上限に達したら AI を止めて「止まっています」にする（小さいモデルも呼ばない）。"""
+        from pipeline import stops
         with mock.patch("pipeline.outbound.notify_operator") as notify:
-            ai.call(ai.SMALL, "s", "u", purpose="classify", poster=lambda *a: reply(8000, 100))
-            self.assertIn("80%", notify.call_args.args[0])                # 80%で運営者に知らせる
+            ai.call(ai.SMALL, "s", "u", purpose="classify", poster=lambda *a: reply(8000, 100))      # 0.00085 ドル
+            self.assertIn("80%", notify.call_args.args[0])
+            self.assertEqual(stops.active(), [])
             ai.call(ai.SMALL, "s", "u", purpose="classify", poster=lambda *a: reply(2000, 100))
-            self.assertIn("100%", notify.call_args.args[0])
-            n = notify.call_count
-            # 上限：上位モデルの読み取りは翌日に回す
-            with self.assertRaises(ai.OverBudget):
-                ai.call(ai.LARGE, "s", "u", purpose="read", poster=lambda *a: self.fail("呼ばない"))
-            # 小さいモデルの判定と、新しい見舞金・申請開始の可能性がある件の読み取りは続ける
-            ai.call(ai.SMALL, "s", "u", purpose="classify", poster=lambda *a: reply(10, 10))
-            ai.call(ai.LARGE, "s", "u", purpose="read", urgent=True, poster=lambda *a: reply(10, 10))
-            self.assertEqual(notify.call_count, n)                         # 同じ知らせは1回だけ
+            self.assertEqual([s["key"] for s in stops.active()], ["budget"])
+            for model in (ai.LARGE, ai.SMALL):
+                with self.assertRaises(ai.OverBudget):
+                    ai.call(model, "s", "u", purpose="read", urgent=True, poster=lambda *a: self.fail("呼ばない"))
+            self.assertEqual(notify.call_count, 1)                         # 同じ知らせは1回だけ（繰り返しは Worker）
+
+    def test_credit_error_stops_now_and_transient_after_30_minutes(self):
+        import io
+        import urllib.error
+        from pipeline import stops
+
+        def fail(code, msg):
+            def poster(*a):
+                raise urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(json.dumps({"error": {"message": msg}}).encode()))
+            return poster
+        with self.assertRaises(RuntimeError):
+            ai.call(ai.SMALL, "s", "u", purpose="x", poster=fail(400, "Your credit balance is too low"))
+        self.assertEqual([s["key"] for s in stops.active()], ["api_credit"])
+        ai.call(ai.SMALL, "s", "u", purpose="x", poster=lambda *a: reply(1, 1))           # 成功したら解除
+        self.assertEqual(stops.active(), [])
+        with self.assertRaises(RuntimeError):
+            ai.call(ai.SMALL, "s", "u", purpose="x", poster=fail(529, "Overloaded"))
+        self.assertEqual(stops.active(), [])                                            # すぐには知らせない
+        later = common.now() + __import__("datetime").timedelta(minutes=31)
+        self.assertEqual([s["key"] for s in stops.active(later)], ["transient"])
+
+    def test_search_cap(self):
+        self.assertEqual(ai.searches_left(), 2)
+        with mock.patch("pipeline.outbound.notify_operator"):
+            ai.record(ai.SMALL, {"input_tokens": 1, "server_tool_use": {"web_search_requests": 2}}, "search")
+        self.assertEqual(ai.searches_left(), 0)
 
     def test_batch_results_are_half_price(self):
         line = json.dumps({"custom_id": "inc-1", "result": {"type": "succeeded", "message": {
@@ -74,7 +100,7 @@ class AiBudgetTest(unittest.TestCase):
             return json.dumps({"processing_status": "ended", "results_url": url + "/results"}).encode()
         out = ai.batch_results("b1", getter)
         self.assertIn("inc-1", out)
-        self.assertAlmostEqual(ai.month_summary()["usd"], 1.0)
+        self.assertAlmostEqual(ai.used()["usd"], 1.0)
         pending = lambda url: json.dumps({"processing_status": "in_progress"}).encode()
         self.assertIsNone(ai.batch_results("b2", pending))
 

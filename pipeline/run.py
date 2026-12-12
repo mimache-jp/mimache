@@ -9,10 +9,10 @@ import sys
 import traceback
 from datetime import date, datetime, timedelta
 
-from . import ai, archive, common, extract, outbound, templates, verify
+from . import ai, archive, common, extract, outbound, stops, templates, verify
 from .collect import Polite, collect
 from .common import STATE, html_to_text, load_json, log_event, now, save_json, sha
-from .confirm import confirm
+from .confirm import confirm, core_name
 from .discover import discover
 
 REMIND_DAYS = (7, 1)   # みまもりプラン
@@ -25,6 +25,10 @@ BIG_COUNT = 100_000    # 登録していない人にも速報を送る公表件�
 URGENT_WORDS = ["見舞金", "お詫びの品", "おわびの品", "補償", "賠償", "返金", "QUOカード", "クオカード", "ポイント", "ギフト",
                 "申請", "受付", "お申し込み", "お申込み"]
 MAX_LINES = 400
+# 追跡中のページで増えた文にこの言葉がなければ AI を使わない（next-batch.md 追加 D の3）
+MONEY_WORDS = ["見舞金", "補償", "お詫び", "おわび", "ポイント", "円", "申請", "期限", "対象"]
+# 確認できなかったお金に関わる項目を読み直す時刻（D の4。ほかにページが変わったときも読み直す）
+MONEY_RETRY = [timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6)]
 _polite: Polite | None = None
 
 
@@ -72,32 +76,100 @@ def next_day(t: datetime) -> str:
     return (t + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0).isoformat()
 
 
-# ---- ③ 読み取り ----
+# ---- ③ 読み取り（next-batch.md 追加 D の3・4） ----
 
-def read_and_decide(inc: dict, text: str, allowed: list[str], urgent: bool, call=None) -> dict:
+def rule_record(inc: dict) -> dict:
+    """AI を使わない記録（費用の上限に達したとき）。公式リンクだけで、漏えいは「可能性」の言い方にする。"""
+    rec = {"official_url": inc["url"], "service_id": inc["service_id"], "unknown": [], "evidence": {},
+           "leak_certainty": "不明", "service_names": [], "leaked_items": [], "affected_count": None}
+    return verify.facts_only(rec)
+
+
+def schedule_money_retry(inc: dict, t: datetime) -> None:
+    inc["money_pending"] = True
+    inc["money_retry"] = [(t + d).isoformat() for d in MONEY_RETRY]
+
+
+def read_and_judge(inc: dict, text: str, allowed: list[str], call=None) -> dict:
     call = call or ai.call
-    a_raw, b_raw = extract.read_twice(text, inc["url"], urgent=urgent, call=call)
-    a = verify.finalize(a_raw, text, inc["service_id"], inc["url"])
-    b = verify.finalize(b_raw, text, inc["service_id"], inc["url"])
+    raw = extract.read(text, inc["url"], call=call)
+    try:
+        chk = extract.check(text, inc["url"], call=call)
+    except ai.OverBudget:
+        chk = None
     published = date.fromisoformat(inc.get("published") or now().date().isoformat())
-    d = verify.decide(a, b, text, allowed, published, inc.get("attempt", 0))
-    if d["action"] == "safe_notice":
-        arb = verify.finalize(extract.arbitrate(text, inc["url"], a_raw, b_raw, urgent=urgent, call=call),
-                              text, inc["service_id"], inc["url"])
-        d = verify.decide(a, b, text, allowed, published, inc.get("attempt", 0), arbiter=arb)
-    return d
+    return verify.judge(raw, chk, text, inc["service_id"], inc["url"], allowed, published)
+
+
+def evidence_of(inc: dict, rec: dict) -> dict:
+    """証拠（A の8）：根拠にした公式ページの URL・取得日時・ページのハッシュ・根拠の文。D1 にだけ置く。"""
+    ev = {k: v for k, v in (rec.get("evidence") or {}).items() if v}
+    return {"url": inc["url"], "fetched_at": inc.get("fetched_at") or now().isoformat(), "page_hash": inc.get("source_hash", ""),
+            "quotes": ev, "money_ok": not rec.get("money_pending")}
 
 
 def deliver(inc: dict, kind: str, free: str, paid: str, rec: dict | None = None, **extra) -> None:
     if templates.lint(free, paid, extra.get("ask_text", ""), extra.get("answer_text", "")):
         log_event("lint_blocked", incident=inc["id"], message_kind=kind)
         return
+    if rec is not None:
+        extra.setdefault("evidence", evidence_of(inc, rec))
+    extra.setdefault("service_ids", inc.get("service_ids") or [inc["service_id"]])
+    if inc.get("published"):
+        extra.setdefault("published", inc["published"])
     outbound.deliver(inc["id"], inc["service_id"], free, paid, kind=kind, record=rec, **extra)
     inc.setdefault("sent_kinds", []).append(kind)
 
 
+def touch(inc: dict) -> None:
+    """ページは変わったが、お金に関わる言葉が増えていない：「受付中」の更新日だけ変える（だれにも送らない）。"""
+    try:
+        outbound.deliver(inc["id"], inc["service_id"], "", "", kind="touch", silent=True)
+    except Exception as e:
+        log_event("touch_error", incident=inc["id"], error=str(e)[:200])
+
+
+def related_services(inc: dict, rec: dict, services: dict) -> list[str]:
+    """同じグループのブランドで、発表文にそのブランド名が出てくるもの（親会社の名前で出た発表も届けるため。A の2）。"""
+    sid = inc["service_id"]
+    out = [sid]
+    me = services.get(sid, {})
+    group = me.get("group")
+    if not group:
+        return out
+    names = " ".join(rec.get("service_names") or []) + " " + (inc.get("title") or "")
+    for other, s in services.items():
+        if other == sid or s.get("group") != group:
+            continue
+        if any(k and k in names for k in [s.get("name", "")] + s.get("keywords", []) + s.get("aliases", [])):
+            out.append(other)
+    return out
+
+
+def link_vendor(inc: dict, rec: dict, incidents: dict) -> dict | None:
+    """委託先・外部サービス経由の発表：その外部サービスの事案（影響先を調査中）があれば、影響先としてひもづける（A の1）。"""
+    via = (rec.get("via_vendor") or "").strip()
+    if not via:
+        return None
+    key = core_name(via)
+    for other in incidents.values():
+        if not other.get("vendor") or other is inc:
+            continue
+        vr = other.get("record") or {}
+        names = [vr.get("company") or ""] + list(vr.get("service_names") or [])
+        if any(len(core_name(n)) >= 2 and (core_name(n) in key or key in core_name(n)) for n in names):
+            aff = other.setdefault("affected", [])
+            for s in inc.get("service_ids") or [inc["service_id"]]:
+                if s not in aff:
+                    aff.append(s)
+            inc["vendor_id"] = other["id"]
+            return other
+    return None
+
+
 def send_flash(inc: dict, rec: dict, services: dict, source_text: str) -> None:
-    """A：新しい事案の速報。登録している人にはすぐ、登録していない人には大きな事案だけ（使っているかを聞く）。"""
+    """A：新しい事案の速報。登録している人にはすぐ、登録していない人には大きな事案だけ（使っているかを聞く）。
+    お金に関わる項目の確認を待たずに送る（確認できていなければ「確認中」と書く）。"""
     service = services[inc["service_id"]]
     company = company_of(inc, rec, services)
     cause = templates.cause_text(source_text)
@@ -107,8 +179,9 @@ def send_flash(inc: dict, rec: dict, services: dict, source_text: str) -> None:
     big = (rec.get("affected_count") or 0) >= BIG_COUNT or rec.get("compensation_status") == "あり"
     deliver(inc, "flash", text, text, rec, big=big,
             ask_text=templates.flash_ask(company, service["name"], rec, cause) if big else "",
-            answer_text=templates.answer_using(company, rec))
+            answer_text=templates.answer_using(company, rec), unsure_text=templates.answer_unsure(company, rec))
     common.bump_metric("flashed", 1)
+    inc["flashed_at"] = now().isoformat()
     if rec.get("has_compensation"):
         try:
             outbound.post_x(templates.x_post(service["name"], rec))
@@ -117,18 +190,22 @@ def send_flash(inc: dict, rec: dict, services: dict, source_text: str) -> None:
 
 
 def send_follow_up(inc: dict, rec: dict, services: dict, condition: str) -> None:
-    """B：続報。5つの条件（compensation・application・eligibility/correction・scam、期限前は remind）のときだけ。"""
+    """B：続報。条件（compensation・application・action・eligibility/correction・retraction・scam・confirmed）のときだけ。"""
     service = services[inc["service_id"]]
     company = company_of(inc, rec, services)
     today = now().date()
     free = templates.follow_up(company, service["name"], rec, condition, today, paid=False)
     paid = templates.follow_up(company, service["name"], rec, condition, today, paid=True)
-    deliver(inc, f"followup_{condition}", free, paid, rec)
+    kind = {"confirmed": "followup_compensation" if rec.get("has_compensation") else "followup_eligibility",
+            "retraction": "followup_correction", "action": "followup_application"}.get(condition, f"followup_{condition}")
+    deliver(inc, kind, free, paid, rec)
 
 
 def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
-    """前回の読み取りと比べて、続報を送る条件を返す（tracking-design.md 6. B の1・2・4・5）。"""
+    """前回の読み取りと比べて、続報を送る条件を返す（tracking-design.md 6. B・next-batch.md 追加 A の5・6）。"""
     conds = []
+    if new.get("retracted") and not old.get("retracted"):
+        return ["retraction"]
     if new.get("has_compensation") and not old.get("has_compensation"):
         conds.append("compensation")
     elif new.get("has_compensation") and (
@@ -136,6 +213,9 @@ def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -
             (new.get("application_required") and old.get("application_required") is None) or
             "application" in (kinds or [])):
         conds.append("application")
+    elif new.get("user_action") and new.get("user_action") != old.get("user_action") and \
+            not any(w in new["user_action"] for w in ("何もしなくて", "不要", "必要ありません")):
+        conds.append("action")
     changed = [f for f in ("amount_yen", "deadline", "application_required") if old.get(f) is not None and old.get(f) != new.get(f)]
     if old.get("who_is_affected") and new.get("who_is_affected") and old["who_is_affected"] != new["who_is_affected"]:
         conds.append("eligibility")
@@ -146,33 +226,36 @@ def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -
     return conds
 
 
-def process_new(inc: dict, services: dict, call=None) -> None:
-    """新しい事案（または取り直し）を読み取り、速報を送る。"""
+def process_new(inc: dict, services: dict, call=None, incidents: dict | None = None) -> None:
+    """新しい事案を読み取り、速報を送る（お金に関わる項目の確認は待たない）。"""
     service = services[inc["service_id"]]
     text = fetch_text(inc["url"])
-    inc["source_hash"], inc["lines"] = sha(text), line_hashes(text)
+    t = now()
+    inc["source_hash"], inc["lines"], inc["fetched_at"] = sha(text), line_hashes(text), t.isoformat()
     try:
-        d = read_and_decide(inc, text, service["domains"], urgent=is_urgent(text), call=call)
+        d = read_and_judge(inc, text, service["domains"], call=call)
     except ai.OverBudget:
-        inc.update(status="deferred", retry_after=next_day(now()))   # AI の上限：翌日に回す
-        log_event("deferred", incident=inc["id"])
-        return
+        d = {"action": "send", "record": rule_record(inc), "money_ok": False, "mismatch": ["budget"]}
     action = d["action"]
-    log_event("decision", incident=inc["id"], action=action)
-    if action == "retry":
-        inc.update(status="retry", attempt=inc.get("attempt", 0) + 1, retry_after=(now() + timedelta(hours=1)).isoformat())
-        return
+    log_event("decision", incident=inc["id"], action=action, money_ok=d.get("money_ok"), mismatch=d.get("mismatch"))
     if action == "drop":
         inc["status"] = "dropped"
         return
-    if action == "safe_notice":
-        msg = templates.safe_notice(service["name"], inc["url"])
-        deliver(inc, "safe", msg, msg)
-        inc.update(status="safe", last_check=now().isoformat())
-        return
     rec = d["record"]
+    if not d.get("money_ok"):
+        schedule_money_retry(inc, t)
+    else:
+        inc["money_pending"] = False
     parent = inc.get("parent")
-    inc.update(record=rec, last_check=now().isoformat(), status="tracking")
+    inc.update(record=rec, last_check=t.isoformat(), status="tracking")
+    if rec.get("is_vendor"):
+        # 委託先・外部サービスの発表：影響先を調査中として熱い状態で見張る。委託先の名前だけでは知らせない
+        inc.update(vendor=True, affected=inc.get("affected", []))
+        log_event("vendor_incident", incident=inc["id"])
+        return
+    inc["service_ids"] = related_services(inc, rec, services)
+    if incidents is not None:
+        link_vendor(inc, rec, incidents)
     if parent:
         # 同じ会社の続きの発表：速報ではなく、前の事案と比べた続報だけ
         for cond in follow_up_conditions(parent.get("record") or {}, rec):
@@ -190,6 +273,8 @@ def tier(inc: dict, today: date) -> str:
     dl = rec.get("deadline")
     if inc.get("ended") or (dl and dl < today.isoformat()):
         return "ended"
+    if inc.get("vendor") or inc.get("money_pending"):
+        return "hot"                                    # 影響先を調査中・確認中の項目がある
     if rec.get("compensation_status") == "検討中":
         return "hot"                                    # 検討中は決まるまで hot
     if rec.get("has_compensation") and rec.get("application_required") and dl:
@@ -204,7 +289,7 @@ def tier(inc: dict, today: date) -> str:
 
 def watch_urls(inc: dict, services: dict) -> list[str]:
     """事案ごとの見張り先：最初の発表・専用ページ（申請ページなど、公式ドメインのものだけ）。
-    会社のお知らせ一覧は collect が2時間ごとに読み、新しい発表は同じ会社の事案の続きとして扱う。"""
+    会社のお知らせ一覧は collect が読み、新しい発表は同じ会社の事案の続きとして扱う。"""
     urls = [inc["url"]]
     app = (inc.get("record") or {}).get("application_url")
     if app and verify.domain_ok(app, services[inc["service_id"]]["domains"]) and app not in urls:
@@ -217,47 +302,96 @@ def fetch_all(inc: dict, services: dict) -> str:
     return "\n".join(fetch_text(u) for u in watch_urls(inc, services))
 
 
-def watch(inc: dict, services: dict, t: datetime, call=None) -> None:
-    """見張り：ページが変わっていなければ AI を使わない。変わっていたら増えた行だけを小さいモデルで判定し、
-    意味のある変化のときだけ上位モデルで読み直す（cold は Batch API で半額）。"""
-    call = call or ai.call
+def money_words_added(lines: list[str]) -> bool:
+    joined = "".join(lines)
+    return any(w in joined for w in MONEY_WORDS)
+
+
+def recheck_money(inc: dict, services: dict, t: datetime, text: str | None = None, call=None) -> None:
+    """確認できなかったお金に関わる項目を、ページ全体からもう一度読む（30分後・2時間後・6時間後・ページが変わったとき）。"""
     service = services[inc["service_id"]]
+    text = text if text is not None else fetch_all(inc, services)
+    try:
+        d = read_and_judge(inc, text, service["domains"], call=call)
+    except ai.OverBudget:
+        return
+    if d["action"] != "send" or not d.get("money_ok"):
+        log_event("money_still_pending", incident=inc["id"], mismatch=d.get("mismatch"))
+        return
+    old = inc.get("record") or {}
+    new = d["record"]
+    inc.update(record=new, money_pending=False, money_retry=[])
+    log_event("money_confirmed", incident=inc["id"])
+    if new.get("compensation_status") in ("あり", "なし", "検討中") and (inc.get("sent_kinds") or inc.get("imported")):
+        send_follow_up(inc, new, services, "confirmed")
+    if new.get("has_compensation"):
+        archive.write_incident(inc, service["name"])
+    for cond in follow_up_conditions(old, new):
+        if cond not in ("compensation", "application"):
+            send_follow_up(inc, new, services, cond)
+
+
+def watch(inc: dict, services: dict, t: datetime, call=None) -> None:
+    """見張り：ページが変わっていなければ AI を使わない。変わっていても、お金に関わる言葉が増えていなければ AI を使わず
+    「受付中」の更新日だけ変える。増えていれば、変わった部分だけを読み直す（next-batch.md 追加 D の3）。"""
+    call = call or ai.call
     inc["last_check"] = t.isoformat()
     text = fetch_all(inc, services)
     h = sha(text)
+    due_money = inc.get("money_pending") and any(x <= t.isoformat() for x in inc.get("money_retry") or [])
     if h == inc.get("source_hash"):
+        if due_money:
+            inc["money_retry"] = [x for x in inc["money_retry"] if x > t.isoformat()]
+            recheck_money(inc, services, t, text, call)
         return
     new_lines = added_lines(text, inc.get("lines"))
-    inc["source_hash"], inc["lines"] = h, line_hashes(text)
+    inc["source_hash"], inc["lines"], inc["fetched_at"] = h, line_hashes(text), t.isoformat()
     if not new_lines:
         return                                          # 行が減っただけ・並びが変わっただけ
+    if inc.get("money_pending"):
+        recheck_money(inc, services, t, text, call)     # 確認中の項目は、ページが変わったら読み直す
+    if not money_words_added(new_lines):
+        inc["page_updated"] = t.isoformat()
+        touch(inc)
+        return
     try:
         judged = extract.judge_change(new_lines, inc.get("record") or {}, call=call)
+    except ai.OverBudget:
+        touch(inc)
+        return
     except Exception as e:
         log_event("change_judge_error", incident=inc["id"], error=str(e)[:200])
         return
     if not judged.get("meaningful"):
+        touch(inc)
         return
     kinds = judged.get("kinds") or []
-    urgent = "compensation" in kinds or "application" in kinds
+    urgent = bool({"compensation", "application", "retraction"} & set(kinds))
     if inc.get("tier") == "cold" and not urgent:
-        submit_batch(inc, text)
+        submit_batch(inc, text, new_lines)
         return
-    reread(inc, text, services, kinds, urgent, call)
+    reread(inc, text, new_lines, services, kinds, call)
 
 
-def reread(inc: dict, text: str, services: dict, kinds: list[str], urgent: bool, call=None) -> None:
+def reread(inc: dict, text: str, new_lines: list[str], services: dict, kinds: list[str], call=None) -> None:
+    """変わった部分だけを標準モデルで読み、お金に関わる項目は小さいモデルの読み取りと照らす。"""
+    call = call or ai.call
     service = services[inc["service_id"]]
-    inc["attempt"] = 1
+    diff = "\n".join(new_lines)
     try:
-        d = read_and_decide(inc, text, service["domains"], urgent=urgent, call=call)
+        raw = extract.read_diff(new_lines, inc["url"], call=call)
+        chk = extract.check(diff, inc["url"], call=call)
     except ai.OverBudget:
-        inc["reread_after"] = next_day(now())
+        inc["money_pending"] = True
         return
-    log_event("watch_changed", incident=inc["id"], action=d["action"], kinds=kinds)
+    published = date.fromisoformat(inc.get("published") or now().date().isoformat())
+    d = verify.judge(raw, chk, text, inc["service_id"], inc["url"], service["domains"], published)
+    log_event("watch_changed", incident=inc["id"], action=d["action"], kinds=kinds, money_ok=d.get("money_ok"))
     if d["action"] != "send":
         return
-    apply_new_record(inc, d["record"], services, kinds)
+    apply_new_record(inc, verify.merge(inc.get("record") or {}, d["record"]), services, kinds)
+    if not d.get("money_ok"):
+        schedule_money_retry(inc, now())
 
 
 def apply_new_record(inc: dict, new: dict, services: dict, kinds: list[str] | None = None) -> None:
@@ -266,15 +400,21 @@ def apply_new_record(inc: dict, new: dict, services: dict, kinds: list[str] | No
     inc["record"] = new
     if any(w in "".join(new.get("steps") or []) for w in ("受付を終了", "受付は終了")):
         inc["ended"] = True
+    if inc.get("vendor"):
+        return                                          # 委託先の事案そのものは知らせない
     for cond in conds:
         send_follow_up(inc, new, services, cond)
     if new.get("has_compensation"):
         archive.write_incident(inc, services[inc["service_id"]]["name"])
 
 
-def submit_batch(inc: dict, text: str) -> None:
-    reqs = [{"custom_id": f"{sha(inc['id'])[:20]}-{x}", "params": extract.request(instruct, text, inc["url"])}
-            for x, instruct in (("a", extract.INSTRUCT_A), ("b", extract.INSTRUCT_B))]
+def submit_batch(inc: dict, text: str, new_lines: list[str]) -> None:
+    key = sha(inc["id"])[:20]
+    diff = "\n".join(new_lines)
+    reqs = [{"custom_id": f"{key}-r", "params": extract.request(extract.INSTRUCT_DIFF, diff, inc["url"])},
+            {"custom_id": f"{key}-c", "params": ai.build(ai.SMALL, extract.CHECK_SYSTEM,
+                                                         extract.user_text("次の公式発表を読んでください。", diff, inc["url"]),
+                                                         max_tokens=200, schema=extract.CHECK_SCHEMA)}]
     try:
         inc["batch"] = {"id": ai.batch_submit(reqs), "hash": sha(text), "at": now().isoformat()}
     except Exception as e:
@@ -292,18 +432,19 @@ def collect_batch(inc: dict, services: dict) -> None:
         return
     del inc["batch"]
     key = sha(inc["id"])[:20]
-    ma, mb = out.get(f"{key}-a"), out.get(f"{key}-b")
-    if not ma or not mb:
+    mr, mc = out.get(f"{key}-r"), out.get(f"{key}-c")
+    if not mr:
         return
     text = fetch_all(inc, services)
     if sha(text) != b["hash"]:
         return                                          # 読み取りの間にページが変わった：次の見張りで読み直す
     service = services[inc["service_id"]]
-    a = verify.finalize(ai.json_of(ma), text, inc["service_id"], inc["url"])
-    bb = verify.finalize(ai.json_of(mb), text, inc["service_id"], inc["url"])
-    d = verify.decide(a, bb, text, service["domains"], date.fromisoformat(inc["published"]), 1)
+    d = verify.judge(ai.json_of(mr), ai.json_of(mc) if mc else None, text, inc["service_id"], inc["url"],
+                     service["domains"], date.fromisoformat(inc["published"]))
     if d["action"] == "send":
-        apply_new_record(inc, d["record"], services)
+        apply_new_record(inc, verify.merge(inc.get("record") or {}, d["record"]), services)
+        if not d.get("money_ok"):
+            schedule_money_retry(inc, now())
 
 
 def remind(inc: dict, services: dict) -> None:
@@ -325,6 +466,14 @@ def remind(inc: dict, services: dict) -> None:
         outbound.deliver(inc["id"], inc["service_id"], templates.free_reminder(name, rec, left), "",
                          kind="reminder_free", record=rec)
         done.append("free")
+
+
+def send_lawsuit(inc: dict, services: dict) -> None:
+    """集団訴訟・原告募集：弁護団・法律事務所（または裁判所）の公式ページの事実だけを、そのサービスを登録している人へ。"""
+    name = services[inc["service_id"]]["name"]
+    msg = templates.lawsuit(name, inc.get("group") or "弁護団", inc["url"])
+    deliver(inc, "followup_lawsuit", "", msg, None)
+    inc.update(status="lawsuit_sent", ended=True)
 
 
 def attach_parent(inc: dict, incidents: dict, today: date) -> None:
@@ -392,8 +541,10 @@ def main() -> int:
             if st == "pending" or (st in ("retry", "deferred") and inc.get("retry_after", "") <= t.isoformat()):
                 if inc.get("parent_id") in incidents:
                     inc["parent"] = {"record": incidents[inc["parent_id"]].get("record")}
-                process_new(inc, services)
+                process_new(inc, services, incidents=incidents)
                 inc.pop("parent", None)
+            elif st == "lawsuit":
+                send_lawsuit(inc, services)
             elif st in ("tracking", "sent", "corrected", "leak_sent", "no_compensation"):
                 inc["status"] = "tracking"
                 inc["tier"] = tier(inc, t.date())
@@ -413,6 +564,7 @@ def main() -> int:
     save_json(STATE / "incidents.json", incidents)
     archive.write_index(incidents, services)
     print_summary(incidents, services, t)
+    stops.report()
     s = ai.month_summary()
     print(f"== AI の使用量（今月） == {s['tokens']:,} トークン・約 {s['usd']:.2f} ドル（約 {s['yen']:,} 円） {s['by_purpose']}")
     return 0

@@ -40,6 +40,8 @@ def fake_call(classify_items=None, search_urls=None):
                     if key in title:
                         items.append({**x, "i": int(i)})
             return {"content": [{"type": "text", "text": json.dumps({"items": items}, ensure_ascii=False)}]}
+        if purpose == "find":
+            return {"content": [{"type": "text", "text": json.dumps({"picks": []})}]}
         if purpose == "search":
             return {"content": [{"type": "web_search_tool_result",
                                  "content": [{"type": "web_search_result", "url": u, "title": "x"} for u in (search_urls or [])]}]}
@@ -97,16 +99,40 @@ class ConfirmTest(unittest.TestCase):
         self.assertNotIn("https://x.com/mihon", pages.calls)                 # SNS は公式ページとして扱わない
         self.assertIn("auto-mihon-co-jp", common.load_services())             # 登録できる会社に出る
 
-    def test_known_company_uses_its_domains_only(self):
+    def test_known_company_is_found_by_rule_in_its_news_list(self):
+        """D の2：登録済みの会社は、公式のお知らせ一覧から漏えいの言葉がある題名を探す（AI も検索も使わない）。"""
         self.lead("通販サイトに不正アクセス - サンプル通販", "https://www.security-next.com/2")
+        services = {"shop": {**SERVICES["shop"], "news_pages": ["https://www.sample-shop.co.jp/info/"]}}
         pages = Pages({"https://www.security-next.com/2": '<a href="https://fake-sample-shop.example/owabi">発表</a>',
+                       "https://www.sample-shop.co.jp/info/": '<a href="/info/1">不正アクセスによるお客様情報の流出について</a>'
+                                                                '<a href="/info/2">年末年始の営業</a>',
                        "https://www.sample-shop.co.jp/info/1": SHOP_PAGE})
-        call = fake_call({"サンプル通販": {"leak": True, "company": "サンプル通販", "kind": "company"}},
-                         ["https://fake-sample-shop.example/owabi", "https://www.sample-shop.co.jp/info/1"])
+        call = fake_call({"サンプル通販": {"leak": True, "company": "サンプル通販", "kind": "company"}})
         incidents = {}
-        added = confirm.confirm(pages, dict(SERVICES), incidents, T, call)
+        added = confirm.confirm(pages, services, incidents, T, call)
         self.assertEqual([incidents[i]["service_id"] for i in added], ["shop"])
         self.assertNotIn("https://fake-sample-shop.example/owabi", pages.calls)   # 公式ドメインの外は読まない
+        self.assertEqual(call.calls, ["classify"])
+        self.assertEqual(self.leads()[list(self.leads())[0]]["found_by"], "rule")
+
+    def test_haiku_picks_from_titles_then_search_only_on_the_last_check(self):
+        lid = self.lead("顧客情報が流出か - サンプル通販", "https://www.security-next.com/9")
+        services = {"shop": {**SERVICES["shop"], "news_pages": ["https://www.sample-shop.co.jp/info/"]}}
+        pages = Pages({"https://www.security-next.com/9": "<p>本文</p>",
+                       "https://www.sample-shop.co.jp/info/": '<a href="/info/7">お客様へのお知らせ</a>'})
+        call = fake_call({"サンプル通販": {"leak": True, "company": "サンプル通販", "kind": "company"}}, [])
+        incidents = {}
+        times = []
+        for h in range(0, 50):
+            before = len(call.calls)
+            confirm.confirm(pages, services, incidents, T + timedelta(hours=h), call)
+            if len(call.calls) > before:
+                times.append((h, call.calls[before:]))
+        self.assertEqual([h for h, _ in times], [0, 1, 12, 24, 48])            # 1時間後・12時間後・24時間後・48時間後
+        self.assertEqual(times[0][1], ["classify", "find"])
+        self.assertEqual(times[-1][1], ["find", "search"])                      # 検索は最後の確認だけ
+        self.assertEqual(sum(c == "search" for c in call.calls), 1)
+        self.assertEqual(self.leads()[lid]["status"], "discarded")
 
     def test_lead_without_official_page_is_never_an_incident_and_is_dropped_after_48h(self):
         lid = self.lead("顧客情報が流出か - 見本商事", "https://www.security-next.com/3")
