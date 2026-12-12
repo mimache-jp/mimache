@@ -123,3 +123,19 @@ export async function answerPostback(env, uid, params) {
   await logEvent(env, uid, "survey_answer", { q: q.key, stage });
   return "ご回答ありがとうございます。サービスの改善に使います。";
 }
+
+// 回答率（段階ごと・質問ごと）。聞いた人のうち答えた人の割合。月報と kpi_monthly で使う
+export async function responseRates(env) {
+  const r = await env.DB.prepare(
+    "SELECT question, stage, SUM(status = 'answered') answered, COUNT(*) asked FROM survey_answers WHERE survey_version = ? GROUP BY question, stage"
+  ).bind(survey.version).all();
+  const byQuestion = {}, byStage = {};
+  for (const x of r.results) {
+    const q = (byQuestion[x.question] ||= { answered: 0, asked: 0 });
+    q.answered += x.answered; q.asked += x.asked;
+    const s = (byStage[x.stage] ||= { answered: 0, asked: 0 });
+    s.answered += x.answered; s.asked += x.asked;
+  }
+  const rate = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { ...v, rate: v.asked ? Math.round((v.answered / v.asked) * 1000) / 10 : null }]));
+  return { version: survey.version, by_stage: rate(byStage), by_question: rate(byQuestion) };
+}

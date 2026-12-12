@@ -1,5 +1,8 @@
+  } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
+    await setPlan(env, o.customer, o);
+    await recordCancel(env, ev, o);
 // Stripe の通知（プランの切り替え・紹介報酬の確定）
-import { hmac, json, nowIso, timingSafeEqual } from "./util.js";
+import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { config } from "./config.js";
 
 export async function stripeWebhook(req, env) {
@@ -64,4 +67,19 @@ async function maybeReward(env, customer) {
     await env.DB.prepare("INSERT INTO rewards (code, user_id, amount, confirm_at, status) VALUES (?, ?, ?, ?, 'pending')")
       .bind(u.ref_code, u.user_id, config.reward_annual, due).run();
   }
+}
+
+// 解約の記録（A2）。カスタマーポータルの「解約理由」は選択肢（feedback）だけを保存し、自由記入（comment）は保存しない
+const FEEDBACK = ["customer_service", "low_quality", "missing_features", "other", "switched_service", "too_complex", "too_expensive", "unused"];
+async function recordCancel(env, ev, sub) {
+  const prev = (ev.data && ev.data.previous_attributes) || {};
+  const newlyCanceled = ev.type === "customer.subscription.deleted" ||
+    (sub.cancel_at_period_end === true && prev.cancel_at_period_end === false);
+  if (!newlyCanceled) return;
+  const u = await env.DB.prepare("SELECT user_id FROM users WHERE stripe_customer = ?").bind(sub.customer).first();
+  const uid = u ? u.user_id : null;
+  const kind = ev.type === "customer.subscription.deleted" ? "ended" : "scheduled";
+  await logEvent(env, uid, "cancel", { kind, status: sub.status });
+  const d = sub.cancellation_details || {};
+  if (d.feedback && FEEDBACK.includes(d.feedback)) await logEvent(env, uid, "cancel_reason", { feedback: d.feedback });
 }
