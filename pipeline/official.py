@@ -141,6 +141,9 @@ def remember_domain(company: str, url: str, by: str) -> None:
         save_json(spath(DOMAINS), store)
 
 
+HOME_SEGS = {"jp", "ja", "ja-jp", "jp-ja", "index.html", "index.htm", "top", "home"}
+
+
 def domains_from_search(company: str, res: dict, aliases: list[str] | None = None, top_ok=None) -> list[str]:
     """検索結果のうち、題名に会社名・別名（の核）があるページのドメイン。確信が低いものは使わない：
     同じドメインが2件以上あるとき、または英字の別名がドメインの名前そのもの（skyticket → skyticket.jp）のときだけ。"""
@@ -148,7 +151,7 @@ def domains_from_search(company: str, res: dict, aliases: list[str] | None = Non
     keys = [k for k in {core_name(n) for n in [company, *(aliases or [])]} if len(k) >= 2]
     ascii_names = {re.sub(r"[^a-z0-9]", "", k.lower()) for k in keys if re.fullmatch(r"[A-Za-z0-9 .\-]+", k)}
     counts: dict[str, int] = {}
-    exact = set()
+    exact, homepage = set(), set()
     for block in res.get("content") or []:
         if block.get("type") != "web_search_tool_result" or not isinstance(block.get("content"), list):
             continue
@@ -160,14 +163,17 @@ def domains_from_search(company: str, res: dict, aliases: list[str] | None = Non
             counts[d] = counts.get(d, 0) + 1
             if d.split(".")[0] in ascii_names:
                 exact.add(d)
+            segs = [s for s in urllib.parse.urlsplit(url).path.lower().split("/") if s]
+            if all(s in HOME_SEGS for s in segs):
+                homepage.add(d)            # その会社のトップページが、題名に会社名を含んで検索結果に出ている
     LAST["domain_counts"] = dict(sorted(counts.items(), key=lambda x: -x[1])[:3])
-    if exact:
-        return sorted(exact, key=lambda d: -counts[d])[:1]          # 英字の別名がドメインの名前そのもの
-    # それ以外は、題名に名前がある結果が2件以上あり、そのサイトのトップページに正式な会社名があるときだけ（比較サイトなどを除く）
+    out = sorted(exact, key=lambda d: -counts[d])                  # 英字の別名がドメインの名前そのもの
+    # それ以外は、題名に名前がある結果が2件以上あり、そのサイトのトップページが題名に会社名を含んで検索結果に出ているか、
+    # トップページに正式な会社名があるときだけ（比較サイト・求人サイトなどを除く）
     for d, n in sorted(counts.items(), key=lambda x: -x[1]):
-        if n >= 2 and top_ok is not None and top_ok(d):
-            return [d]
-    return []
+        if d not in out and n >= 2 and (d in homepage or (top_ok is not None and top_ok(d))):
+            out.append(d)
+    return out[:3]
 
 
 DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。
@@ -356,7 +362,7 @@ def search_cited(company: str, domains: list[str], title: str = "", url: str | N
         LAST["over"] = True
         return None, "", []
     call = call or ai.call
-    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 2, "allowed_domains": domains}]
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": domains}]
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}\n公式ドメイン：{'、'.join(domains)}\n" + (f"お知らせのURL：{url}\n" if url else "") + (f"題名・事案：{title}" if title else "")
     try:
@@ -466,7 +472,8 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
         steps.append(f"検索（公式ドメインだけ）：{'見つかった ' + u if u else '見つからない'}" + search_note())
         if u:
             return {**base, "ok": True, "url": u, "title": case.get("title"), "text": text, "method": verify.METHOD_SEARCH, "cited": cited, "reason": None}
-        reason = list_reason if list_reason in FALLBACK else ("press_only" if not list_reason else "search_none")
+        # 公式ドメインの引用はあったが漏えいのお知らせではない：一覧から個別ページが見つからない。引用が1つもない：報道だけ
+        reason = list_reason if list_reason in FALLBACK else ("not_found" if LAST.get("cites") else ("press_only" if not list_reason else "search_none"))
     return {**base, "reason": reason or list_reason or ("not_found" if lists else "press_only")}
 
 

@@ -99,6 +99,12 @@ class RulesTest(Base):
         self.assertEqual(official.resolve_domains("株式会社ためし", [], {}, search=lambda c: two, top_ok=lambda d: False)[:2], ([], None))   # トップページに会社名がない（比較サイトなど）
         one = res([("tameshi.co.jp", "株式会社ためし"), ("other.co.jp", "別の会社")])
         self.assertEqual(official.resolve_domains("株式会社ためし2", [], {}, search=lambda c: one)[:2], ([], None))   # 確信が低い
+        home = {"content": [{"type": "web_search_tool_result", "content": [
+            {"type": "web_search_result", "url": "https://www.monex.co.jp/", "title": "マネックス証券｜ネット証券"},
+            {"type": "web_search_result", "url": "https://info.monex.co.jp/news/", "title": "ニュース｜マネックス証券"},
+            {"type": "web_search_result", "url": "https://kakaku.com/x", "title": "マネックス証券の評判"}]}]}
+        self.assertEqual(official.resolve_domains("マネックス証券株式会社", [], {}, search=lambda c: home, top_ok=lambda d: False)[:2],
+                         (["monex.co.jp"], "search"))                                           # トップページが会社名つきで検索結果に出ている
         sky = res([("skyticket.jp", "skyticket（スカイチケット）格安航空券"), ("ota-matome.example", "skyticket の評判"), ("ota-matome.example", "skyticket の口コミ")])
         self.assertEqual(official.resolve_domains("株式会社アドベンチャー", ["skyticket"], {}, search=lambda c: sky)[:2],
                          (["skyticket.jp"], "search"))                                          # 英字の別名がドメインの名前そのもの

@@ -31,8 +31,8 @@ def fetch_list(getter=None) -> list[dict]:
 
 
 def search_official(name: str, call=ai.call) -> list[str]:
-    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1}]
-    res = call(ai.SMALL, SYSTEM, f"名前：{name}\n検索の例：{name} 公式サイト", purpose="search", max_tokens=200, tools=tools)
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}]   # 基本の検索（20260318 では検索語が誤った形になることがあった）
+    res = call(ai.SMALL, SYSTEM, f"名前：{name}\n検索の例：{name} 公式サイト", purpose="search", max_tokens=600, tools=tools, effort="medium")
     urls = []
     for block in res.get("content", []):
         if block.get("type") == "web_search_tool_result" and isinstance(block.get("content"), list):
