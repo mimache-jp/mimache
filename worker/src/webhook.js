@@ -7,7 +7,7 @@ import { trialUsed } from "./checkout.js";
 import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
-import { ongoingFor, statusCard } from "./status.js";
+import { menuRows, ongoingFor, statusCard } from "./status.js";
 import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { affiliateMenu } from "./affiliate.js";
 
@@ -153,11 +153,7 @@ export async function answerMenu(env, uid, raw) {
     const card = await statusCard(env, uid);
     // 登録したサービスの、受付中の見舞金・補償と30日以内の発表（続報で送らなかった変化もここで見られる）
     const inIds = `(${ids.map(() => "?").join(",") || "''"})`;
-    const rows = ids.length ? (await env.DB.prepare(
-      `SELECT i.* FROM incidents i WHERE (i.service_id IN ${inIds} OR EXISTS (SELECT 1 FROM incident_services x WHERE x.incident_id = i.id AND x.service_id IN ${inIds})) AND i.ended = 0 AND (` +
-      "((i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash'))) AND (i.deadline IS NULL OR i.deadline >= date('now'))) " +
-      "OR i.updated_at >= datetime('now', '-30 days')) ORDER BY i.updated_at DESC LIMIT 3"
-    ).bind(...ids, ...ids).all()).results : [];
+    const rows = await menuRows(env, ids);
     // 新着：登録していないサービスの、7日以内の漏えいの公式発表（ここでは聞かずに見せるだけ）
     const fresh = (await env.DB.prepare(
       "SELECT i.* FROM incidents i WHERE i.flashed_at >= ? AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = ? AND s.service_id = i.service_id) " +

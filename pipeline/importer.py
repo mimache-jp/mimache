@@ -16,7 +16,7 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
-from . import common, outbound, templates, verify
+from . import common, official, outbound, templates, verify
 from .common import STATE, load_json, now, save_json, sha
 
 STATUSES = {"あり", "検討中", "なし", "不明", "終了"}
@@ -128,7 +128,28 @@ def match_alias(item: dict, services: dict) -> str | None:
     return None
 
 
-def to_record(item: dict, sid: str) -> dict:
+def check_operator(item: dict, domains: list[str]) -> list[str]:
+    """「運営者の確認」で取り込むときの確かめ：確認日・根拠の引用があること、関連する公式URLも公式ドメインであること、
+    金額が根拠の引用にそのまま書かれていること（利用者に誤った金額を送らないため。ほかの項目は運営者の確認に従う）。"""
+    op = item.get("operator_check") or {}
+    problems = []
+    if not DATE.match(op.get("checked_on") or ""):
+        problems.append("operator_check.checked_on（確認日）は YYYY-MM-DD で書く")
+    quotes = [q for q in op.get("quotes") or [] if isinstance(q, str) and q.strip()]
+    if not quotes:
+        problems.append("operator_check.quotes（公式ページの本文からの引用）が要る")
+    for u in item.get("related_urls") or []:
+        if not verify.domain_ok(u, domains):
+            problems.append(f"related_urls の {u} が https の公式ドメインではない")
+    amt = (item.get("compensation") or {}).get("amount_yen")
+    if amt is not None and not re.search(rf"{amt}(円|ポイント|pt|P|相当)", flat("\n".join(quotes))):
+        problems.append("金額が根拠の引用に書かれていない")
+    if item.get("leak_certainty") not in (None, "漏えい", "可能性"):
+        problems.append("leak_certainty は 漏えい／可能性 のどちらか")
+    return problems
+
+
+def to_record(item: dict, sid: str, text: str = "") -> dict:
     comp = item.get("compensation") or {}
     rec = {
         "company": item.get("company"), "service_names": [item["service_name"]] if item.get("service_name") else [],
@@ -136,8 +157,9 @@ def to_record(item: dict, sid: str) -> dict:
         "leaked_items": item.get("leaked_items") or [], "who_is_affected": item.get("who_is_affected"),
         "compensation": {"status": comp.get("status", "不明"), "amount_yen": comp.get("amount_yen"), "form": comp.get("form")},
         "application_required": item.get("application_required"), "application_url": item.get("application_url"),
-        "deadline": item.get("deadline"), "how_notified": None, "scam_warning": None, "steps": [], "needed": [],
+        "deadline": item.get("deadline"), "how_notified": None, "scam_warning": None, "steps": list(item.get("steps") or [])[:4], "needed": [],
         "evidence": {}, "unknown": [], "source": "operator",
+        "leak_certainty": "漏えい" if item.get("leak_certainty") == "漏えい" else "可能性", "leak_word": verify.leak_word(text),
     }
     rec.update(service_id=sid, official_url=item["official_url"], compensation_status=rec["compensation"]["status"],
                has_compensation=rec["compensation"]["status"] == "あり", amount_yen=comp.get("amount_yen"),
@@ -217,6 +239,8 @@ def run(path: Path, fetch=None, search=None) -> int:
             item["service_id"] = match_alias(item, services)
         if status == "unverified" or not item.get("official_url"):
             unverified(unv, item, item.get("note") or "公式発表のページが見つからない", today)
+            official.add_pending(item.get("company") or label, aliases=item.get("aliases"), title=item.get("title") or "",
+                                 press_urls=item.get("press_urls"), reason="press_only")
             skipped += 1
             print(f"{n}. 確かめられない（利用者には出さない）：{label}")
             continue
@@ -225,13 +249,26 @@ def run(path: Path, fetch=None, search=None) -> int:
             ng += 1
             print(f"{n}. 取り込まない：{label}：" + "・".join(problems))
             continue
-        method, cited = verify.METHOD_DIRECT, []
-        try:
-            text = fetch(item["official_url"])
-        except Exception as e:
-            text = ""
-            print(f"{n}. 公式ページを読めなかった：{e}")
-        if len(flat(text)) < 50:
+        method, cited, text = verify.METHOD_DIRECT, [], ""
+        if item.get("operator_check"):
+            # 運営者が公式ページの本文で確かめた内容：引用と確認日を証拠に残す（公式ページを読みに行かない）
+            op_problems = check_operator(item, domains)
+            if op_problems:
+                ng += 1
+                print(f"{n}. 取り込まない：{label}：" + "・".join(op_problems))
+                continue
+            op = item["operator_check"]
+            method = verify.METHOD_OPERATOR
+            cited = [{"url": item["official_url"], "text": q, "checked_on": op["checked_on"]} for q in op["quotes"]]
+            text = "\n".join(op["quotes"])
+            print(f"{n}. 運営者の確認（{op['checked_on']}）：根拠の引用 {len(cited)}か所")
+        else:
+            try:
+                text = fetch(item["official_url"])
+            except Exception as e:
+                text = ""
+                print(f"{n}. 公式ページを読めなかった：{e}")
+        if method != verify.METHOD_OPERATOR and len(flat(text)) < 50:
             # 直接読めない（403・429・中身が空など）：検索結果に含まれる公式ページの本文の一部で確かめる
             text, cited = (search or search_evidence)(item, domains)
             method = verify.METHOD_SEARCH
@@ -239,10 +276,13 @@ def run(path: Path, fetch=None, search=None) -> int:
                 print(f"{n}. 検索結果で確認：公式ページの本文の一部 {len(cited)}か所（{cited[0]['url']}）")
         if len(flat(text)) < 50:
             unverified(unv, item, "公式ページを読めなかった（検索結果でも確かめられない）", today)
+            official.add_pending(item.get("company") or label, aliases=item.get("aliases"), title=item.get("title") or "",
+                                 reason="search_none", first_seen=(item.get("announced_at") or today.isoformat()) + "T09:00:00+09:00")
             skipped += 1
             print(f"{n}. 確かめられない（公式ページを読めない・利用者には出さない）：{label}")
             continue
-        dropped = check_on_page(item, text)
+        # 運営者の確認は運営者が確かめた内容に従う（金額は check_operator で引用と照合済み）。それ以外は公式ページの本文で照合する
+        dropped = [] if method == verify.METHOD_OPERATOR else check_on_page(item, text)
         if not sid:
             sid = ("imp-" + re.sub(r"[^a-z0-9]+", "-", verify.registrable_domain(item["official_url"])).strip("-"))[:40]
             if sid not in services:
@@ -251,13 +291,26 @@ def run(path: Path, fetch=None, search=None) -> int:
                               "operator": item.get("company"), "category": "その他", "auto_added": False,
                               "added_at": today.isoformat(), "evidence_url": item["official_url"], "added_by": "import"}
                 services[sid] = autos[sid]
-        rec = to_record(item, sid)
+        rec = to_record(item, sid, text)
         iid = f"{sid}-{sha(item['official_url'])}"
         inc = incidents.get(iid) or {"id": iid, "service_id": sid, "url": item["official_url"], "title": item.get("title") or "",
                                      "published": item.get("announced_at") or today.isoformat(), "attempt": 1, "errors": 0}
         inc.update(status="tracking", record=rec, imported=today.isoformat(), last_check=now().isoformat(),
                    source_hash=sha(text), lines=line_hashes(text), import_status=status, dropped=dropped,
                    verified_by=method, evidence_quotes=cited[:5])
+        related = [u for u in item.get("related_urls") or [] if u != item["official_url"]]
+        if related:
+            inc["extra_urls"] = related[-5:]
+        no = max([official.report_no(item.get("title") or "") or 0] + [official.report_no(t) or 0 for t in item.get("related_titles") or []])
+        if no:
+            inc["report_no"] = no
+        if method == verify.METHOD_OPERATOR:
+            # 運営者が取り込んだ URL の形を覚え、その会社の次の報からは自動で拾う
+            for u in [item["official_url"], *related]:
+                official.learn_url(u, "operator")
+        official.remember_domain(item.get("company") or label, item["official_url"], "operator" if method == verify.METHOD_OPERATOR else "import")
+        official.resolve_pending(item.get("company") or label, iid)
+        unv.pop(sha(item.get("company") or "")[:12], None)
         rec["verified_by"] = method
         incidents[iid] = inc
         name = services[sid]["name"]

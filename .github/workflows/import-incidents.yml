@@ -8,6 +8,10 @@ on:
         description: "取り込むファイル（形式は data/import/incidents.example.json）"
         type: string
         default: data/import/incidents.json
+      preview:
+        description: "取り込んだあと「あなたの状況」の文面を確かめるサービスの id（カンマ区切り。空なら確かめない）"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -22,6 +26,7 @@ jobs:
       # 公式ページを直接読めない事案は、検索結果に含まれる公式ページの本文の一部で確かめる（検索は月の上限に数える）
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FILE: ${{ inputs.file }}
+      PREVIEW: ${{ inputs.preview }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,3 +47,6 @@ jobs:
         # 取り込みが途中で失敗しても、それまでの分を預ける（取得に失敗したときは上書きしない）
         if: always() && steps.pull.outcome == 'success'
         run: python -m pipeline.state_sync push --since "$SINCE"
+      - name: 「あなたの状況」の文面を確かめる（利用者のデータは使わない）
+        if: env.PREVIEW != ''
+        run: python scripts/status_preview.py "$PREVIEW"

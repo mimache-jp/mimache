@@ -277,6 +277,20 @@ export function lineSection(l) {
 <table class="bars" style="margin-top:8px">${rows}</table></section>`;
 }
 
+// 自動で公式確認できていない事案（pipeline/official.py の state/pending_official.json）。止まった理由は official.REASONS と同じ言い方
+export const UNCONFIRMED_REASONS = {
+  no_domain: "公式ドメインが分からない", blocked: "403・429などで取得できない", timeout: "タイムアウト・接続できない",
+  robots: "robots.txt で読めない", js: "本文がJavaScriptで表示される", pdf: "PDFの本文を取り出せない",
+  not_found: "お知らせ一覧から個別ページが見つからない", press_only: "報道だけで、公式発表がまだない", search_none: "検索結果に公式ページの本文が出ない",
+};
+export function unconfirmedCases(store, now = new Date()) {
+  return Object.values(store || {}).filter((c) => c && c.status === "pending")
+    .map((c) => ({ company: String(c.company || ""), reason: UNCONFIRMED_REASONS[c.reason] || String(c.reason || ""),
+      days: Math.max(0, Math.floor((now - Date.parse(c.first_seen)) / 864e5)) || 0,
+      press_url: /^https:\/\//.test(String((c.press_urls || []).at(-1) || "")) ? (c.press_urls || []).at(-1) : null }))
+    .sort((a, b) => b.days - a.days).slice(0, 50);
+}
+
 // ---- 事案の追跡（tracking-design.md 7.）。巡回の数字は D1 の pipeline_state（metrics.json・services_auto.json）から ----
 const stateJson = async (env, name) => {
   const row = await env.DB.prepare("SELECT body FROM pipeline_state WHERE name = ?").bind(name).first();
@@ -314,11 +328,13 @@ export async function loadTracking(env, month) {
   const mins = (a, b) => (a && b && !Number.isNaN(Date.parse(a)) && !Number.isNaN(Date.parse(b)) ? (Date.parse(b) - Date.parse(a)) / 60000 : null);
   // 発表日は日付だけのことが多いので、日本時間のその日の0時から数える（長めに出る）
   const dayStart = (d) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T00:00:00+09:00` : d);
+  const unconfirmed = unconfirmedCases(await stateJson(env, "pending_official.json"));
   return {
     leads: m.leads || 0, confirmed, flashed: m.flashed || 0, auto_added: m.auto_added || 0, autos, comp, answers,
     ai: { tokens: m.ai_tokens || 0, usd, yen: Math.round(usd * yenPerUsd), per_incident_yen: confirmed ? Math.round((usd * yenPerUsd) / confirmed) : null,
       limit_usd: (costs.ai || {}).monthly_usd || null, breakdown, searches: m.searches || 0, search_limit: (costs.ai || {}).monthly_searches || null },
     found: { rule: m.found_rule || 0, haiku: m.found_haiku || 0, search: m.found_search || 0, none: m.found_none || 0 },
+    unconfirmed,
     pending, coverage: cov, stops: await stopsForDashboard(env), candidates: await candidatesForDashboard(env),
     speed: { noticed: median(times.map((r) => mins(dayStart(r.announced_at || r.published), r.noticed_at))), sent: median(times.map((r) => mins(r.noticed_at, r.flashed_at))), n: times.length },
   };
@@ -341,6 +357,9 @@ ${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまで�
 <div class="scroll"><table class="cohort"><tr><th>サービス</th><th>使っている</th><th>以前</th><th>使っていない</th></tr>${rows(t.answers, (r) => `<tr><td>${nm(r.service_id)}</td><td>${num(r.using_n)}</td><td>${num(r.before_n)}</td><td>${num(r.not_n)}</td></tr>`)}</table></div>
 <h2 style="margin-top:10px">自動で追加した会社</h2>
 <div class="scroll"><table class="cohort"><tr><th>会社</th><th>追加日</th><th>根拠</th></tr>${rows(t.autos.slice(0, 30), (r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.added_at || "")}</td><td><a href="${esc(r.evidence_url || "#")}" rel="nofollow noreferrer">公式発表</a></td></tr>`)}</table></div>
+<h2 style="margin-top:10px">自動で公式確認できていない事案</h2>
+<p class="note">報道などで見つけたが、公式発表をまだ自動で確かめられていない事案です。利用者には何も送っていません。決まった時刻（1・12・24・48時間後、14日目まで毎日、90日目まで毎週）に自動で確かめ直します。承認は要りません。</p>
+<div class="scroll"><table class="cohort"><tr><th>会社</th><th>止まった理由</th><th>経過日数</th><th>報道</th></tr>${rows(t.unconfirmed || [], (r) => `<tr><td>${esc(r.company)}</td><td>${esc(r.reason)}</td><td>${num(r.days)}日</td><td>${r.press_url ? `<a href="${esc(r.press_url)}" rel="nofollow noreferrer">報道</a>` : "—"}</td></tr>`)}</table></div>
 <h2 style="margin-top:10px">止まっています</h2>
 <div class="scroll"><table class="cohort"><tr><th>内容</th><th>いつから</th><th>直った日時</th><th>通知</th></tr>${rows([...t.stops.active.map((s) => ({ ...s, resolved_at: "（止まっています）" })), ...t.stops.history], (r) => `<tr><td>${esc(r.label)}</td><td>${esc(String(r.since).slice(0, 16))}</td><td>${esc(String(r.resolved_at).slice(0, 16))}</td><td>${num(r.notices)}</td></tr>`)}</table></div>
 <div class="tiles">${tile("AI 費用の内訳（ドル）", Object.entries({ 判定: t.ai.breakdown.judge, 探す: t.ai.breakdown.find, 読む: t.ai.breakdown.read, 確かめ: t.ai.breakdown.check, 検索: t.ai.breakdown.search }).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("・"), "判定＝見出しの仕分けと変化の判断（haiku）、読む＝sonnet、確かめ＝お金の2回目（haiku）")}

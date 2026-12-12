@@ -235,6 +235,10 @@ def add_auto_service(company: str, url: str, t, operator: str = "") -> tuple[str
     return sid, autos[sid]
 
 
+def company_of_lead(lead: dict) -> str:
+    return lead.get("company") or lead.get("title") or ""
+
+
 def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call, last: bool = False) -> dict | None:
     """公式ページを、ルール → 小さいモデル → 検索（最後の確認のときだけ1回）の順で探す（next-batch.md 追加 D の2）。
     見つかれば {"service_id", "url", "by"} を返す。"""
@@ -420,8 +424,16 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
             hit = None
         if not hit:
             if last:
+                # 48時間で見つからない：捨てずに「公式発表を確認中」として持ち、14日目まで毎日・90日目まで毎週確かめ直す
+                # （利用者には公式で確かめられるまで何も出さない）
                 lead["status"] = "discarded"
                 common.bump_metric("found_none", 1, t)
+                from . import official
+                case = official.add_pending(company_of_lead(lead), aliases=[], title=lead.get("title") or "", press_urls=lead.get("urls"),
+                                            reason="not_found", first_seen=lead["first_seen"], lead_id=lid, t=t, checks=3)
+                if lead.get("searched"):
+                    official.count_search(case, t)
+                    common.save_json(official.spath(official.PENDING), {**common.load_json(official.spath(official.PENDING), {}), case["id"]: case})
             else:
                 first = datetime.fromisoformat(lead["first_seen"])
                 lead["next_check"] = max(t, first + timedelta(hours=CHECK_AT_HOURS[n + 1])).isoformat()

@@ -11,6 +11,7 @@ import { createCheckout, planStatus } from "./checkout.js";
 import { accountInfo, createPortal } from "./portal.js";
 import { broadcast, correctIncident, deliver, notifyOperator } from "./deliver.js";
 import { stats } from "./stats.js";
+import { statusPreview } from "./status.js";
 import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
 import { health } from "./health.js";
@@ -75,6 +76,7 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/api/candidates") return candidatesList(env);
   if (req.method === "POST" && p === "/api/candidates") return candidateResult(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);
+  if (req.method === "POST" && p === "/api/status-preview") return statusPreview(req, env);
   return json({ error: "not found" }, 404);
 }
 

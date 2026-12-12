@@ -29,7 +29,7 @@ export async function ongoingFor(env, serviceIds, { exclude = null, limit = 3, n
 export const STATUS_NOTE = "※各社が公表している1人あたりの額です。対象になるかどうかは各社の案内で確認でき、全額を受け取れるとは限りません。";
 export const NO_COMP_TEXT = "いま公表されている見舞金はありません。補償はあとから発表されることがあります（例：タイムズカーは発覚から約1か月後に発表）。";
 const EXTRA = /最大|追加|特別|上乗せ|別途|条件により|場合は/;
-const CASHLIKE = /ポイント|クーポン|券|カード|ギフト|相当|電子マネー|割引/;
+const CASHLIKE = /ポイント|クーポン|券|カード|ギフト|チケット|相当|電子マネー|割引/;
 
 export const yenStr = (n) => `${Number(n).toLocaleString("ja-JP")}円`;
 
@@ -45,8 +45,8 @@ export function compLine(r) {
 }
 
 // 利用者の状況。serviceIds を渡せば（LIFF の完了画面など）それで数える
-export async function statusData(env, uid, { now = new Date(), names = {} } = {}) {
-  const ids = (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
+export async function statusData(env, uid, { now = new Date(), names = {}, serviceIds = null } = {}) {
+  const ids = serviceIds || (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
   const empty = { items: [], total: 0, considering: [], leaks12: 0, services: ids.length, apply: [] };
   if (!ids.length) return empty;
   const today = jstDate(now);
@@ -70,6 +70,28 @@ export async function statusData(env, uid, { now = new Date(), names = {} } = {}
   }
   const leaks12 = new Set(rows.filter((r) => (r.published || r.updated_at.slice(0, 10)) >= year && r.kind !== "followup_lawsuit").map((r) => r.id.replace(/-law-.*/, ""))).size;
   return { items, total: items.reduce((a, b) => a + b.yen, 0), considering, leaks12, services: ids.length, apply: items.filter((i) => i.app_required === 1) };
+}
+
+// 「受付中」で状況の下に並べる事案：登録したサービスの、受付中の見舞金・補償と30日以内の発表（続報で送らなかった変化もここで見られる）
+export async function menuRows(env, ids) {
+  if (!ids.length) return [];
+  const inIds = inList(ids);
+  return (await env.DB.prepare(
+    `SELECT i.* FROM incidents i WHERE (i.service_id IN ${inIds} OR EXISTS (SELECT 1 FROM incident_services x WHERE x.incident_id = i.id AND x.service_id IN ${inIds})) AND i.ended = 0 AND (` +
+    "((i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash'))) AND (i.deadline IS NULL OR i.deadline >= date('now'))) " +
+    "OR i.updated_at >= datetime('now', '-30 days')) ORDER BY i.updated_at DESC LIMIT 3"
+  ).bind(...ids, ...ids).all()).results;
+}
+
+// 運営者の確認用（POST /api/status-preview、DELIVER_TOKEN が要る）：指定したサービスを登録した人に「受付中」で出る文面。利用者のデータは使わない
+export async function statusPreview(req, env) {
+  const body = await req.json().catch(() => ({}));
+  const ids = [...new Set((body.service_ids || []).map(String))].filter((s) => /^[a-z0-9-]{1,40}$/.test(s)).slice(0, 10);
+  const names = await serviceNames(env);
+  const data = await statusData(env, null, { names, serviceIds: ids });
+  const rows = await menuRows(env, ids);
+  return new Response(JSON.stringify({ status: statusText(data), items: data.items,
+    rows: rows.map((r) => ({ id: r.id, service_id: r.service_id, free_text: r.free_text })) }), { headers: { "content-type": "application/json; charset=utf-8" } });
 }
 
 // 文字だけの形（Flex が出せないところ・テスト・altText）

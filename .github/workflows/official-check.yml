@@ -1,0 +1,33 @@
+name: official-check
+# 自動の公式確認の診断：指定した会社ごとに、これまでどの段階で止まったかと、自動の仕組みだけで公式発表を確かめられるかを出す。
+# 本番の状態は読むだけで書き戻さない。利用者には何も送らない（検索・AI の費用はかかる）
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "会社（times,skyticket,nitori,monex,capcom,sagawa,ryohin,andst のうちカンマ区切り）"
+        type: string
+        default: times,skyticket,nitori,monex,capcom,sagawa,ryohin,andst
+permissions:
+  contents: read
+concurrency:
+  group: official-check
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CASES: ${{ inputs.cases }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PDF を読むための部品
+        run: |
+          pip install --only-binary=:all: "pypdf==5.4.0" || echo "pypdf を入れられませんでした"
+      - run: python -m pipeline.state_sync pull
+      - run: python scripts/official_check.py --cases "$CASES"

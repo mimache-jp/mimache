@@ -1,0 +1,30 @@
+{
+ "note": "運営者の確認で取り込む事案（2026-12-13）。自動で公式ページを確かめられなかった3件を、運営者が公式ページの本文で確かめた内容（公式URL・根拠の引用・確認日）で取り込む。証拠の確認方法は「運営者の確認」として記録する。公式URLが公式ドメインであること、金額が根拠の引用に書かれていることはコードで確かめる。だれにも送らない",
+ "incidents": [
+  {"status": "action_required", "service_id": "times", "company": "パーク24（タイムズカー）", "aliases": ["タイムズカー", "タイムズ", "パーク24"],
+   "official_url": "https://share.timescar.jp/news/2026/1125/1830.html", "title": "タイムズカーWebシステムへの不正アクセスに関するお見舞金のご案内（第6報）",
+   "announced_at": "2026-11-25", "affected_count": null, "leaked_items": ["運転免許証など本人確認書類の画像"],
+   "who_is_affected": "暗号化された運転免許証等の本人確認書類の画像データについて、攻撃者によりアクセスされ、外部送信を示す痕跡が確認されたお客様",
+   "compensation": {"status": "あり", "amount_yen": 3000, "form": "現金3,000円または3,000円分のカーシェアeチケット（退会済み・未入会の方は現金3,000円）"},
+   "application_required": true, "application_url": null, "deadline": null,
+   "steps": ["現会員の方：マイページの案内から手続きします", "退会済み・未入会の方：専用問い合わせフォームに登録したメールアドレスに案内が届きます"],
+   "operator_check": {"checked_on": "2026-12-13", "quotes": [
+     "暗号化された運転免許証等の本人確認書類の画像データについて、攻撃者によりアクセスされ、外部送信を示す痕跡が確認されたお客様",
+     "現金3,000円または3,000円分のカーシェアeチケット",
+     "2026年12月1日より対象となるお客様へ順次ご案内いたします"]}},
+  {"status": "watch", "service_id": null, "company": "株式会社アドベンチャー", "service_name": "skyticket", "domain": "skyticket.jp", "aliases": ["skyticket", "スカイチケット"],
+   "official_url": "https://skyticket.jp/news/maintenance/67603", "related_urls": ["https://skyticket.jp/news/maintenance/67691"], "related_titles": ["第3報"],
+   "title": "不正アクセスによるお客様情報の流出に関するお詫びとお知らせ（第1報）", "announced_at": "2026-10-10",
+   "affected_count": 14640000, "leak_certainty": "漏えい", "leaked_items": ["返金先の銀行口座情報", "クレジットカード情報の一部（おそれ）", "旅行保険のお申込みに関する情報（おそれ）"],
+   "compensation": {"status": "なし"},
+   "operator_check": {"checked_on": "2026-12-13", "quotes": [
+     "skyticketにご登録・ご入力いただいたお客様 約1,464万件",
+     "返金先の銀行口座情報が流出したこと、並びにクレジットカード情報の一部及び旅行保険のお申込みに関する情報が流出したおそれがあること"]}},
+  {"status": "watch", "service_id": "nitori", "company": "株式会社ニトリホールディングス", "aliases": ["ニトリ", "ニトリネット"],
+   "official_url": "https://www.nitori-net.jp/ec/notices/info261109/", "title": "不正アクセスによる個人情報漏えいの可能性に関するお知らせ", "announced_at": "2026-11-09",
+   "affected_count": null, "leak_certainty": "可能性", "compensation": {"status": "なし"},
+   "operator_check": {"checked_on": "2026-12-13", "quotes": [
+     "最大3,762万件が外部に流出した可能性があることが判明しています",
+     "ログインパスワードおよびクレジットカード情報は、流出した可能性のある情報には含まれておりません"]}}
+ ]
+}

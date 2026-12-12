@@ -15,7 +15,7 @@ from datetime import timedelta
 
 from .common import DOCS, STATE, UA, env, http_post_json, now, worker_url
 
-NAMES = ("incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json", "stops.json", "unverified.json")   # seen.json：既読の記事と、各巡回先を最後に読んだ時刻  leads：手がかり（見出し・URL・日時だけ）、metrics：月ごとの件数と AI の使用量、services_auto：自動で追加した会社
+NAMES = ("incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json", "stops.json", "unverified.json", "pending_official.json", "official_domains.json", "learned_urls.json")   # pending_official：公式発表を確認中の事案、official_domains：確かめた公式ドメイン、learned_urls：取り込んだ公式発表の URL の形。seen.json：既読の記事と、各巡回先を最後に読んだ時刻  leads：手がかり（見出し・URL・日時だけ）、metrics：月ごとの件数と AI の使用量、services_auto：自動で追加した会社
 LOG_KEEP_DAYS = 40   # 月報が31日分を読むので、少し多めに残す
 
 

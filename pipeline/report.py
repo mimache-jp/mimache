@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import timedelta
 
 from .common import STATE, UA, env, now, worker_url
+from .official import unconfirmed_list
 from .outbound import notify_operator
 
 
@@ -40,6 +41,11 @@ def main() -> int:
         f"訂正・続報：{counts['watch_changed']}件　配信しなかったもの：{counts['decision:drop']}件　処理の失敗：{counts['error']}件",
         f"紹介報酬の確定：{stats.get('rewards_count', '-')}件（{stats.get('rewards_yen', '-')}円）",
     ]
+    rows = unconfirmed_list()
+    if rows:
+        # 自動で公式確認できていない事案（承認は要らない。決まった時刻に自動で確かめ直す）。報道のリンクはダッシュボードで
+        lines.append(f"自動で公式確認できていない事案：{len(rows)}件（利用者には送っていません）")
+        lines += [f"・{r['company']}：{r['reason']}（{r['days']}日）" for r in rows[:8]]
     if missing:
         lines.append("報道はあったが公式の巡回先で見つからなかったサービス：" + "、".join(missing))
     if unmatched:

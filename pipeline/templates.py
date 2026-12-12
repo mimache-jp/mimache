@@ -212,9 +212,10 @@ def vendor_cause(rec: dict) -> str:
 def announced(rec: dict, cause: str) -> str:
     """「漏えいした」と「漏えいした可能性がある」を公式の言い方のまま分ける（可能性・不明のときは言い切らない）。"""
     cause = vendor_cause(rec) or cause
+    word = "流出" if rec.get("leak_word") == "流出" else "漏えい"     # 公式発表が「流出」と書いていればその言い方
     if rec.get("leak_certainty") == "漏えい":
-        return f"{cause}個人情報が漏えいしたと発表しました{flash_facts(rec)}"
-    return f"{cause}個人情報が漏えいした可能性があると発表しました{flash_facts(rec)}"
+        return f"{cause}個人情報が{word}したと発表しました{flash_facts(rec)}"
+    return f"{cause}個人情報が{word}した可能性があると発表しました{flash_facts(rec)}"
 
 
 def pending_line(rec: dict) -> str:

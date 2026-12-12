@@ -9,7 +9,7 @@ import { config } from "./config.js";
 import { watchFeeds } from "./watch.js";
 import { checkPipelineStale, notifyStops } from "./stops.js";
 
-export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json", "stops.json", "unverified.json"]);
+export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json", "stops.json", "unverified.json", "pending_official.json", "official_domains.json", "learned_urls.json"]);
 export const MAX_BYTES = 1_500_000;
 const PAGE = /^[A-Za-z0-9_-]{1,120}\.html$/;
 

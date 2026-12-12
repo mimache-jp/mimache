@@ -215,7 +215,7 @@ def finalize(raw: dict, source_text: str, service_id: str, official_url: str) ->
     rec, emptied = strip_unsupported(raw, source_text)
     comp = rec.get("compensation") or EMPTY["compensation"]
     ev = rec["evidence"]
-    rec.update(service_id=service_id, official_url=official_url, unknown=emptied,
+    rec.update(service_id=service_id, official_url=official_url, unknown=emptied, leak_word=leak_word(source_text),
                compensation_status=comp.get("status") or "不明",
                has_compensation=comp.get("status") == "あり",
                amount_yen=comp.get("amount_yen"),
@@ -314,7 +314,13 @@ def merge(old: dict, new: dict) -> dict:
 #   1. 引用元の URL が https で、公式ドメインにある
 #   2. 引用元の URL が、同じ答えの検索結果の一覧（web_search_tool_result）に実在する
 # 取り出した本文に対して、直接読んだときと同じ照合（金額・期限・件数などが本文にそのまま有るか）を行う。
-METHOD_DIRECT, METHOD_SEARCH = "直接", "検索結果"
+METHOD_DIRECT, METHOD_SEARCH, METHOD_OPERATOR = "直接", "検索結果", "運営者の確認"
+
+
+def leak_word(text: str) -> str:
+    """公式発表の言い方（「流出」だけを使っていれば「流出」、それ以外は「漏えい」）。"""
+    t = unicodedata.normalize("NFKC", text or "")
+    return "流出" if "流出" in t and not any(w in t for w in ("漏えい", "漏洩")) else "漏えい"
 
 
 def search_result_urls(res: dict) -> set[str]:

@@ -9,7 +9,7 @@ import sys
 import traceback
 from datetime import date, datetime, timedelta
 
-from . import ai, archive, candidates, common, coverage, extract, outbound, stops, templates, verify
+from . import ai, archive, candidates, common, coverage, extract, official, outbound, stops, templates, verify
 from .collect import Polite, collect
 from .common import STATE, html_to_text, load_json, log_event, now, save_json, sha
 from .confirm import confirm, core_name
@@ -233,7 +233,7 @@ def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -
 def process_new(inc: dict, services: dict, call=None, incidents: dict | None = None) -> None:
     """新しい事案を読み取り、速報を送る（お金に関わる項目の確認は待たない）。"""
     service = services[inc["service_id"]]
-    text = fetch_text(inc["url"])
+    text = first_text(inc)
     t = now()
     inc["source_hash"], inc["lines"], inc["fetched_at"] = sha(text), line_hashes(text), t.isoformat()
     try:
@@ -294,7 +294,7 @@ def tier(inc: dict, today: date) -> str:
 def watch_urls(inc: dict, services: dict) -> list[str]:
     """事案ごとの見張り先：最初の発表・専用ページ（申請ページなど、公式ドメインのものだけ）。
     会社のお知らせ一覧は collect が読み、新しい発表は同じ会社の事案の続きとして扱う。"""
-    urls = [inc["url"]]
+    urls = [inc["url"], *[u for u in inc.get("extra_urls") or [] if verify.domain_ok(u, services[inc["service_id"]]["domains"])]]
     app = (inc.get("record") or {}).get("application_url")
     if app and verify.domain_ok(app, services[inc["service_id"]]["domains"]) and app not in urls:
         urls.append(app)
@@ -304,6 +304,36 @@ def watch_urls(inc: dict, services: dict) -> list[str]:
 def fetch_all(inc: dict, services: dict) -> str:
     """見張り先（最初の発表＋専用ページ）をつないだ文。読み取りの根拠もこの中で確かめる。"""
     return "\n".join(fetch_text(u) for u in watch_urls(inc, services))
+
+
+def first_text(inc: dict) -> str:
+    """新しい事案の本文。直接読めないとき（403・JavaScript 表示など）は、確かめたときの検索結果の引用を使う。"""
+    try:
+        text = fetch_text(inc["url"])
+    except Exception:
+        if inc.get("evidence_text"):
+            return inc["evidence_text"]
+        raise
+    if official.flat_len(text) < official.MIN_CHARS and inc.get("evidence_text"):
+        return inc["evidence_text"]
+    return text
+
+
+FOLLOW_EVERY = timedelta(hours=2)
+
+
+def follow_reports(inc: dict, services: dict, t: datetime) -> None:
+    """「第◯報」の事案は、同じお知らせ一覧を2時間に1回見て、新しい報が出たら見張り先に足す（次の取得で読み直される）。"""
+    if not (inc.get("report_no") or official.report_no(inc.get("title") or "")):
+        return
+    if inc.get("lists_checked", "") > (t - FOLLOW_EVERY).isoformat():
+        return
+    inc["lists_checked"] = t.isoformat()
+    try:
+        if official.add_reports(inc, official.new_reports(polite(), inc, services)):
+            inc["source_hash"] = None            # 足した報の本文を次の取得で読み直す
+    except Exception as e:
+        log_event("follow_reports_error", incident=inc["id"], error=str(e)[:200])
 
 
 def money_words_added(lines: list[str]) -> bool:
@@ -340,7 +370,15 @@ def watch(inc: dict, services: dict, t: datetime, call=None) -> None:
     「受付中」の更新日だけ変える。増えていれば、変わった部分だけを読み直す（next-batch.md 追加 D の3）。"""
     call = call or ai.call
     inc["last_check"] = t.isoformat()
-    text = fetch_all(inc, services)
+    follow_reports(inc, services, t)
+    try:
+        text = fetch_all(inc, services)
+    except Exception as e:
+        if inc.get("verified_by") in (verify.METHOD_SEARCH, verify.METHOD_OPERATOR):
+            # 公式ページを直接読めない事案（検索結果・運営者の確認で確かめたもの）：失敗として数えず、一覧の見張りで続報を拾う
+            inc["unreadable"] = official.fetch_reason(e)
+            return
+        raise
     h = sha(text)
     due_money = inc.get("money_pending") and any(x <= t.isoformat() for x in inc.get("money_retry") or [])
     if h == inc.get("source_hash"):
@@ -535,6 +573,12 @@ def main() -> int:
             attach_parent(incidents[iid], incidents, t.date())
     except Exception as e:
         log_event("error", stage="confirm", error=str(e)[:300])
+        traceback.print_exc()
+    try:
+        for iid in official.process_pending(p, services, incidents, t):   # 公式発表を確認中の事案を、決まった時刻に確かめ直す
+            attach_parent(incidents[iid], incidents, t.date())
+    except Exception as e:
+        log_event("error", stage="pending_official", error=str(e)[:300])
         traceback.print_exc()
     try:
         coverage.weekly(t)                            # 週1回：カバー率と取りこぼし候補の再確認（A の9）
