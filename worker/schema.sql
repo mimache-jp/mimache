@@ -203,3 +203,12 @@ CREATE TABLE IF NOT EXISTS stripe_events (
   type TEXT NOT NULL,
   at TEXT NOT NULL
 );
+
+-- 解約理由（LINE の確認画面で選ばれたもの。任意）。だれの理由かは残さない
+CREATE TABLE IF NOT EXISTS cancel_reasons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  month TEXT NOT NULL,                    -- YYYY-MM（JST）
+  reason TEXT NOT NULL,                   -- worker/src/portal.js の CANCEL_REASONS の key
+  cycle TEXT                              -- monthly / annual
+);

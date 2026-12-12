@@ -127,7 +127,7 @@ export async function answerMenu(env, uid, raw) {
     await menu("cancel");
     const u = await env.DB.prepare("SELECT plan, stripe_customer FROM users WHERE user_id = ?").bind(uid).first();
     if (!u || u.plan !== "paid" || !u.stripe_customer) return one(`${NO_CONTRACT}無料版は、解約の手続きなしでお使いいただけます。`, true);
-    return one(`解約・お支払い方法の変更はこちらから、いつでもできます（メールアドレスやパスワードの入力は要りません）：${portal}`, true);
+    return one(`解約・お支払い方法の変更はこちらから、いつでもできます。確認の画面を1つ見たあと、Stripe の手続きの画面が開きます（メールアドレスやパスワードの入力は要りません）：${portal}`, true);
   }
   if (t.includes("サービス")) {
     await menu("services");

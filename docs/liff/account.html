@@ -7,61 +7,145 @@
 <title>解約・お支払い方法の変更｜みまチェ</title>
 <style>
 body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
-main{max-width:480px;margin:0 auto;padding:16px}
+main{max-width:480px;margin:0 auto;padding:16px 16px 120px}
 h1{font-size:19px;margin:8px 0 4px}
-.box{background:#fff;border-radius:12px;padding:14px 16px;margin:12px 0;line-height:1.7;font-size:15px}
+h2{font-size:15px;margin:18px 0 6px}
+.box{background:#fff;border-radius:12px;padding:12px 14px;line-height:1.7;font-size:15px}
 .note{font-size:13px;color:#4d615c;line-height:1.6}
-button{width:100%;min-height:50px;border:none;border-radius:25px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:10px 0 6px}
-button[hidden]{display:none}
+.reasons{display:flex;flex-wrap:wrap;gap:8px}
+.reasons label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;background:#fff;border:2px solid #d9e1df;border-radius:22px;font-size:14px}
+.reasons label:has(input:checked){border-color:#1f6f5c;background:#e7f1ee}
+.reasons input{width:18px;height:18px;margin:0}
+button{width:100%;min-height:50px;border-radius:25px;font-size:16px;font-weight:700;font-family:inherit}
+.sub{background:#fff;color:#1f6f5c;border:2px solid #1f6f5c;margin:8px 0 4px}
+.go{background:#1f6f5c;color:#fff;border:none}
+button:disabled{opacity:.55}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #d9e1df;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.bar div{max-width:480px;margin:0 auto}
+.bar .note{margin:6px 0 0;text-align:center}
+[hidden]{display:none!important}
 a{color:#1f6f5c}
 </style>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
 <main>
-  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（Stripe への移動はしません）</p>
+  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（ダミーの契約。Stripe への移動や理由の保存はしません）</p>
   <h1>解約・お支払い方法の変更</h1>
   <div class="box" id="msg" role="status">LINE のログインを確認しています…</div>
-  <button id="retry" hidden>もう一度開く</button>
-  <p class="note">LINE のログインで本人を確かめてから、Stripe の手続きの画面を開きます。メールアドレスやパスワード、カード番号をここでお聞きすることはありません。解約しても、支払い済みの期間の終わりまで使えます（日割り・月割りの返金はありません）。</p>
-  <p class="note"><a href="/legal/terms.html">利用規約</a>・<a href="/legal/tokushoho.html">特定商取引法に基づく表記</a></p>
-</main>
-<script>
-// 設定は /config.json（元は config/public.json）。Stripe の画面の URL は、本人確認のあと Worker が作る（/api/portal）
-const msg = document.getElementById("msg"), retry = document.getElementById("retry");
-const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
 
-async function open(idToken) {
-  retry.hidden = true;
-  msg.textContent = "Stripe の手続きの画面を用意しています…";
-  try {
-    const r = await fetch("/api/portal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
-    const out = await r.json().catch(() => ({}));
-    if (r.ok && out.url) { msg.textContent = "Stripe の画面を開いています…"; location.replace(out.url); return; }
-    msg.textContent = out.message || "手続きの画面を開けませんでした。時間をおいてもう一度お試しください。";
-    if (r.status >= 500) retry.hidden = false;
-  } catch (e) {
-    msg.textContent = "通信できませんでした。時間をおいてもう一度お試しください。";
-    retry.hidden = false;
+  <div id="detail" hidden>
+    <h2>申請期限が近いお知らせ</h2>
+    <div class="box" id="deadlines"></div>
+
+    <h2>ほかの選択肢</h2>
+    <div class="box">
+      <div id="annualBox" hidden>
+        <b>年払い（年3,000円・税込）に切り替える</b>
+        <p class="note" style="margin:4px 0 0">切り替えの金額と請求日は、次の Stripe の画面に表示されます。そこで確定するまで切り替わりません。</p>
+        <button class="sub" id="annual">年払いに切り替える</button>
+      </div>
+      <b>無料版に戻る</b>
+      <p class="note" id="freeNote" style="margin:4px 0 0"></p>
+    </div>
+
+    <h2>解約の理由（任意・1つ選べます）</h2>
+    <div class="reasons" id="reasons" role="radiogroup" aria-label="解約の理由"></div>
+    <p class="note">選ばなくても手続きに進めます。理由は、だれが選んだかが分からない形で集計し、サービスの改善に使います。</p>
+
+    <p class="note">メールアドレスやパスワード、カード番号をここでお聞きすることはありません。<a href="/legal/terms.html">利用規約</a>・<a href="/legal/tokushoho.html">特定商取引法に基づく表記</a></p>
+  </div>
+</main>
+
+<div class="bar" id="bar" hidden><div>
+  <button class="go" id="go">解約手続きへ進む</button>
+  <p class="note" id="goNote"></p>
+</div></div>
+
+<script>
+// 設定は /config.json（元は config/public.json）。内容は /api/account、Stripe の画面の URL は /api/portal（本人確認のあと Worker が作る）
+const $ = (id) => document.getElementById(id);
+const PARAMS = new URLSearchParams(location.search);
+const PREVIEW = PARAMS.get("preview") === "1";
+const fmt = (s) => { const d = new Date(s.length === 10 ? `${s}T00:00:00+09:00` : s); const j = new Date(d.getTime() + 9 * 3600e3); return `${j.getUTCFullYear()}年${j.getUTCMonth() + 1}月${j.getUTCDate()}日`; };
+let idToken = "", info = null, busy = false;
+
+function render() {
+  const end = info.period_end ? fmt(info.period_end) : "支払い済みの期間の終わり";
+  const kind = info.cycle === "annual" ? "年払い（年3,000円・税込）" : "月払い（月300円・税込）";
+  $("msg").textContent = info.cancel_scheduled
+    ? `解約の手続き済みです。${end}まで使え、そのあとは無料版に戻ります。`
+    : info.status === "trialing"
+      ? `いまのご契約：${kind}。無料期間中です（${end}まで）。それまでに解約すれば料金はかかりません。`
+      : `いまのご契約：${kind}。次の更新日は${end}です。`;
+  const d = info.deadlines || { count: 0 };
+  $("deadlines").textContent = d.count
+    ? `登録中のサービスで、申請期限が${d.days}日以内の見舞金・補償の発表が${d.count}件あります。いちばん近いもの：${d.next.name}（期限 ${fmt(d.next.deadline)}）。申請は各社の公式の案内から行えます。`
+    : `登録中のサービスで、申請期限が${d.days || 30}日以内の見舞金・補償の発表はありません。`;
+  $("annualBox").hidden = !info.can_switch_annual;
+  $("freeNote").textContent = `解約すると、${end}のあとは無料版に戻ります。登録したサービスと LINE の友だち登録はそのまま残り、無料版のお知らせは引き続き届きます。期間の途中の日割り・月割りの返金はありません。`;
+  $("reasons").innerHTML = "";
+  for (const r of info.reasons || []) {
+    const l = document.createElement("label");
+    const i = Object.assign(document.createElement("input"), { type: "radio", name: "reason", value: r.key });
+    l.append(i, document.createTextNode(r.label));
+    $("reasons").append(l);
   }
+  if (info.cancel_scheduled) {
+    $("go").textContent = "手続きの画面を開く";
+    $("goNote").textContent = "解約の取り消しやお支払い方法の変更ができます。";
+  } else {
+    $("go").textContent = "解約手続きへ進む";
+    $("goNote").textContent = `次の Stripe の画面で解約を確定すると、${end}で終了します。`;
+  }
+  $("detail").hidden = false;
+  $("bar").hidden = false;
 }
+
+async function openPortal(flow) {
+  if (busy) return;
+  const reason = (document.querySelector("input[name=reason]:checked") || {}).value || "";
+  if (PREVIEW) { $("msg").textContent = `（プレビュー）ここで Stripe の画面（${flow === "annual" ? "年払いへの切り替え" : "解約"}）を開きます。`; return; }
+  busy = true; $("go").disabled = true; $("annual").disabled = true;
+  try {
+    const r = await fetch("/api/portal", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idToken, flow, reason: flow === "cancel" ? reason : "" }) });
+    const out = await r.json().catch(() => ({}));
+    if (r.ok && out.url) { location.replace(out.url); return; }
+    $("msg").textContent = out.message || "手続きの画面を開けませんでした。時間をおいてもう一度お試しください。";
+  } catch (e) {
+    $("msg").textContent = "通信できませんでした。時間をおいてもう一度お試しください。";
+  }
+  busy = false; $("go").disabled = false; $("annual").disabled = false;
+  window.scrollTo(0, 0);
+}
+$("go").addEventListener("click", () => openPortal(info && info.cancel_scheduled ? "manage" : "cancel"));
+$("annual").addEventListener("click", () => openPortal("annual"));
 
 (async () => {
   if (PREVIEW) {
-    document.getElementById("preview").hidden = false;
-    msg.textContent = "（プレビュー）ここで本人確認のあと、Stripe の手続きの画面へ移ります。";
+    $("preview").hidden = false;
+    const monthly = PARAMS.get("cycle") !== "annual";
+    info = { contract: true, cycle: monthly ? "monthly" : "annual", status: PARAMS.get("status") || "active", period_end: "2027-01-15T08:00:00Z",
+      cancel_scheduled: PARAMS.get("scheduled") === "1", can_switch_annual: monthly && PARAMS.get("scheduled") !== "1",
+      deadlines: { count: 2, days: 30, next: { name: "サンプル社", deadline: "2027-01-10" } },
+      reasons: ["料金が合わない", "お知らせが少ない", "お知らせが多い", "無料版で足りる", "ほかの方法で調べる", "しばらく使わない", "その他"].map((label, i) => ({ key: `k${i}`, label })) };
+    render();
     return;
   }
   try {
     const config = await (await fetch("/config.json")).json();
     await liff.init({ liffId: config.liff_id });
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-    const idToken = liff.getIDToken() || "";
-    if (!idToken) { msg.textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。"; return; }
-    retry.addEventListener("click", () => open(idToken));
-    await open(idToken);
+    idToken = liff.getIDToken() || "";
+    if (!idToken) { $("msg").textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。"; return; }
+    const r = await fetch("/api/account", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || !out.contract) { $("msg").textContent = out.message || "みまもりプランの契約がありません。"; return; }
+    info = out;
+    render();
   } catch (e) {
-    msg.textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。";
+    $("msg").textContent = "LINE の中で開いてください（メニューの「解約」から開けます）。";
   }
 })();
 </script>

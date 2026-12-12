@@ -7,6 +7,7 @@ import { D1_LIMITS } from "./usage.js";
 import { lineSummary } from "./lineplan.js";
 import { config } from "./config.js";
 import { publicServices } from "./public.js";
+import { cancelReasonCounts } from "./portal.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
 export const LINK_MINUTES = 10;
@@ -55,7 +56,7 @@ export async function loadDashboard(env, now = new Date()) {
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
   const pipelineLast = await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value");
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast };
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now) };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -181,6 +182,7 @@ ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
 <div class="two">${barList("年代", breakdown.age)}${barList("性別", breakdown.gender)}</div>
 ${cohortTable(d.cohorts)}
+${barList("解約理由（直近12か月・解約手続きへ進んだ人が選んだもの）", d.cancelReasons)}
 ${barList("よく登録されるサービス 上位20", Object.fromEntries(Object.entries(breakdown.services || {}).map(([k, v]) => [names[k] || k, v])), 20)}
 <p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a><br>
 巡回の最後の成功：${esc(d.pipelineLast ? new Date(Date.parse(d.pipelineLast) + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + "（JST）" : "まだありません")}（6時間止まると LINE に通知）<br>

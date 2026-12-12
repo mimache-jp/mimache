@@ -28,8 +28,6 @@ TAG = "mimache"  # 作ったものの metadata に付ける印（見つけるの
 
 EVENTS = ["checkout.session.completed", "customer.subscription.updated", "customer.subscription.deleted",
           "invoice.paid", "charge.refunded"]
-CANCEL_REASONS = ["too_expensive", "missing_features", "switched_service", "unused", "customer_service",
-                  "too_complex", "low_quality", "other"]
 PLANS = {"monthly": ("month", "price_monthly"), "annual": ("year", "price_annual")}
 
 
@@ -117,8 +115,11 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
     portal_params = {
         "business_profile": {"privacy_policy_url": f"{site}/legal/privacy.html", "terms_of_service_url": f"{site}/legal/terms.html"},
         "features": {
-            "subscription_cancel": {"enabled": True, "mode": "at_period_end",
-                                    "cancellation_reason": {"enabled": True, "options": CANCEL_REASONS}},
+            # 解約理由は LINE の確認画面（account.html）で任意で聞くので、ここでは聞かない（二度聞かない）
+            "subscription_cancel": {"enabled": True, "mode": "at_period_end", "cancellation_reason": {"enabled": False}},
+            # 月払いから年払いへの切り替え（確認画面から開く。月払いの残りは差し引いて、その場で請求）
+            "subscription_update": {"enabled": True, "default_allowed_updates": ["price"], "proration_behavior": "always_invoice",
+                                    "products": [{"product": product["id"], "prices": [price_ids["monthly"], price_ids["annual"]]}]},
             "payment_method_update": {"enabled": True},
             "invoice_history": {"enabled": True},
         },

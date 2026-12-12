@@ -60,7 +60,11 @@ class StripeSetupTest(unittest.TestCase):
         monthly = next(p for p in prices if p["metadata"]["mimache"] == "monthly")
         self.assertEqual(r1["price_monthly"], monthly["id"])
         portal = f.objs["/billing_portal/configurations"][0]
-        self.assertTrue(portal["features"]["subscription_cancel"]["cancellation_reason"]["enabled"])
+        self.assertFalse(portal["features"]["subscription_cancel"]["cancellation_reason"]["enabled"])  # 理由は LINE で聞く
+        self.assertEqual(portal["features"]["subscription_cancel"]["mode"], "at_period_end")
+        upd = portal["features"]["subscription_update"]
+        self.assertTrue(upd["enabled"])
+        self.assertEqual(upd["products"][0]["prices"], [r1["price_monthly"], r1["price_annual"]])
         hook = f.objs["/webhook_endpoints"][0]
         self.assertEqual(hook["url"], "https://w.example/stripe/webhook")
         self.assertEqual(set(hook["enabled_events"]), set(s.EVENTS))
