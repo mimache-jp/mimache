@@ -174,3 +174,15 @@ CREATE TABLE IF NOT EXISTS outbox (
   sent_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, user_id, priority);
+
+-- A14：巡回の状態（公開リポジトリに置かない）と、速報アーカイブのページ（公式発表の事実だけ）
+CREATE TABLE IF NOT EXISTS pipeline_state (
+  name TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS archive_pages (
+  path TEXT PRIMARY KEY,
+  html TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

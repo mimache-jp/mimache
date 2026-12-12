@@ -54,7 +54,8 @@ export async function loadDashboard(env, now = new Date()) {
   const pm = prevMonth(month);
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr) };
+  const pipelineLast = await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value");
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -182,6 +183,7 @@ ${barList("獲得経路別の人数", breakdown.source)}
 ${cohortTable(d.cohorts)}
 ${barList("よく登録されるサービス 上位20", Object.fromEntries(Object.entries(breakdown.services || {}).map(([k, v]) => [names[k] || k, v])), 20)}
 <p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a><br>
+巡回の最後の成功：${esc(d.pipelineLast ? new Date(Date.parse(d.pipelineLast) + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + "（JST）" : "まだありません")}（6時間止まると LINE に通知）<br>
 D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割で LINE に通知）<br>
 このページのURLは発行から${LINK_MINUTES}分で使えなくなります。LINE で「ダッシュボード」と送ると新しいURLが届きます。</p>
 </main></body></html>`;

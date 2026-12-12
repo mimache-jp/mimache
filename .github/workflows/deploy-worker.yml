@@ -60,8 +60,9 @@ jobs:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
-          for name in LINE_CHANNEL_SECRET LINE_CHANNEL_TOKEN LINE_LOGIN_CHANNEL_ID DELIVER_TOKEN OPERATOR_USER_ID STRIPE_SECRET_KEY STRIPE_TEST_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+          for name in LINE_CHANNEL_SECRET LINE_CHANNEL_TOKEN LINE_LOGIN_CHANNEL_ID DELIVER_TOKEN OPERATOR_USER_ID STRIPE_SECRET_KEY STRIPE_TEST_SECRET_KEY STRIPE_WEBHOOK_SECRET GH_DISPATCH_TOKEN; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" > /dev/null

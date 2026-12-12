@@ -1,0 +1,67 @@
+name: pipeline
+# 公式発表の巡回（30分ごと）と月報（毎月1日）。
+# ふだんは Cloudflare Worker の Cron が workflow_dispatch で起動する（公開リポジトリは60日コミットがないと schedule が止まるため）。
+# 下の schedule は予備。状態（state/）と速報アーカイブは Worker（D1）に預け、リポジトリにはコミットしない。
+# DRY_RUN（リポジトリの Variables）が "0" でない限り、LINE への配信も SNS への投稿もしない。
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "run（巡回）／ report（月報）"
+        type: choice
+        options: [run, report]
+        default: run
+  schedule:
+    - cron: "41 */3 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      X_API_KEY: ${{ secrets.X_API_KEY }}
+      X_API_SECRET: ${{ secrets.X_API_SECRET }}
+      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+      X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+      TASK: ${{ inputs.task || 'run' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ready?
+        id: ready
+        run: |
+          # 準備前（鍵が未設定）は何もしない。README の手作業を済ませると動き出す
+          if [ -z "$DELIVER_TOKEN" ] || { [ "$TASK" = "run" ] && [ -z "$ANTHROPIC_API_KEY" ]; }; then
+            echo "準備前のため実行しません（DELIVER_TOKEN・ANTHROPIC_API_KEY を scripts/secrets.ps1 で入れてください）"
+            echo "go=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: pull state
+        id: pull
+        if: steps.ready.outputs.go == '1'
+        run: |
+          echo "SINCE=$(date +%s)" >> "$GITHUB_ENV"
+          python -m pipeline.state_sync pull
+      - name: run
+        if: steps.ready.outputs.go == '1' && env.TASK == 'run'
+        run: python -m pipeline.run
+      - name: report
+        if: steps.ready.outputs.go == '1' && env.TASK == 'report'
+        run: python -m pipeline.report
+      - name: push state
+        # 巡回が途中で失敗しても、送った記録を失わないように必ず預ける（取得に失敗したときは上書きしない）
+        if: always() && steps.pull.outcome == 'success' && env.TASK == 'run'
+        run: python -m pipeline.state_sync push --since "$SINCE"
+      - name: heartbeat
+        if: steps.ready.outputs.go == '1'
+        run: python -m pipeline.state_sync heartbeat --task "$TASK"

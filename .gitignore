@@ -11,3 +11,5 @@ backups/
 node_modules/
 __pycache__/
 *.pyc
+state/
+docs/incidents/

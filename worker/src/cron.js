@@ -8,6 +8,7 @@ import { monthlySummary } from "./admin.js";
 import { shutdownEve } from "./shutdown.js";
 import { flushOutbox, pruneOutbox } from "./outbox.js";
 import { monthlyPlanCheck } from "./lineplan.js";
+import { dispatch, every30 } from "./pipeline.js";
 
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
@@ -56,9 +57,11 @@ export async function scheduled(event, env) {
     const now = new Date(event.scheduledTime);
     await shutdownEve(env, now);
     await monthlyPlanCheck(env, now);
+    if (jstDate(now).endsWith("-01")) await dispatch(env, "report");   // 月報（pipeline/report.py）
     return monthlyReport(env, now);
   }
   if (event.cron === "0 10 * * *") return flushOutbox(env, new Date(event.scheduledTime));
+  if (event.cron === "*/30 * * * *") return every30(env, new Date(event.scheduledTime));
 }
 
 // 開業届と青色申告の検討を知らせる（1回だけ）
