@@ -81,7 +81,7 @@ export async function dispatchWorkflow(env, file, inputs = {}) {
 // それ以外は30分ごと（:00 と :30）に起動する。あわせて「止まっています」の見張りと通知
 export async function every10(env, now = new Date(), fetcher = fetch) {
   let feeds = { checked: 0, hits: [] };
-  try { feeds = await watchFeeds(env, fetcher); } catch (e) { console.error("watchFeeds", e); }
+  try { feeds = await watchFeeds(env, fetcher, now); } catch (e) { console.error("watchFeeds", e); }
   const slot = now.getUTCMinutes() % 30 < 10;
   let d = null;
   if (feeds.hits.length) {

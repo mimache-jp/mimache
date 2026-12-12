@@ -153,11 +153,13 @@ test("D の8：登録された会社の一覧を条件つき GET で見て、新
   assert.equal(r.dispatch, null);                                           // :10 は30分の起動ではない
   page = '<a href="/n/3">不正アクセスによるお客様情報の流出について</a>' + page;
   r = await every10(env, at(20), fetcher);
+  assert.equal(r.feeds.hits, 0);                                            // 同じ URL は30分あける
+  r = await every10(env, at(41), fetcher);
   assert.equal(r.feeds.hits, 1);
   assert.deepEqual(r.dispatch, { ok: true });
   assert.ok(calls.some((c) => c.url.endsWith("/pipeline.yml/dispatches")));
   assert.match(calls.find((c) => !c.url.includes("api.github.com")).headers["user-agent"], /^mimache-bot\//);   // ブラウザを名乗らない
-  r = await every10(env, at(30), fetcher);
+  r = await every10(env, at(90), fetcher);
   assert.equal(r.feeds.hits, 0);                                            // 変わっていなければ 304
   assert.ok(calls.some((c) => c.headers["if-none-match"] === "v2"));
   assert.deepEqual(r.dispatch, { ok: true });                               // :30 → 30分ごとの起動
@@ -182,4 +184,21 @@ test("本番での試験：夜間でも30分ごとに再通知、巡回の報告
   assert.equal(sent.filter((s) => /【みまチェ】止まっています/.test(JSON.stringify(s))).length, 2);   // 止まった
   const log = JSON.parse(await env.DB.prepare("SELECT value FROM settings WHERE key = 'stop_drill_log'").first("value"));
   assert.deepEqual(log.map((x) => x.kind), ["first", "repeat", "resolved"]);
+});
+
+test("見張りの間隔：services.json の会社はすべて見る。1回の実行で同じサイトは1回だけ、同じ URL は30分あける", async () => {
+  const { env } = setup();
+  const { watchFeeds, watchUrls, MAX_FEEDS } = await import("../src/watch.js");
+  const urls = await watchUrls(env);
+  assert.ok(urls.length > MAX_FEEDS);                                        // 登録がなくても見る
+  const got = [];
+  const fetcher = async (url) => { got.push(new URL(String(url)).hostname); return new Response("<a>お知らせの一覧です</a>", { status: 200 }); };
+  const t = (m) => new Date(Date.UTC(2026, 11, 12, 1, m));
+  await watchFeeds(env, fetcher, t(0));
+  assert.equal(new Set(got).size, got.length);                               // 同じサイトは1回だけ
+  assert.ok(got.length <= MAX_FEEDS);
+  const first = [...got];
+  got.length = 0;
+  await watchFeeds(env, fetcher, t(10));
+  assert.equal(got.filter((h) => first.includes(h) && urls.filter((u) => new URL(u).hostname === h).length === 1).length, 0);   // 30分以内はもう一度読まない
 });
