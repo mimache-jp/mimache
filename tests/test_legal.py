@@ -75,7 +75,7 @@ class LegalPagesTest(unittest.TestCase):
         privacy = (DOCS / "legal" / "privacy.html").read_text(encoding="utf-8")
         self.assertEqual(privacy.count("<table>"), 2)
         toku = (DOCS / "legal" / "tokushoho.html").read_text(encoding="utf-8")
-        self.assertEqual(toku.count("<tr>"), 18)  # 見出し行＋17項目
+        self.assertEqual(toku.count("<tr>"), 16)  # 見出し行＋15項目
 
 
 class ConsistencyTest(unittest.TestCase):
