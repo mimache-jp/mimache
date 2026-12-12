@@ -31,7 +31,7 @@ test("A の1・2：関係するサービスを登録している人に届き、�
   await user(env, "other"); await reg(env, "other", "au");
   const r = await (await route(post("/api/deliver", flash(), auth), env)).json();
   assert.equal(r.free, 1);
-  assert.deepEqual(multicastTo(sent), ["card"]);
+  assert.deepEqual((await env.DB.prepare("SELECT user_id FROM outbox").all()).results.map((x) => x.user_id), ["card"]);   // 無料版は19時のまとめ送り
   const links = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = 'inc1' ORDER BY service_id").all()).results.map((x) => x.service_id);
   assert.deepEqual(links, ["rakuten-card", "rakuten-ichiba"]);
   const ev = await env.DB.prepare("SELECT * FROM incident_evidence WHERE incident_id = 'inc1'").first();

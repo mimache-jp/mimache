@@ -49,7 +49,8 @@ test("初めての申込みは14日の無料期間つき、test では規約の�
   const sessions = stripeFake();
   await reg(env, "U1");
   const st = await (await route(post("/api/plan", { idToken: "U1" }), env)).json();
-  assert.deepEqual(st, { trial: true, paid: false, minor: false });
+  assert.deepEqual({ ...st, status: undefined }, { trial: true, paid: false, minor: false, status: undefined });
+  assert.deepEqual(Object.keys(st.status).sort(), ["apply", "services", "show_total", "total"]);   // 比較の上に出す数字だけ（追加 B の5）
   const r = await checkout(env, "U1", { trial: true });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).url, "https://checkout.stripe.com/c/pay/cs_test_1");

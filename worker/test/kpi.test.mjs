@@ -21,7 +21,8 @@ test("操作がすべて日時つきで1行ずつ残る", async () => {
   await route(post("/api/event", { idToken: "U1", type: "checkout", plan: "annual" }), env);
   assert.equal((await route(post("/api/event", { idToken: "U1", type: "hack" }), env)).status, 400);
   const types = (await env.DB.prepare("SELECT type FROM events ORDER BY id").all()).results.map((r) => r.type);
-  assert.deepEqual(types, ["form_open", "register", "service_add", "service_add", "register", "service_remove", "plan_open", "checkout_click"]);
+  assert.deepEqual(types.filter((t) => !["status_view", "upsell_show"].includes(t)), ["form_open", "register", "service_add", "service_add", "register", "service_remove", "plan_open", "checkout_click"]);
+  assert.ok(types.includes("status_view"));                                    // 登録の完了画面で「あなたの状況」を見た（追加 B の7）
   const at = await env.DB.prepare("SELECT at FROM events LIMIT 1").first("at");
   assert.match(at, /^\d{4}-\d\d-\d\dT/);
 });
