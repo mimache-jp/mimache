@@ -164,7 +164,8 @@ def domains_from_search(company: str, res: dict, aliases: list[str] | None = Non
     return [d for d, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2 or d in exact][:1]
 
 
-DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。必ずウェブ検索を1回使い、組織名で検索してください。返事は「見つかった」か「見つからない」だけで構いません。"""
+DOMAIN_SEARCH_SYSTEM = """あなたは、ある組織の公式サイトを探す係です。
+必ずウェブ検索を使い（最大2回。組織名・サービス名で）、指定された組織の公式サイトを探してください。見つかったら、公式サイトのページを検索結果から引用して短く答えてください。見つからなければ「見つからない」とだけ答えてください。"""
 
 
 def resolve_domains(company: str, aliases: list[str], services: dict, incidents: dict | None = None,
@@ -203,11 +204,11 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
     if ai.searches_left() <= 0:
         return {}
     call = call or ai.call
-    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1}]
+    tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 2}]
     names = "・".join([company, *(aliases or [])][:3])
-    user = f"組織名：{names}\n検索語（このまま1回だけ検索してください）：{company} 公式サイト"
+    user = f"組織名：{names}"
     # effort が low だと検索を省くことがある。検索を強制する指定（tool_choice）を付けると、Haiku が検索語を誤った形で送った（2026-12-13 の診断）
-    res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools, effort="medium")
+    res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=600, tools=tools, effort="medium")
     LAST["domain_results"] = len(verify.search_result_urls(res))
     LAST["domain_query"] = [json.dumps(b.get("input"), ensure_ascii=False)[:80] for b in res.get("content") or [] if b.get("type") == "server_tool_use"]
     LAST["domain_debug"] = [b.get("type") + (":" + str((b.get("content") or {}).get("error_code")) if isinstance(b.get("content"), dict) else "")
