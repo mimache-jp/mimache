@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from . import verify
@@ -105,7 +106,16 @@ def x_post(service_name: str, rec: dict) -> str:
 def lint(*texts: str) -> list[str]:
     """配信前の最終点検。禁止語があれば配信しない（決まった注意書きの文は除いて調べる）。"""
     cleaned = [t.replace(NO_JUDGE, "").replace(NOT_GUARANTEED, "") for t in texts]
-    return verify.banned_words_in(*cleaned)
+    return verify.banned_words_in(*cleaned) + message_banned(*cleaned)
+
+
+# next-batch.md 追加 B の2：利用者に送る文面で使ってはいけない言葉（「取得する」などの「得する」は除く）
+MESSAGE_BANNED = re.compile(r"もらえる|もらえます|稼げる|(?<![取獲習納])得する|[0-9０-９,，]*円ゲット|あなたは対象|見舞金が出るかも|出る可能性"
+                            r"|損をします|今すぐ|急いで|見逃すと損")
+
+
+def message_banned(*texts: str) -> list[str]:
+    return sorted({m.group(0) for t in texts for m in MESSAGE_BANNED.finditer(t or "")})
 
 
 # ---- 全員へのお知らせ（運営者の変更・サービス終了）。scripts/ から使う ----
@@ -131,7 +141,7 @@ def shutdown_notice(end_date: str, free_stop: str, contact: str) -> str:
             f"・有料プランの方：お支払い済みの期間の終わりまで、これまでどおりお知らせを受け取れます。\n"
             f"・無料版の方：お知らせは {jp_date(free_stop)} まで続けます。\n"
             "・無料期間中の方：料金は請求されず、無料期間の終わりで終了します。\n"
-            "登録の情報は、プライバシーポリシーに書いた期間のあとに削除します。今すぐ削除したい場合は「データ削除」と送ってください。\n"
+            "登録の情報は、プライバシーポリシーに書いた期間のあとに削除します。すぐに削除したい場合は「データ削除」と送ってください。\n"
             f"これまでご利用いただき、ありがとうございました。お問い合わせ：{contact}")
 
 

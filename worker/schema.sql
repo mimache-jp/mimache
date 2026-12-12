@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS incidents (
   amount_text TEXT,                       -- 額の書き方（例：500円分のQUOカード）
   app_required INTEGER,                   -- 申請が必要か（1／0／不明は NULL）
   money_pending INTEGER NOT NULL DEFAULT 0, -- 金額・手続きを確認中
-  ended INTEGER NOT NULL DEFAULT 0        -- 受付終了・撤回
+  ended INTEGER NOT NULL DEFAULT 0,       -- 受付終了・撤回
+  conditions INTEGER NOT NULL DEFAULT 0   -- 対象の条件がある（「あなたの状況」の「対象条件あり」）
 );
 
 -- 1つの事案に関係するサービス（委託先経由・グループのブランド。next-batch.md 追加 A の1・2）
@@ -98,6 +99,14 @@ CREATE TABLE IF NOT EXISTS stop_history (
   since TEXT NOT NULL,
   resolved_at TEXT NOT NULL,
   notices INTEGER NOT NULL DEFAULT 0
+);
+
+-- 有料への案内を出した記録（追加 B の4：同じ種類は30日に1回まで）。「データ削除」で消す
+CREATE TABLE IF NOT EXISTS upsells (
+  user_id TEXT NOT NULL,
+  type TEXT NOT NULL,                     -- status_first・apply_needed・no_comp・limit5・flash_cap
+  shown_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, type)
 );
 
 -- 一覧にないサービスとして入力された名前（追加 A の4）。だれが入れたかは残さない

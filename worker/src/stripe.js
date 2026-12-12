@@ -4,6 +4,7 @@
 //  - 回数や金額を足すもの（invoice.paid、charge.refunded）は、処理済みのイベントIDを stripe_events に残して二重に数えない
 //  - Stripe への問い合わせに失敗したときは 500 を返し、Stripe に再送させる（失敗を 200 で握りつぶさない）
 import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
+import { attributeSignup } from "./upsell.js";
 import { config } from "./config.js";
 import { recordTrial, stripeSecret } from "./checkout.js";
 
@@ -126,6 +127,7 @@ async function setPlan(env, uid, customer, sub) {
     active ? 1 : 0, now, active ? 0 : 1, now, uid).run();
   if (before.plan !== "paid" && active) {
     await logEvent(env, uid, sub.status === "trialing" ? "trial_start" : "paid_start", { cycle });
+    await attributeSignup(env, uid);
   }
   return true;
 }

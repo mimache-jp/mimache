@@ -2,7 +2,9 @@
 import { json, logEvent, nowIso, verifyIdToken } from "./util.js";
 import { saveStage2, stage1Statements, survey, validStage1 } from "./survey.js";
 import { matchService, normName } from "./public.js";
-import { ongoingFor } from "./status.js";
+import { NO_COMP_TEXT, ongoingFor, STATUS_NOTE, statusCard } from "./status.js";
+import { maybeUpsell } from "./upsell.js";
+import { config } from "./config.js";
 
 const UNDERAGE_MESSAGE = "みまチェは16歳以上の方がご利用いただけます。";
 const PAGE_EVENTS = { plan: "plan_open", checkout: "checkout_click" };
@@ -26,6 +28,7 @@ export async function me(req, env) {
     minor: !!(user && user.age_band === survey.minor),
     plan: (user && user.plan) || "free",
     services: svc.results.map((r) => r.service_id),
+    limit: config.free_service_limit || 5,
   });
 }
 
@@ -68,6 +71,15 @@ export async function register(req, env) {
     else candidates.push(name);
   }
   const clean = picked;
+  // 無料版は5件まで（追加 B の3）。すでに5件を超えている人は、件数を増やさなければそのまま残す
+  const plan = (await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first("plan")) || "free";
+  const limit = config.free_service_limit || 5;
+  const had = (await env.DB.prepare("SELECT COUNT(*) n FROM user_services WHERE user_id = ?").bind(uid).first("n")) || 0;
+  if (plan !== "paid" && clean.length > Math.max(limit, had)) {
+    await logEvent(env, uid, "service_limit_hit", { tried: clean.length });
+    return json({ error: "limit", limit, message: `無料版は${limit}件までです。みまもりプランなら無制限に登録できます。` }, 409);
+  }
+
 
   const before = (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
   const stmts = [
@@ -98,7 +110,14 @@ export async function register(req, env) {
 
   const s2 = await env.DB.prepare("SELECT COUNT(*) n FROM survey_answers WHERE user_id = ? AND survey_version = ? AND stage >= 2")
     .bind(uid, survey.version).first("n");
-  return json({ ok: true, open, matched, candidates, ask_stage2: s2 === 0 });
+  // 「あなたの状況」（追加 B の1）と、出してよい有料の案内（5件に達した・状況を初めて見た など）
+  const card = await statusCard(env, uid);
+  if (plan !== "paid" && clean.length >= limit && had < limit) {
+    const u = await maybeUpsell(env, uid, "limit5");
+    if (u) card.upsells.unshift(u);
+  }
+  const status = { ...card.data, show_total: card.showTotal, note: STATUS_NOTE, no_comp: NO_COMP_TEXT, upsells: card.upsells.slice(0, 1) };
+  return json({ ok: true, open, matched, candidates, status, limit, plan, ask_stage2: s2 === 0 });
 }
 
 // 登録完了画面の任意の2問（A1 段階2）

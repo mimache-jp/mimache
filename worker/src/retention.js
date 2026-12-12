@@ -9,6 +9,7 @@ export function deleteUserStatements(env, uid) {
     env.DB.prepare("DELETE FROM flash_answers WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM survey_answers WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM outbox WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM upsells WHERE user_id = ?").bind(uid),
     env.DB.prepare("UPDATE events SET user_id = NULL WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(uid),
   ];

@@ -1,5 +1,5 @@
 // LINE の Webhook（友だち追加・ブロック・ボタン・メニュー）。返事はすべて reply（通数に入らない）
-import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
+import { hmac, json, jstMonth, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { reply, text } from "./line.js";
 import { answerPostback, editQuestion, maybeAsk, settingsMenu, survey } from "./survey.js";
 import { deleteUserStatements } from "./retention.js";
@@ -7,7 +7,8 @@ import { trialUsed } from "./checkout.js";
 import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
-import { ongoingFor } from "./status.js";
+import { ongoingFor, statusCard } from "./status.js";
+import { maybeUpsell } from "./upsell.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -89,14 +90,23 @@ export async function answerFlash(env, uid, incidentId, use) {
     "ON CONFLICT(user_id, incident_id) DO UPDATE SET answer = excluded.answer, at = excluded.at"
   ).bind(uid, incidentId, use, nowIso())];
   // 「分からない」は使っている人と同じく登録して続報を送る（next-batch.md 追加 A の4）
+  let limited = false;
   if (use !== "not_using") {
+    // 無料版は5件まで（追加 B の3）。上限なら登録せず、答えだけ記録する
+    const u = await env.DB.prepare("SELECT plan, (SELECT COUNT(*) FROM user_services s WHERE s.user_id = users.user_id) n, " +
+      "(SELECT COUNT(*) FROM user_services s WHERE s.user_id = users.user_id AND s.service_id = ?) has FROM users WHERE user_id = ?").bind(inc.service_id, uid).first();
+    limited = !!(u && u.plan !== "paid" && !u.has && u.n >= (config.free_service_limit || 5));
+  }
+  if (use !== "not_using" && !limited) {
+
     stmts.push(env.DB.prepare("INSERT INTO users (user_id, created_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(uid, nowIso()));
     stmts.push(env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(uid, inc.service_id));
   }
   await env.DB.batch(stmts);
   await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
-  if (use !== "not_using") await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
+  if (use !== "not_using" && !limited) await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
   if (use === "not_using") return "わかりました。この件のお知らせはここまでにします。";
+  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}\nみまもりプランなら無制限に登録できます：${liffUrl()}/plan.html`;
   if (use === "unsure") return inc.unsure_text || "対象かどうかは、会社からの案内でご確認ください。続報が公式に発表されたらお知らせします。";
   return inc.answer_text || "続報が公式に発表されたらお知らせします。";
 }
@@ -135,22 +145,35 @@ export async function answerMenu(env, uid, raw) {
   const menu = async (name) => logEvent(env, uid, "menu", { button: name });
   if (t.includes("受付中")) {
     await menu("open");
-    const user = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
+    const user = await env.DB.prepare("SELECT plan, free_leak_month FROM users WHERE user_id = ?").bind(uid).first();
+    const ids = (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
+    // 「あなたの状況」（追加 B の1）をいちばん上に
+    const card = await statusCard(env, uid);
     // 登録したサービスの、受付中の見舞金・補償と30日以内の発表（続報で送らなかった変化もここで見られる）
-    const rows = (await env.DB.prepare(
-      "SELECT i.* FROM incidents i JOIN user_services s ON s.service_id = i.service_id WHERE s.user_id = ? AND (" +
+    const inIds = `(${ids.map(() => "?").join(",") || "''"})`;
+    const rows = ids.length ? (await env.DB.prepare(
+      `SELECT i.* FROM incidents i WHERE (i.service_id IN ${inIds} OR EXISTS (SELECT 1 FROM incident_services x WHERE x.incident_id = i.id AND x.service_id IN ${inIds})) AND i.ended = 0 AND (` +
       "((i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash'))) AND (i.deadline IS NULL OR i.deadline >= date('now'))) " +
-      "OR i.updated_at >= datetime('now', '-30 days')) ORDER BY i.updated_at DESC LIMIT 4"
-    ).bind(uid).all()).results;
+      "OR i.updated_at >= datetime('now', '-30 days')) ORDER BY i.updated_at DESC LIMIT 3"
+    ).bind(...ids, ...ids).all()).results : [];
     // 新着：登録していないサービスの、7日以内の漏えいの公式発表（ここでは聞かずに見せるだけ）
     const fresh = (await env.DB.prepare(
       "SELECT i.* FROM incidents i WHERE i.flashed_at >= ? AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = ? AND s.service_id = i.service_id) " +
       "ORDER BY i.flashed_at DESC LIMIT ?"
-    ).bind(new Date(Date.now() - 7 * 864e5).toISOString(), uid, rows.length ? 1 : 3).all()).results;
-    if (!rows.length && !fresh.length) return one("登録したサービスで、いま受付中の見舞金はありません。発表があればお知らせします。", true);
+    ).bind(new Date(Date.now() - 7 * 864e5).toISOString(), uid, rows.length ? 1 : 2).all()).results;
     const paid = user && user.plan === "paid";
-    return { messages: [...rows.map((r) => text(paid ? r.paid_text : r.free_text)), ...fresh.map((r) => text(`【新着】${r.free_text}`))], button: true };
+    const msgs = [card.message, ...rows.map((r) => text(paid ? r.paid_text : r.free_text)), ...fresh.map((r) => text(`【新着】${r.free_text}`))];
+    // 無料版の速報を今月使い切ったあと、ほかの公表が受付中に入っている（追加 B の4）
+    if (!paid && user && user.free_leak_month === jstMonth() && ids.length) {
+      const n = await env.DB.prepare(
+        `SELECT COUNT(DISTINCT i.id) n FROM incidents i WHERE i.flashed_at >= ? AND (i.service_id IN ${inIds} OR EXISTS (SELECT 1 FROM incident_services x WHERE x.incident_id = i.id AND x.service_id IN ${inIds}))`
+      ).bind(new Date(`${jstMonth()}-01T00:00:00+09:00`).toISOString(), ...ids, ...ids).first("n");
+      if (n > 1) { const u = await maybeUpsell(env, uid, "flash_cap", { others: n - 1 }); if (u) card.upsells.push(u); }
+    }
+    if (card.upsells.length) msgs.push(text(card.upsells.join("\n\n")));
+    return { messages: msgs.slice(0, 5), button: !card.upsells.length };
   }
+
   if (t.includes("プラン")) {
     await menu("plan");
     const u = await env.DB.prepare("SELECT age_band, plan, cycle, sub_status, period_end, cancel_at_period_end FROM users WHERE user_id = ?").bind(uid).first();

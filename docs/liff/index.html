@@ -19,6 +19,16 @@ select{width:100%;min-height:44px;font-size:15px;margin-top:4px}
 button{width:100%;min-height:48px;border:none;border-radius:24px;background:#1f6f5c;color:#fff;font-size:16px;font-weight:700;margin:12px 0}
 button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44px;font-weight:600;margin-top:0}
 #msg,#done{font-size:14px;line-height:1.6;white-space:pre-wrap}
+.status{background:#fff;border:1px solid #d9e1df;border-radius:12px;padding:12px 14px;margin:8px 0;font-size:15px;line-height:1.6}
+.status p{margin:2px 0}
+.st-head{font-size:13px;color:#4d615c}.st-title{font-weight:700}
+.st-row{display:flex;justify-content:space-between;gap:8px;margin-top:8px}.st-amount{font-weight:700;white-space:nowrap}
+.st-notes{font-size:13px;color:#4d615c}
+.st-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid #d9e1df;margin-top:10px;padding-top:8px;font-weight:700}
+.st-sum{font-size:28px}
+.st-note{font-size:15px;color:#16302a}
+.st-small{font-size:13px;color:#4d615c;margin-top:6px}
+.upsell{font-size:14px;line-height:1.6;white-space:pre-wrap;background:#f4f7f6;border-radius:10px;padding:10px 12px}
 [hidden]{display:none!important}
 </style>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
@@ -43,7 +53,9 @@ button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44p
   <p id="msg" role="status"></p>
 
   <section id="after" hidden>
+    <div id="status" class="status" hidden></div>
     <p id="done"></p>
+    <p id="upsell" class="upsell" hidden></p>
     <form id="f2" hidden>
       <h2>あと2問だけ、サービス改善のためにご協力ください（スキップできます）</h2>
       <div id="s2"></div>
@@ -60,8 +72,13 @@ const $ = (id) => document.getElementById(id);
 // ?preview=1 … LIFF を初期化せず、ダミーの利用者で画面だけ表示する（何も送信しない）。ブラウザで見た目を確かめる用
 const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
 const FAKE = {
-  "/api/me": { registered: false, stage1_done: false, minor: false, plan: "free", services: [] },
-  "/api/register": { ok: true, open: [], ask_stage2: true },
+  "/api/me": { registered: false, stage1_done: false, minor: false, plan: "free", services: [], limit: 5 },
+  "/api/register": { ok: true, open: [], ask_stage2: true, status: {
+    items: [{ name: "楽天証券（見本）", amount: "2,000円相当", notes: "対象条件あり・個別に案内" }, { name: "タイムズ（見本）", amount: "3,000円相当", notes: "手続きが必要・期限 未公表" }],
+    total: 5000, considering: ["NTTドコモ（見本）"], leaks12: 3, show_total: true,
+    note: "※各社が公表している1人あたりの額です。対象になるかどうかは各社の案内で確認でき、全額を受け取れるとは限りません。",
+    no_comp: "いま公表されている見舞金はありません。補償はあとから発表されることがあります（例：タイムズカーは発覚から約1か月後に発表）",
+    upsells: [] } },
   "/api/survey": { ok: true },
 };
 const post = (path, body) => PREVIEW
@@ -137,6 +154,15 @@ function choiceQuestion(q) {
     }
     list.appendChild(fs);
   }
+  // 無料版は5件まで（すでに超えている人は、増やさなければそのまま）。追加 B の3
+  const limit = Math.max(mine.limit || 5, mine.services.length);
+  list.addEventListener("change", (e) => {
+    if (mine.plan === "paid" || !e.target.checked) return;
+    if (document.querySelectorAll("input[name=svc]:checked").length > limit) {
+      e.target.checked = false;
+      $("msg").textContent = `無料版は${mine.limit || 5}件までです。みまもりプランなら無制限に登録できます。`;
+    }
+  });
   // 段階1：初めての登録のときだけ、サービスの下で3問（必須）
   if (!mine.stage1_done) {
     survey.stage1.forEach((q) => $("s1").appendChild(selectQuestion(q)));
@@ -159,6 +185,7 @@ function choiceQuestion(q) {
     const res = await post("/api/register", { idToken, services: picked, others: other ? [other] : [], ref, answers });
     const data = await res.json().catch(() => ({}));
     if (res.status === 403 && data.error === "underage") { msg.textContent = data.message; return; }
+    if (res.status === 409 && data.error === "limit") { msg.textContent = data.message; return; }
     if (!res.ok) { msg.textContent = "登録できませんでした。時間をおいてもう一度お試しください。"; return; }
     msg.textContent = "";
     $("f").hidden = true;
@@ -168,8 +195,38 @@ function choiceQuestion(q) {
     $("done").textContent = extra + cand + ((data.open || []).length
       ? "登録しました。登録したサービスで進行中の公式発表があります：\n\n" + data.open.map((o) => o.free_text).join("\n\n")
       : "登録しました。選んだサービスで発表があればLINEでお知らせします。");
+    renderStatus(data.status);
     $("f2").hidden = !data.ask_stage2;
   });
+
+  // 「あなたの状況」（追加 B の1）：公表額の合計を大きく、注意書きを合計のすぐ下に本文と同じ大きさで
+  function renderStatus(s) {
+    if (!s) return;
+    const box = $("status");
+    box.textContent = "";
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    box.append(el("p", "st-head", "あなたが登録したサービスで"), el("p", "st-title", "公表されている見舞金・お詫び"));
+    if (s.items && s.items.length) {
+      for (const i of s.items) {
+        const row = el("div", "st-row");
+        row.append(el("span", "st-name", i.name), el("span", "st-amount", i.amount));
+        box.append(row);
+        if (i.notes) box.append(el("p", "st-notes", i.notes));
+      }
+      if (s.show_total !== false) {
+        const t = el("div", "st-total");
+        t.append(el("span", "", "公表額の合計"), el("span", "st-sum", Number(s.total).toLocaleString("ja-JP") + "円"));
+        box.append(t);
+      }
+      box.append(el("p", "st-note", s.note));
+    } else {
+      box.append(el("p", "st-note", s.no_comp));
+    }
+    if (s.considering && s.considering.length) box.append(el("p", "st-small", `補償を検討中と発表：${s.considering.length}件（${s.considering.slice(0, 3).join("・")}）`));
+    box.append(el("p", "st-small", `過去12か月に公表された漏えい：${s.leaks12 || 0}件`));
+    box.hidden = false;
+    if (s.upsells && s.upsells.length) { $("upsell").textContent = s.upsells[0]; $("upsell").hidden = false; }
+  }
 
   // 段階2：登録は完了済み。答えてもスキップしてもよい
   const sendStage2 = async (skip) => {

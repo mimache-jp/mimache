@@ -6,6 +6,7 @@ import { json, logEvent, nowIso, verifyIdToken } from "./util.js";
 import { config, stripeConf } from "./config.js";
 import { survey } from "./survey.js";
 import { shutdownState } from "./shutdown.js";
+import { statusData } from "./status.js";
 
 export const TRIAL_DAYS = 14;
 const PLANS = { monthly: { price: 300, unit: "月", every: "毎月" }, annual: { price: 3000, unit: "年", every: "毎年" } };
@@ -71,7 +72,10 @@ export async function planStatus(req, env) {
   const uid = await verifyIdToken(env, (await body(req)).idToken);
   if (!uid) return json({ error: "invalid token" }, 401);
   const s = await userState(env, uid);
-  return json({ trial: s.trial, paid: s.paid, minor: s.minor });
+  // 比較の上に小さく出す、その人の「あなたの状況」の数字（追加 B の5）。金額の合計・申請が必要な件数・登録数だけ
+  const d = await statusData(env, uid, { names: {} });
+  const status = { total: d.total, apply: d.apply.length, services: d.services, show_total: (config.features || {}).status_total !== false };
+  return json({ trial: s.trial, paid: s.paid, minor: s.minor, status });
 }
 
 // 「上の内容で申し込む」：確認の結果を確かめてから Checkout Session を作り、その URL を返す

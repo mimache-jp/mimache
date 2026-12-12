@@ -6,7 +6,8 @@
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
-import { pushNow } from "./outbox.js";
+import { enqueue, pushNow } from "./outbox.js";
+import { sameCategoryIds } from "./public.js";
 
 // kind ごとの届け先。free: 無料の人に届けるか（"capA"＝月1件まで）、prio: 無料の人の順位（A13）、exempt: 1日1通の例外
 export const KINDS = {
@@ -43,8 +44,8 @@ export async function deliver(req, env) {
     const money = record.money_pending ? null : record;
     await env.DB.prepare(
       "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at, " +
-      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
+      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
       "free_text = COALESCE(NULLIF(excluded.free_text, ''), incidents.free_text), paid_text = COALESCE(NULLIF(excluded.paid_text, ''), incidents.paid_text), " +
       "kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
@@ -54,13 +55,15 @@ export async function deliver(req, env) {
       "amount_yen = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_yen ELSE excluded.amount_yen END, " +
       "amount_text = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_text ELSE excluded.amount_text END, " +
       "app_required = CASE WHEN excluded.money_pending = 1 THEN incidents.app_required ELSE excluded.app_required END, " +
-      "money_pending = excluded.money_pending, ended = MAX(incidents.ended, excluded.ended)"
+      "money_pending = excluded.money_pending, ended = MAX(incidents.ended, excluded.ended), " +
+      "conditions = CASE WHEN excluded.money_pending = 1 THEN incidents.conditions ELSE excluded.conditions END"
     ).bind(incident_id, service_id, record.official_url || "", (money && money.deadline) || null, free_text || paid_text || "", paid_text || free_text || "", kind, nowIso(),
       record.money_pending ? null : (record.compensation_status || null), b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" && !b.silent ? nowIso() : null,
       b.unsure_text || "", b.published || null, b.announced_at || null, b.noticed_at || null,
       money && Number.isInteger(money.amount_yen) ? money.amount_yen : null, (money && money.amount_text) || null,
       money && typeof money.application_required === "boolean" ? (money.application_required ? 1 : 0) : null,
-      record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0).run();
+      record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0,
+      money && (money.eligibility || money.who_is_affected) && !/^(全て|すべて|全)(の)?(お客様|会員|利用者)$/.test(money.eligibility || money.who_is_affected) ? 1 : 0).run();
     if (sids.length) {
       await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
     }
@@ -93,30 +96,39 @@ export async function deliver(req, env) {
   const freeOk = (r) => gate.free && k.free && (!capA || r.free_leak_month !== month);
   const statusQr = STATUS_BUTTON_KINDS.has(kind) ? `status:${incident_id}` : null;
   for (const r of registered) {
-    if (r.plan === "paid" && k.paid !== false) { if (paid_text || free_text) entries.push({ user_id: r.user_id, priority: 1, text: paid_text || free_text, qr: statusQr }); }
+    if (r.plan === "paid" && k.paid !== false) { if (paid_text || free_text) entries.push({ user_id: r.user_id, priority: 1, text: paid_text || free_text, qr: statusQr, paid: true }); }
     else if (r.plan !== "paid" && freeOk(r) && free_text) entries.push({ user_id: r.user_id, priority: freePrio, text: free_text, qr: null, capA });
   }
-  // 登録していない人：大きな事案だけ「使っていますか」と聞く（答えた人・登録を済ませていない人には聞かない）
-  if (k.ask && b.big && b.ask_text) {
-    const others = (await env.DB.prepare(
-      "SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND u.registered_at IS NOT NULL " +
-      `AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id IN ${inList}) ` +
-      "AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ?)"
-    ).bind(...sids, incident_id).all()).results;
-
-    for (const r of others) {
-      if (r.plan === "paid") entries.push({ user_id: r.user_id, priority: 1, text: b.ask_text, qr: `ask:${incident_id}` });
-      else if (freeOk(r)) entries.push({ user_id: r.user_id, priority: freePrio, text: b.ask_text, qr: `ask:${incident_id}`, capA });
+  // 登録していない人に「使っていますか」と聞く（答えた人・登録を済ませていない人には聞かない）
+  // 無料版：大きな事案だけ。みまもりプラン：大きな事案＋登録した分野（同じ category）の事案（追加 B の3）
+  if (k.ask && b.ask_text) {
+    const cat = b.big ? [] : await sameCategoryIds(env, sids);
+    if (b.big || cat.length) {
+      const catSql = b.big ? "" : ` AND u.plan = 'paid' AND EXISTS (SELECT 1 FROM user_services c WHERE c.user_id = u.user_id AND c.service_id IN (${cat.map(() => "?").join(",")}))`;
+      const others = (await env.DB.prepare(
+        "SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND u.registered_at IS NOT NULL " +
+        `AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id IN ${inList}) ` +
+        "AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ?)" + catSql
+      ).bind(...sids, incident_id, ...cat).all()).results;
+      for (const r of others) {
+        if (r.plan === "paid") entries.push({ user_id: r.user_id, priority: 1, text: b.ask_text, qr: `ask:${incident_id}`, paid: true });
+        else if (freeOk(r)) entries.push({ user_id: r.user_id, priority: freePrio, text: b.ask_text, qr: `ask:${incident_id}`, capA });
+      }
     }
   }
-  const r = await pushNow(env, entries, { kind, incident_id, service_id, exempt: !!k.exempt });
+  // 有料の人と訂正はすぐ。無料版は1日1回まとめて（19時。追加 B の3）。A13 の順位と枠のルールはまとめ送りでもそのまま
+  const immediate = entries.filter((e) => e.paid || k.exempt);
+  const later = entries.filter((e) => !e.paid && !k.exempt);
+  const r = await pushNow(env, immediate, { kind, incident_id, service_id, exempt: !!k.exempt });
+  if (later.length) await enqueue(env, later, { kind, incident_id });
+
   // 無料の速報は月1件まで：実際に届けた人（またはまとめ送りに入れた人）の月を記録する
   const capped = entries.filter((e) => e.capA).map((e) => e.user_id);
   for (let i = 0; i < capped.length; i += 90) {
     const ids = capped.slice(i, i + 90);
     await env.DB.prepare(`UPDATE users SET free_leak_month = ? WHERE user_id IN (${ids.map(() => "?").join(",")})`).bind(month, ...ids).run();
   }
-  return json({ paid: entries.filter((e) => e.priority === 1).length, free: entries.filter((e) => e.priority > 1).length, ...r });
+  return json({ paid: entries.filter((e) => e.paid).length, free: entries.filter((e) => !e.paid).length, ...r, queued: (r.queued || 0) + later.length });
 }
 
 async function recordDryRun(env, d) {

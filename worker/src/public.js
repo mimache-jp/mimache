@@ -49,3 +49,13 @@ export async function matchService(env, input) {
   }
   return hit;
 }
+
+// 同じ分野（category）のサービスの id（みまもりプランの「登録した分野の事案」。「その他」「自動追加」は分野として扱わない）
+export async function sameCategoryIds(env, ids) {
+  let autos = {};
+  try { autos = await autoServices(env); } catch { autos = {}; }
+  const all = { ...autos, ...services };
+  const cats = new Set(ids.map((id) => (all[id] || {}).category).filter((c) => c && c !== "その他" && c !== "自動追加"));
+  if (!cats.size) return [];
+  return Object.entries(all).filter(([id, s]) => cats.has(s.category) && !ids.includes(id)).map(([id]) => id).slice(0, 200);
+}

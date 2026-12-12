@@ -13,6 +13,10 @@ h1{font-size:19px;margin:8px 0 4px}
 .plan{display:flex;gap:12px;align-items:center;background:#fff;border:2px solid #d9e1df;border-radius:12px;padding:12px;min-height:56px;font-size:15px}
 .plan:has(input:checked){border-color:#1f6f5c}
 .plan b{font-size:17px}
+table.cmp{font-size:12.5px;margin:8px 0}
+table.cmp th,table.cmp td{padding:6px 7px;width:auto}
+table.cmp tr:first-child th{color:#16302a;background:#f4f7f6}
+table.cmp tr.diff td:last-child{background:#e3f2ec;color:#0f4d3f;font-weight:600}
 table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;font-size:14px;margin:12px 0}
 th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid #e3e9e7;line-height:1.55}
 th{width:7.5em;color:#4d615c;font-weight:600}
@@ -29,6 +33,18 @@ a{color:#1f6f5c}
   <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（ダミーの利用者。申し込みの記録や Stripe への移動はしません）</p>
   <h1>みまもりプランのお申し込み</h1>
   <p class="note">お申し込みの前に、内容をご確認ください。次の画面（Stripe）でカード情報を入れると申し込みが確定します。</p>
+  <p class="note" id="mine" hidden></p>
+  <table class="cmp" aria-label="無料版とみまもりプランの違い">
+    <tr><th></th><th>無料版</th><th>みまもりプラン</th></tr>
+    <tr class="diff"><th>登録できるサービス</th><td>5件まで</td><td>無制限</td></tr>
+    <tr class="diff"><th>見舞金・補償の発表</th><td>公表額と公式リンク</td><td>＋受け取りまでの手順（公式が示す申請方法・必要なもの・期限の要約）</td></tr>
+    <tr class="diff"><th>漏えいの速報（登録したサービス）</th><td>月1件まで</td><td>すべて</td></tr>
+    <tr class="diff"><th>新しい漏えいの「使っていますか？」</th><td>大きな事案だけ</td><td>大きな事案＋登録した分野の事案</td></tr>
+    <tr class="diff"><th>お知らせの時刻</th><td>1日1回まとめて（19時）</td><td>発表されしだい</td></tr>
+    <tr class="diff"><th>申請期限のお知らせ</th><td>3日前の1回</td><td>7日前と前日</td></tr>
+    <tr class="diff"><th>続報（申請開始・条件変更・訂正）</th><td>見舞金に関わるものだけ</td><td>すべて</td></tr>
+    <tr><th>「あなたの状況」</th><td>○</td><td>○</td></tr>
+  </table>
 
   <div class="plans" role="radiogroup" aria-label="お支払い方法">
     <label class="plan"><input type="radio" name="p" value="annual" checked><span><b>年払い 3,000円</b>（税込）<br><span class="note">月払いより年600円お得です</span></span></label>
@@ -36,7 +52,7 @@ a{color:#1f6f5c}
   </div>
 
   <table aria-label="お申し込み内容">
-    <tr><th>内容</th><td>見舞金の受け取りガイド、期限前のお知らせ（7日前・前日）、集団訴訟の募集のお知らせ、受け取りの記録、続報（1アカウントにつき1契約）</td></tr>
+    <tr><th>内容</th><td>上の比較の右側のとおり（登録できるサービスは無制限、見舞金の受け取りまでの手順、漏えいの速報はすべて、発表されしだいのお知らせ、期限前のお知らせ（7日前・前日）、すべての続報、集団訴訟の募集のお知らせ、受け取りの記録。1アカウントにつき1契約）</td></tr>
     <tr><th>料金</th><td id="price"></td></tr>
     <tr><th>無料期間</th><td id="trial"></td></tr>
     <tr><th>支払い時期</th><td id="when"></td></tr>
@@ -82,7 +98,7 @@ function show() {
     document.getElementById("trial").textContent = "確認しています…";
     document.getElementById("when").textContent = "確認しています…";
   } else if (trial) {
-    document.getElementById("trial").textContent = "初めてお申し込みの方は、最初の14日間が無料です（あなたは対象です）";
+    document.getElementById("trial").textContent = "初めてお申し込みの方は、最初の14日間が無料です（今回のお申し込みに付きます）";
     document.getElementById("when").textContent = `無料期間が終わる${fmt(firstCharge)}に初回の料金がかかり、その後は${every}同じ日にかかります`;
   } else {
     document.getElementById("trial").textContent = "初めてお申し込みの方は、最初の14日間が無料です（以前に無料期間を使ったため、今回はありません）";
@@ -92,6 +108,18 @@ function show() {
 }
 [...radios, age, agree].forEach((el) => el.addEventListener("change", show));
 show();
+
+// その人の「あなたの状況」の数字（追加 B の5）。比較の上に小さく出す
+function mine(s) {
+  if (!s) return;
+  const el = document.getElementById("mine");
+  const parts = [];
+  if (s.show_total !== false) parts.push(`公表額の合計 ${Number(s.total || 0).toLocaleString("ja-JP")}円`);
+  parts.push(`申請が必要な見舞金 ${s.apply || 0}件`, `登録 ${s.services || 0}件`);
+  el.textContent = "あなたの状況：" + parts.join("・") +
+    (s.show_total !== false ? "（各社が公表している1人あたりの額です。対象になるかどうかは各社の案内で確認でき、全額を受け取れるとは限りません）" : "");
+  el.hidden = false;
+}
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -116,6 +144,7 @@ const track = (type, plan) => {
     }
     if (PREVIEW) {
       document.getElementById("preview").hidden = false;
+      mine({ total: 5000, apply: 1, services: 3, show_total: !(config.features && config.features.status_total === false) });
       show();
       go.addEventListener("click", () => { msg.textContent = "プレビューのため、Stripe の画面へは進みません。"; });
       return;
@@ -128,6 +157,7 @@ const track = (type, plan) => {
     if (st.paid) { closed = true; msg.textContent = "すでにみまもりプランをお申し込み済みです。内容の確認や解約は LINE のメニューからできます。"; }
     else if (st.minor) { closed = true; msg.textContent = "みまもりプランは18歳以上の方がお申し込みいただけます。"; }
     if (typeof st.trial === "boolean") trial = st.trial;
+    mine(st.status);
   } catch (e) { /* 下のボタンで案内する */ }
   show();
   go.addEventListener("click", async () => {

@@ -59,7 +59,7 @@ export async function loadDashboard(env, now = new Date()) {
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
   const pipelineLast = await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value");
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now), tracking: await loadTracking(env, month) };
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now), tracking: await loadTracking(env, month), plans: await loadPlanFunnel(env, now) };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -181,6 +181,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:lef
 ${exitLine(monthly, cur)}
 ${lineSection(d.line)}
 ${trackingSection(d.tracking, names)}
+${planFunnelSection(d.plans)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -339,3 +340,38 @@ ${tile("カバー率（週）", t.coverage.length ? pct(t.coverage.at(-1).rate) 
 </section>`;
 }
 
+
+// ---- 「あなたの状況」と有料への案内（next-batch.md 追加 B の7）。今月（日本時間）の数字 ----
+const UPSELL_NAMES = { status_first: "状況を初めて見た", apply_needed: "申請が必要な見舞金あり", no_comp: "見舞金なし", limit5: "5件に達した", flash_cap: "速報の上限" };
+const BUCKETS = ["0", "1-999", "1000-2999", "3000-4999", "5000-9999", "10000+", "off"];
+
+export async function loadPlanFunnel(env, now = new Date()) {
+  const since = new Date(Date.parse(`${jstMonth(now)}-01T00:00:00+09:00`)).toISOString();
+  const rows = (await env.DB.prepare("SELECT type, user_id, detail FROM events WHERE at >= ? AND type IN ('status_view','upsell_show','upsell_signup')").bind(since).all()).results;
+  const viewers = new Set(rows.filter((r) => r.type === "status_view" && r.user_id).map((r) => r.user_id)).size;
+  const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
+  const shows = {}, signups = {};
+  for (const r of rows) {
+    const d = parse(r.detail);
+    if (r.type === "status_view" && d.bucket in buckets) buckets[d.bucket] += 1;
+    if (r.type === "upsell_show" && d.type) shows[d.type] = (shows[d.type] || 0) + 1;
+    if (r.type === "upsell_signup" && d.type) signups[d.type] = (signups[d.type] || 0) + 1;
+  }
+  const atLimit = await env.DB.prepare(
+    "SELECT COUNT(*) n FROM (SELECT u.user_id FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE u.plan != 'paid' AND u.blocked = 0 GROUP BY u.user_id HAVING COUNT(*) >= ?)"
+  ).bind(config.free_service_limit || 5).first("n");
+  return { viewers, buckets, shows, signups, atLimit };
+}
+
+export function planFunnelSection(p) {
+  if (!p) return "";
+  const types = Object.keys(UPSELL_NAMES);
+  return `<section><h2>「あなたの状況」と有料への案内（今月）</h2>
+<div class="tiles">${tile("「あなたの状況」を見た人", `${num(p.viewers)}人`, "メニュー「受付中」・登録の完了画面")}
+${tile("無料版で5件に達した人", `${num(p.atLimit)}人`, "")}</div>
+<h2 style="margin-top:10px">公表額の合計の分布（見た回数）</h2>
+<div class="scroll"><table class="cohort"><tr>${BUCKETS.map((b) => `<th>${esc(b === "off" ? "合計を出さない設定" : `${b}円`)}</th>`).join("")}</tr><tr>${BUCKETS.map((b) => `<td>${num(p.buckets[b])}</td>`).join("")}</tr></table></div>
+<h2 style="margin-top:10px">案内の種類ごとの表示数と申込数（申込は案内を見てから14日以内）</h2>
+<div class="scroll"><table class="cohort"><tr><th>案内</th><th>表示</th><th>申込</th></tr>${types.map((t) => `<tr><td>${esc(UPSELL_NAMES[t])}</td><td>${num(p.shows[t] || 0)}</td><td>${num(p.signups[t] || 0)}</td></tr>`).join("")}</table></div>
+</section>`;
+}

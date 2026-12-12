@@ -18,6 +18,12 @@
   "annual": 3000,
   "trial_days": 14
  },
+ "free_service_limit": 5,
+ "features": {
+  "note": "公開前の点検（6）：status_total を false にすると「あなたの状況」の公表額の合計（と注意書き）を出さない。upsell を false にすると有料の案内を出さない",
+  "status_total": true,
+  "upsell": true
+ },
  "reward_monthly": 600,
  "reward_annual": 1500,
  "stripe": {
