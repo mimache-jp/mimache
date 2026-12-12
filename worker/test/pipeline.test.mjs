@@ -73,3 +73,15 @@ test("30分ごとの Cron で巡回を起動する", async () => {
   assert.deepEqual(r.dispatch, { ok: true });
   assert.ok(urls[0].endsWith("/pipeline.yml/dispatches"));
 });
+
+test("巡回が自動で追加した会社は、登録フォームの一覧（/services.json）にも出る。おかしな id は出さない", async () => {
+  const { env } = setup();
+  const before = await (await route(req("GET", "/services.json"), env)).json();
+  const autos = { "auto-mihon-co-jp": { name: "見本商事", domains: ["mihon.co.jp"], auto_added: true, added_at: "2026-12-12", evidence_url: "https://www.mihon.co.jp/a" },
+    "Bad ID": { name: "x" } };
+  assert.equal((await route(req("PUT", "/api/state/services_auto.json", JSON.stringify(autos), auth), env)).status, 200);
+  const list = await (await route(req("GET", "/services.json"), env)).json();
+  assert.equal(list.length, before.length + 1);
+  const added = list.find((s) => s.id === "auto-mihon-co-jp");
+  assert.deepEqual(added, { id: "auto-mihon-co-jp", name: "見本商事", category: "自動追加", auto_added: true });   // 巡回先・根拠などの内部情報は出さない
+});

@@ -3,9 +3,29 @@ import { config } from "./config.js";
 import services from "../../data/services.json" with { type: "json" };
 import { json } from "./util.js";
 
-// 登録フォーム用のサービス一覧。名前と分野だけで、巡回先や内部情報は出さない
-export const publicServices = () =>
-  Object.entries(services).map(([id, s]) => ({ id, name: s.name, category: s.category || "その他" }));
+const pub = (id, s) => ({ id, name: s.name, category: s.category || "その他", ...(s.auto_added ? { auto_added: true } : {}) });
 
-export const servicesJson = () => json(publicServices(), 200, { "cache-control": "max-age=300" });
+// 登録フォーム用のサービス一覧。名前と分野だけで、巡回先や内部情報は出さない
+export const publicServices = () => Object.entries(services).map(([id, s]) => pub(id, s));
+
+// 巡回が自動で追加した会社（D1 の pipeline_state の services_auto.json）。読めなければ空
+export async function autoServices(env) {
+  try {
+    const row = await env.DB.prepare("SELECT body FROM pipeline_state WHERE name = ?").bind("services_auto.json").first();
+    const all = row ? JSON.parse(row.body) : {};
+    return Object.fromEntries(Object.entries(all).filter(([id, s]) => /^[a-z0-9_-]{1,40}$/.test(id) && !services[id] && s && s.name));
+  } catch {
+    return {};
+  }
+}
+
+// services.json（運営者が確かめた会社）＋自動で追加した会社
+export async function allServices(env) {
+  const autos = await autoServices(env);
+  return [...publicServices(), ...Object.entries(autos).map(([id, s]) => pub(id, { ...s, category: s.category || "自動追加" }))];
+}
+
+export const serviceNames = async (env) => Object.fromEntries((await allServices(env)).map((s) => [s.id, s.name]));
+
+export const servicesJson = async (env) => json(await allServices(env), 200, { "cache-control": "max-age=300" });
 export const configJson = () => json(config, 200, { "cache-control": "max-age=300" });

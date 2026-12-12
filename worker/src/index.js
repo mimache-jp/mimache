@@ -28,7 +28,7 @@ function authorized(req, env) {
 // 公開ページ・LIFF（docs/）は静的アセットとして Worker から配信する。ここに来るのはファイルが無いパスだけ
 export async function route(req, env, ctx) {
   const p = new URL(req.url).pathname;
-  if (req.method === "GET" && p === "/services.json") return servicesJson();
+  if (req.method === "GET" && p === "/services.json") return servicesJson(env);
   if (req.method === "GET" && p === "/config.json") return configJson();
   if (req.method === "GET" && p === "/health") return health(env);
   if (req.method === "GET" && (p === "/admin" || p.startsWith("/admin/"))) return admin(req, env);

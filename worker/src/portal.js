@@ -7,7 +7,7 @@ import { json, jstDate, jstMonth, logEvent, nowIso, verifyIdToken } from "./util
 import { config, stripeConf } from "./config.js";
 import { stripeMode, stripeSecret } from "./checkout.js";
 import { STRIPE_API_VERSION } from "./stripe.js";
-import { publicServices } from "./public.js";
+import { serviceNames } from "./public.js";
 
 export const NO_CONTRACT = "みまもりプランの契約がありません。";
 export const SOON_DAYS = 30;
@@ -50,7 +50,7 @@ export async function soonDeadlines(env, uid, today = jstDate()) {
     "AND (st.status IS NULL OR st.status NOT IN ('applied', 'not_eligible')) ORDER BY i.deadline, i.service_id"
   ).bind(uid, today, until).all()).results;
   if (!rows.length) return { count: 0, next: null, days: SOON_DAYS };
-  const names = Object.fromEntries(publicServices().map((s) => [s.id, s.name]));
+  const names = await serviceNames(env);
   return { count: rows.length, next: { name: names[rows[0].service_id] || rows[0].service_id, deadline: rows[0].deadline }, days: SOON_DAYS };
 }
 
