@@ -41,7 +41,13 @@ def amount(r: dict) -> str:
         t = r.get("amount_text") or ""
         cash = not t or any(w in t for w in ("ポイント", "クーポン", "券", "カード", "ギフト", "相当", "電子マネー", "割引"))
         return f"{int(r['amount_yen']):,}円" + ("相当" if cash else "")
-    return "額は公式発表を確認"
+    return ""
+
+
+def amount_line(r: dict, sep: str = "：") -> str:
+    """「各社が公表している額：500円相当」。額が公表されていない（確かめられない）ときは公式発表を見てもらう。"""
+    a = amount(r)
+    return f"各社が公表している額{sep}{a}" if a else "額は各社の公式発表で確認できます"
 
 
 def deadline(r: dict) -> str:
@@ -69,17 +75,17 @@ def weekly_texts(open_: list[dict], today: str) -> tuple[str, dict]:
     rows = open_[:MAX_ROWS]
     more = f"（ほか{len(open_) - len(rows)}件）" if len(open_) > len(rows) else ""
     if rows:
-        items = "\n".join(f"・{r['name']}：各社が公表している額 {amount(r)}・{deadline(r)}\n  出典：{r['official_url']}" for r in rows)
+        items = "\n".join(f"・{r['name']}：{amount_line(r, ' ')}・{deadline(r)}\n  出典：{r['official_url']}" for r in rows)
     else:
         items = "いま受付中と公表されている見舞金・補償はありません。"
     ig = (f"【今週の見舞金・補償の公式発表】{md(today)}時点\n受付中と公表されているもの：{len(open_)}件\n\n{items}{more}\n\n"
           f"{NOTE}\n{ABOUT}\n{TOP}\n\n{TAGS}")
-    th_items = "\n".join(f"・{r['name']}：{amount(r)}（各社が公表している額）・{deadline(r)}\n{r['official_url']}" for r in rows[:3])
+    th_items = "\n".join(f"・{r['name']}：{amount_line(r, ' ')}・{deadline(r)}\n{r['official_url']}" for r in rows[:3])
     th = (f"{md(today)}時点で受付中と公表されている見舞金・補償は{len(open_)}件です。\n\n{th_items or items}\n\n{NOTE}\n{TOP}")
     x = f"【見舞金・補償の公式発表】{md(today)}時点で受付中は{len(open_)}件。各社が公表している額と期限、出典の一覧です。対象かどうかは各社の案内で確認できます。{TOP}"
     tt = (f"【キャプション】\n{md(today)}時点で受付中と公表されている見舞金・補償は{len(open_)}件。出典は各社の公式発表です。"
           f"{NOTE} {TAGS}\n\n【画面に出す文字の案】\n1. 見舞金・補償の公式発表 {len(open_)}件（{md(today)}時点）\n"
-          + "".join(f"{i}. {r['name']}：各社が公表している額 {amount(r)}\n" for i, r in enumerate(rows[:3], 2))
+          + "".join(f"{i}. {r['name']}：{amount_line(r, ' ')}\n" for i, r in enumerate(rows[:3], 2))
           + f"{min(len(rows), 3) + 2}. 対象かどうかは各社の公式の案内で確認できます")
     return title, {"instagram": ig, "threads": th, "x": x, "tiktok": tt}
 
@@ -87,13 +93,13 @@ def weekly_texts(open_: list[dict], today: str) -> tuple[str, dict]:
 def new_texts(r: dict) -> tuple[str, dict]:
     name = r["name"]
     title = f"{name}の見舞金・補償の公式発表"
-    body = f"各社が公表している額：{amount(r)}\n{deadline(r)}\n出典：{r['official_url']}"
-    check = f"対象かどうかや手続きは、{name}の公式の案内で確認できます。"
+    body = f"{amount_line(r)}\n{deadline(r)}\n出典：{r['official_url']}"
+    check = f"金額は各社が公表している額です。対象かどうかや手続きは、{name}の公式の案内で確認できます。"
     ig = f"【公式発表】{name}が見舞金・補償について発表しました（{md(r.get('published') or r.get('announced_at'))}）\n\n{body}\n\n{check}\n{ABOUT}\n{TOP}\n\n{TAGS}"
     th = f"{name}が見舞金・補償について公式に発表しました。\n\n{body}\n\n{check}"
-    x = f"【公式発表】{name}が見舞金・補償について発表。各社が公表している額：{amount(r)}・{deadline(r)}。対象かどうかは公式の案内で確認できます。{r['official_url']}"
+    x = f"【公式発表】{name}が見舞金・補償について発表。{amount_line(r)}・{deadline(r)}。金額は各社が公表している額、対象かどうかは公式の案内で確認できます。{r['official_url']}"
     tt = (f"【キャプション】\n{name}が見舞金・補償について公式に発表しました。{check} {TAGS}\n\n【画面に出す文字の案】\n"
-          f"1. {name} 見舞金・補償の公式発表\n2. 各社が公表している額：{amount(r)}\n3. {deadline(r)}\n4. 対象かどうかは公式の案内で確認できます")
+          f"1. {name} 見舞金・補償の公式発表\n2. {amount_line(r)}\n3. {deadline(r)}\n4. 対象かどうかは公式の案内で確認できます")
     return title, {"instagram": ig, "threads": th, "x": x, "tiktok": tt}
 
 
@@ -171,9 +177,9 @@ def render_image(title: str, heading: str, rows: list[dict], today: str) -> byte
     for line in _wrap(d, heading, _font(62, True), W - 2 * M)[:2]:
         d.text((M, y), line, font=_font(62, True), fill=INK)
         y += 84
-    d.text((M, y + 4), title, font=_font(32), fill=SUB)
+    d.text((M, y + 4), f"{md(today)}時点・受付中と公表されているもの {len(rows)}件" if len(rows) != 1 else f"{md(today)}時点", font=_font(32), fill=SUB)
     y += 70
-    card_top, card_bottom = y, H - 250
+    card_top, card_bottom = y, H - 236
     d.rounded_rectangle([M - 16, card_top, W - M + 16, card_bottom], radius=36, fill=CARD)
     d.rectangle([M + 20, card_top + 30, W - M - 20, card_top + 36], fill=TEAL)
     y = card_top + 56
@@ -182,21 +188,25 @@ def render_image(title: str, heading: str, rows: list[dict], today: str) -> byte
         for line in _wrap(d, "いま受付中と公表されている見舞金・補償はありません。", _font(36), inner_r - inner_l):
             d.text((inner_l, y), line, font=_font(36), fill=INK)
             y += 54
-    for r in rows[:MAX_ROWS]:
-        if y + 150 > card_bottom:
-            break
+    ROW = 128
+    cap = max(1, (card_bottom - y - 10) // ROW)
+    shown = rows if len(rows) <= cap else rows[:cap - 1]
+    for r in shown:
         _pill(d, inner_r, y + 4, r)
         name_w = inner_r - inner_l - 280
-        d.text((inner_l, y), _fit(d, r["name"], _font(40, True), name_w), font=_font(40, True), fill=INK)
-        d.text((inner_l, y + 60), _fit(d, f"各社が公表している額：{amount(r)}", _font(32), inner_r - inner_l), font=_font(32), fill=INK)
-        d.text((inner_l, y + 106), _fit(d, f"出典：{domain(r['official_url'])}", _font(27), inner_r - inner_l), font=_font(27), fill=TEAL)
-        y += 158
-        d.line([inner_l, y - 12, inner_r, y - 12], fill=LINE, width=2)
-    fy = H - 220
+        d.text((inner_l, y - 2), _fit(d, r["name"], _font(38, True), name_w), font=_font(38, True), fill=INK)
+        d.text((inner_l, y + 50), _fit(d, amount_line(r), _font(30), inner_r - inner_l), font=_font(30), fill=INK)
+        d.text((inner_l, y + 90), _fit(d, f"出典：{domain(r['official_url'])}", _font(25), inner_r - inner_l), font=_font(25), fill=TEAL)
+        y += ROW
+        d.line([inner_l, y - 10, inner_r, y - 10], fill=LINE, width=2)
+    if len(shown) < len(rows):
+        d.text((inner_l, y + 4), f"ほか{len(rows) - len(shown)}件（出典の一覧は投稿文に載せています）", font=_font(30, True), fill=SUB)
+    fy = H - 206
     for line in _wrap(d, NOTE, _font(30), W - 2 * M):
         d.text((M, fy), line, font=_font(30), fill=INK)
         fy += 46
-    d.text((M, H - 92), _fit(d, f"出典は各社の公式発表です（{md(today)}時点）　{TOP}", _font(26), W - 2 * M), font=_font(26), fill=SUB)
+    d.text((M, H - 104), f"出典は各社の公式発表です（{md(today)}時点）", font=_font(26), fill=SUB)
+    d.text((M, H - 66), _fit(d, TOP, _font(26), W - 2 * M), font=_font(26), fill=SUB)
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
