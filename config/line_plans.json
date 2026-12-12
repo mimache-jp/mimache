@@ -1,9 +1,12 @@
 {
- "note": "LINE 公式アカウントの料金（2026年12月時点・税別）。料金が変わったらここを直す。current は今のプラン（画面で切り替えたら直す）",
+ "note": "LINE 公式アカウントの料金（2026年12月時点・税別）。料金が変わったらここを直す。current は今のプラン（画面で切り替えたら直す）。saving_mode を true にすると、無料の人へは月1回のまとめだけになる",
  "current": "communication",
+ "saving_mode": false,
  "plans": [
   {"id": "communication", "name": "コミュニケーション", "fee": 0, "quota": 200, "overage": null},
   {"id": "light", "name": "ライト", "fee": 5000, "quota": 5000, "overage": null},
   {"id": "standard", "name": "スタンダード", "fee": 15000, "quota": 30000, "overage": 3}
- ]
+ ],
+ "default_rates_note": "1人あたりの月の通数の見込み（実績が3か月たまるまで使う）。1=有料の人、2〜4=無料の人",
+ "default_rates": {"1": 4, "2": 1, "3": 0.5, "4": 1}
 }

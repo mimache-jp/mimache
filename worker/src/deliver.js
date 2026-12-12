@@ -2,6 +2,7 @@
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
+import { enqueue, FREE_PRIORITY, IMMEDIATE_PAID } from "./outbox.js";
 
 export async function deliver(req, env) {
   const { incident_id, service_id, kind, free_text, paid_text, record = {} } = await req.json();
@@ -41,15 +42,16 @@ export async function deliver(req, env) {
       await env.DB.prepare(`UPDATE users SET free_leak_month = ? WHERE user_id IN (${ids.map(() => "?").join(",")})`).bind(month, ...ids).run();
     }
   }
-  const withButtons = kind === "alert" || kind === "correction" || kind === "reminder";
-  for (let i = 0; i < paid.length; i += 500) {
-    await lineCall(env, "/message/multicast", { to: paid.slice(i, i + 500), messages: [text(paid_text, withButtons ? buttons : undefined)], customAggregationUnits: [kind] });
+  // 有料の人の見舞金・期限前日リマインドはすぐに送る。それ以外は19時のまとめ送り（outbox.js）
+  const now = IMMEDIATE_PAID.has(kind) ? paid : [];
+  for (let i = 0; i < now.length; i += 500) {
+    await lineCall(env, "/message/multicast", { to: now.slice(i, i + 500), messages: [text(paid_text, buttons)], customAggregationUnits: [kind] });
   }
-  for (let i = 0; i < free.length; i += 500) {
-    await lineCall(env, "/message/multicast", { to: free.slice(i, i + 500), messages: [text(free_text)], customAggregationUnits: [kind] });
-  }
-  await recordDelivery(env, { incident_id, service_id, kind, paid_users: paid.length, free_users: free.length, messages: paid.length + free.length });
-  return json({ paid: paid.length, free: free.length });
+  const laterPaid = IMMEDIATE_PAID.has(kind) ? [] : paid;
+  if (laterPaid.length) await enqueue(env, laterPaid, { priority: 1, kind, incident_id, text: paid_text });
+  if (free.length) await enqueue(env, free, { priority: FREE_PRIORITY[kind] || 4, kind, incident_id, text: free_text });
+  await recordDelivery(env, { incident_id, service_id, kind, priority: now.length ? 1 : null, paid_users: now.length, messages: now.length, queued: laterPaid.length + free.length });
+  return json({ paid: paid.length, free: free.length, sent_now: now.length, queued: laterPaid.length + free.length });
 }
 
 // 配信ごとの記録（A3）。件数・種類・対象サービスだけ（だれに送ったかは残さない）

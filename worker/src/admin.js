@@ -4,6 +4,7 @@
 import { hmac, jstDate, jstMonth, timingSafeEqual } from "./util.js";
 import { summarizeMonth, prevMonth } from "./kpi.js";
 import { D1_LIMITS } from "./usage.js";
+import { lineSummary } from "./lineplan.js";
 import { config } from "./config.js";
 import { publicServices } from "./public.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
@@ -53,7 +54,7 @@ export async function loadDashboard(env, now = new Date()) {
   const pm = prevMonth(month);
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null };
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr) };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -173,6 +174,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:lef
 <h1>みまチェ ダッシュボード（${esc(d.month)}）</h1>
 <div class="tiles">${tiles}</div>
 ${exitLine(monthly, cur)}
+${lineSection(d.line)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -228,4 +230,26 @@ export function monthlySummary(m) {
     `利益：${m.profit === null || m.profit === undefined ? "費用が未入力（config/costs.json）" : yen(m.profit)}`,
     "ダッシュボードは、LINE で「ダッシュボード」と送ると開けます（CSV・HTML のレポートもそこから）。",
   ].join("\n");
+}
+
+// LINE の配信（A13）：今月の通数（順位別）と残り、取り置き、今のプラン、来月の勧め、1通あたりの費用、LINE の費用 ÷ MRR
+const PRIORITY_NAMES = { 1: "有料の人", 2: "無料・見舞金", 3: "無料・期限前", 4: "無料・漏えい速報" };
+export function lineSection(l) {
+  if (!l) return "";
+  const rec = l.recommendation;
+  const plans = linePlans.plans;
+  const name = (id) => (plans.find((p) => p.id === id) || {}).name || id;
+  const recText = !rec ? "毎月20日に計算します"
+    : rec.action === "upgrade" ? `${rec.urgent ? "【緊急】" : ""}${name(rec.to)}へ（${esc(rec.month)}の計算）`
+    : rec.action === "downgrade" ? `${name(rec.to)}へ下げる（${esc(rec.month)}の計算）` : `今のまま（${esc(rec.month)}の計算）`;
+  const rows = Object.entries(PRIORITY_NAMES).map(([p, n]) => `<tr><th>${p}. ${n}</th><td class="n">${num(l.by[p])}通</td></tr>`).join("");
+  return `<section><h2>LINE の配信（${esc(l.plan.name)}${l.saving_mode ? "・節約モード" : ""}）</h2>
+<div class="tiles">${[
+    tile("今月の通数", `${num(l.used)}通`, `枠 ${num(l.plan.quota)}通・残り ${num(l.left)}通`),
+    tile("有料の人の取り置き", `${num(l.reserve.left)}通`, `今月の見込み×1.5 ＝ ${num(l.reserve.expected)}通・使用 ${num(l.reserve.used)}通`),
+    tile("1通あたりの費用", l.per_message === null ? "—" : `${l.per_message}円`, `月額 ${yen(l.plan.fee)}`),
+    tile("LINE の費用 ÷ MRR", l.cost_to_mrr === null ? "—" : `${l.cost_to_mrr}%`, "40%を超える月が続いたら節約モードを検討"),
+    tile("来月の勧め", recText, rec ? `必要通数 ${num(rec.need[1] + rec.need[2] + rec.need[3] + rec.need[4])}通` : ""),
+  ].join("")}</div>
+<table class="bars" style="margin-top:8px">${rows}</table></section>`;
 }

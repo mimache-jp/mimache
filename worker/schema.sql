@@ -159,3 +159,18 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT,
   updated_at TEXT NOT NULL
 );
+
+-- A13：19時のまとめ送りを待つお知らせ。送った・止めたものは7日で消す（利用者IDと文面だけ）
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  priority INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  incident_id TEXT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, user_id, priority);

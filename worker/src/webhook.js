@@ -100,7 +100,7 @@ export async function answerMenu(env, uid, raw) {
     const user = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
     const rows = await env.DB.prepare(
       "SELECT i.* FROM incidents i JOIN user_services s ON s.service_id = i.service_id " +
-      "WHERE s.user_id = ? AND i.kind != 'leak' AND (i.deadline IS NULL OR i.deadline >= date('now')) ORDER BY i.updated_at DESC LIMIT 4"
+      "WHERE s.user_id = ? AND ((i.kind != 'leak' AND (i.deadline IS NULL OR i.deadline >= date('now'))) OR (i.kind = 'leak' AND i.updated_at >= datetime('now', '-30 days'))) ORDER BY i.updated_at DESC LIMIT 5"
     ).bind(uid).all();
     if (!rows.results.length) return one("登録したサービスで、いま受付中の見舞金はありません。発表があればお知らせします。", true);
     const paid = user && user.plan === "paid";
