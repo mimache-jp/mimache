@@ -59,7 +59,7 @@ class StateSyncTest(unittest.TestCase):
         self.assertIn("always() && steps.pull.outcome == 'success'", wf)     # 途中で失敗しても送った記録を預ける
         self.assertIn("vars.DRY_RUN || '1'", wf)
         self.assertNotIn("git push", wf)                                     # 状態はコミットしない
-        self.assertIn('"*/30 * * * *"', (ROOT / "worker" / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertIn('"*/10 * * * *"', (ROOT / "worker" / "wrangler.toml").read_text(encoding="utf-8"))
         deploy = (ROOT / ".github" / "workflows" / "deploy-worker.yml").read_text(encoding="utf-8")
         self.assertIn("GH_DISPATCH_TOKEN", deploy)
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
