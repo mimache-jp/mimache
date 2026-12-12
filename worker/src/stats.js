@@ -8,7 +8,7 @@ export async function stats(env) {
   const nf = await one("SELECT COUNT(*) n FROM users WHERE created_at >= ?", monthAgo);
   const bl = await one("SELECT COUNT(*) n FROM users WHERE blocked_at >= ?", monthAgo);
   const p = await one("SELECT COUNT(*) n, SUM(cycle = 'monthly') m, SUM(cycle = 'annual') a FROM users WHERE plan = 'paid'");
-  await env.DB.prepare("UPDATE rewards SET status = 'confirmed' WHERE status = 'pending' AND confirm_at <= ?").bind(nowIso()).run();
-  const r = await one("SELECT COUNT(*) n, COALESCE(SUM(amount), 0) y FROM rewards WHERE status = 'confirmed' AND confirm_at >= ?", monthAgo);
-  return json({ friends: f.n, new_friends: nf.n, blocked_month: bl.n, paid: p.n, monthly: p.m || 0, annual: p.a || 0, rewards_count: r.n, rewards_yen: r.y });
+  // 紹介報酬（affiliate_rewards）：この1か月に確定した件数と金額（差し引きを含む）
+  const r = await one("SELECT SUM(amount > 0) n, COALESCE(SUM(amount), 0) y FROM affiliate_rewards WHERE status = 'confirmed' AND confirmed_at >= ?", monthAgo);
+  return json({ friends: f.n, new_friends: nf.n, blocked_month: bl.n, paid: p.n, monthly: p.m || 0, annual: p.a || 0, rewards_count: r.n || 0, rewards_yen: r.y });
 }

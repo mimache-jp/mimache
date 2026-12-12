@@ -42,6 +42,8 @@ button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44p
     <div id="list">読み込み中…</div>
     <label for="other" style="display:block;margin-top:12px;font-weight:600">一覧にないサービスを入力</label>
     <input id="other" name="other" type="text" maxlength="40" placeholder="例：サービスの名前（会社名でも可）" style="width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:6px 8px;border:1px solid #9fb4ae;border-radius:8px">
+    <label for="refcode" style="display:block;margin-top:12px;font-weight:600">紹介コード（任意）</label>
+    <input id="refcode" name="refcode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="例：英数字8文字。なければ空欄のまま" style="width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:6px 8px;border:1px solid #9fb4ae;border-radius:8px">
     <p class="note">サービスの名前だけを入力してください（IDやメールアドレスなどは入れないでください）。一覧にない場合は、公式サイトが確認できれば見張りの対象に加えます。</p>
     <fieldset id="stage1" hidden>
       <legend>あなたについて（3問）</legend>
@@ -113,7 +115,9 @@ function choiceQuestion(q) {
 }
 
 (async () => {
-  const ref = new URLSearchParams(location.search).get("ref") || "";
+  // 紹介用のリンク（?ref=コード）から来たら、紹介コードの欄に入れておく（手で直せる）
+  const ref0 = (new URLSearchParams(location.search).get("ref") || "").toUpperCase();
+  if (/^[A-Z0-9]{8}$/.test(ref0)) $("refcode").value = ref0;
   const config = await (await fetch("/config.json")).json();
   let idToken = "preview";
   if (PREVIEW) {
@@ -182,7 +186,7 @@ function choiceQuestion(q) {
     }
     msg.textContent = "登録しています…";
     const other = ($("other").value || "").trim();
-    const res = await post("/api/register", { idToken, services: picked, others: other ? [other] : [], ref, answers });
+    const res = await post("/api/register", { idToken, services: picked, others: other ? [other] : [], ref: $("refcode").value.trim().toUpperCase(), answers });
     const data = await res.json().catch(() => ({}));
     if (res.status === 403 && data.error === "underage") { msg.textContent = data.message; return; }
     if (res.status === 409 && data.error === "limit") { msg.textContent = data.message; return; }

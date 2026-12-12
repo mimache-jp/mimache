@@ -7,6 +7,7 @@ import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { attributeSignup } from "./upsell.js";
 import { config } from "./config.js";
 import { recordTrial, stripeSecret } from "./checkout.js";
+import { onPayment, onRefund, qualifyReferral } from "./affiliate.js";
 
 export const STRIPE_API_VERSION = "2025-03-31.basil";
 export class StripeRetry extends Error {}
@@ -78,12 +79,14 @@ export async function handleStripeEvent(env, ev) {
     const known = await env.DB.prepare("SELECT 1 FROM users WHERE user_id = ?").bind(uid).first();
     if (!known) { console.error("checkout for unknown user"); return; }
     const subId = typeof o.subscription === "string" ? o.subscription : o.subscription.id;
-    const sub = await stripeGet(env, ev.livemode, `/subscriptions/${encodeURIComponent(subId)}`);
+    const sub = await stripeGet(env, ev.livemode, `/subscriptions/${encodeURIComponent(subId)}?expand[]=default_payment_method`);
     const applied = await setPlan(env, uid, o.customer, sub);
     // 申し込み直しのときに同じ Stripe 顧客を使う（顧客を増やさない）。モードごとに別の顧客なので、作ったモードも残す
     if (applied && o.customer) await env.DB.prepare("UPDATE users SET stripe_customer = ?, stripe_customer_mode = ? WHERE user_id = ?").bind(typeof o.customer === "string" ? o.customer : o.customer.id, ev.livemode ? "live" : "test", uid).run();
     // 無料期間を使った記録（2回目以降の申込みには付けない。checkout.js）
     if (sub.status === "trialing" || sub.trial_end) await recordTrial(env, uid, ev.livemode ? "live" : "test");
+    // 紹介の成果の対象かどうか（90日以内・自己紹介でない・同じカードの2件目でない）
+    if (applied) await qualifyReferral(env, uid, sub.id || subId, cardFingerprint(sub));
   } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
     const uid = await resolveUser(env, ev.livemode, o.customer, o.id);
     if (!uid) return;
@@ -92,9 +95,19 @@ export async function handleStripeEvent(env, ev) {
     if (await seen(env, ev)) return;
     const uid = await resolveUser(env, ev.livemode, o.customer, invoiceSubscription(o));
     if (uid) {
+      // 紹介の成果の判定がまだなら（申込み完了の知らせより先に支払いが届いたとき）、ここで先に判定する。
+      // Stripe への問い合わせに失敗したら、支払いを数える前に再送させる（二重に数えない）
+      const subId = invoiceSubscription(o);
+      const r = await env.DB.prepare("SELECT cycle, ref_code, ref_sub FROM users WHERE user_id = ?").bind(uid).first();
+      let cyc = r && r.cycle;
+      if (r && r.ref_code && !r.ref_sub && subId) {
+        const s = await stripeGet(env, ev.livemode, `/subscriptions/${encodeURIComponent(subId)}?expand[]=default_payment_method`);
+        await qualifyReferral(env, uid, s.id || subId, cardFingerprint(s));
+        cyc = cycleOf(s);
+      }
       await env.DB.prepare("UPDATE users SET paid_count = paid_count + 1 WHERE user_id = ?").bind(uid).run();
       await logEvent(env, uid, "payment", { amount: o.amount_paid, livemode: !!ev.livemode });
-      await maybeReward(env, uid);
+      await onPayment(env, uid, subId, o.id, cyc);
     }
     await markSeen(env, ev);
   } else if (ev.type === "charge.refunded") {
@@ -103,12 +116,25 @@ export async function handleStripeEvent(env, ev) {
     const prev = ((ev.data.previous_attributes || {}).amount_refunded) || 0;
     const uid = await resolveUser(env, ev.livemode, o.customer, null);
     await logEvent(env, uid, "refund", { amount: Math.max(0, (o.amount_refunded || 0) - prev), livemode: !!ev.livemode });
-    if (uid) await env.DB.prepare("UPDATE rewards SET status = 'cancelled' WHERE status = 'pending' AND user_id = ?").bind(uid).run();
+    await onRefund(env, uid, o.id);
+    await markSeen(env, ev);
+  } else if (ev.type === "charge.dispute.created") {
+    // チャージバック：紹介の報酬は返金と同じ扱い（保留は取り消し、確定済みは次回以降から差し引く）
+    if (await seen(env, ev)) return;
+    const chargeId = typeof o.charge === "string" ? o.charge : o.charge && o.charge.id;
+    const ch = chargeId ? await stripeGet(env, ev.livemode, `/charges/${encodeURIComponent(chargeId)}`) : null;
+    const uid = ch ? await resolveUser(env, ev.livemode, ch.customer, null) : null;
+    await logEvent(env, uid, "dispute", { amount: o.amount || 0, livemode: !!ev.livemode });
+    await onRefund(env, uid, o.id);
     await markSeen(env, ev);
   }
 }
 
 // そのとき Stripe にあるサブスクリプションの状態で users を上書きする（何回やっても同じ結果）
+// サブスクリプションの支払い手段のカードの識別子（カード番号ではない）。展開されていなければ null
+const cardFingerprint = (s) => { const pm = s && s.default_payment_method; return pm && typeof pm === "object" && pm.card ? pm.card.fingerprint || null : null; };
+const cycleOf = (s) => { const it = s && s.items && s.items.data && s.items.data[0]; return it && it.price && it.price.recurring && it.price.recurring.interval === "year" ? "annual" : "monthly"; };
+
 async function setPlan(env, uid, customer, sub) {
   const active = ["active", "trialing", "past_due"].includes(sub.status);
   const item = sub.items && sub.items.data && sub.items.data[0];
@@ -134,22 +160,6 @@ async function setPlan(env, uid, customer, sub) {
   return true;
 }
 
-// 紹介報酬：月払いは2回目の支払い完了で確定、年払いは支払いから30日で確定（返金があれば取り消し）
-async function maybeReward(env, uid) {
-  const u = await env.DB.prepare(
-    "SELECT u.user_id, u.ref_code, u.cycle, u.paid_count FROM users u WHERE u.user_id = ? AND u.ref_code IS NOT NULL " +
-    "AND NOT EXISTS (SELECT 1 FROM rewards r WHERE r.user_id = u.user_id)"
-  ).bind(uid).first();
-  if (!u) return;
-  if (u.cycle === "monthly" && u.paid_count >= 2) {
-    await env.DB.prepare("INSERT INTO rewards (code, user_id, amount, confirm_at, status) VALUES (?, ?, ?, ?, 'confirmed')")
-      .bind(u.ref_code, u.user_id, config.reward_monthly, nowIso()).run();
-  } else if (u.cycle === "annual" && u.paid_count >= 1) {
-    const due = new Date(Date.now() + 30 * 864e5).toISOString();
-    await env.DB.prepare("INSERT INTO rewards (code, user_id, amount, confirm_at, status) VALUES (?, ?, ?, ?, 'pending')")
-      .bind(u.ref_code, u.user_id, config.reward_annual, due).run();
-  }
-}
 
 // 解約の記録（A2）。カスタマーポータルの「解約理由」は選択肢（feedback）だけを保存し、自由記入（comment）は保存しない
 const FEEDBACK = ["customer_service", "low_quality", "missing_features", "other", "switched_service", "too_complex", "too_expensive", "unused"];

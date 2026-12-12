@@ -11,6 +11,9 @@ export function deleteUserStatements(env, uid) {
     env.DB.prepare("DELETE FROM outbox WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM upsells WHERE user_id = ?").bind(uid),
     env.DB.prepare("UPDATE events SET user_id = NULL WHERE user_id = ?").bind(uid),
+    // 紹介の記録は支払いの義務のために金額とコードだけ残し、LINE ユーザーIDを外す
+    env.DB.prepare("UPDATE affiliate_rewards SET referred = 'deleted:' || id WHERE referred = ?").bind(uid),
+    env.DB.prepare("UPDATE affiliates SET user_id = 'deleted:' || code WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(uid),
   ];
 }

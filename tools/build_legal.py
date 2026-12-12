@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONF = ROOT / "tools" / "legal.json"
 SRC = ROOT / "tools" / "legal"
 OUT = ROOT / "docs" / "legal"
-PAGES = [("terms", "利用規約"), ("privacy", "プライバシーポリシー"), ("tokushoho", "特定商取引法に基づく表記")]
+PAGES = [("terms", "利用規約"), ("privacy", "プライバシーポリシー"), ("tokushoho", "特定商取引法に基づく表記"), ("affiliate", "紹介プログラム規約")]
 KEYS = ("business_name", "owner_name", "email", "service_name", "effective_date")
 
 CSS = ("body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#fff;color:#16302a;line-height:1.8}"
@@ -84,9 +84,15 @@ def to_html(md: str) -> tuple[str, str]:
                 items = []
                 while i < len(lines) and re.fullmatch(pat, lines[i].strip()):
                     mm = re.fullmatch(pat, lines[i].strip())
-                    items.append(mm.group(mm.lastindex))
+                    item = e(mm.group(mm.lastindex))
                     i += 1
-                body.append(f"<{tag}>" + "".join(f"<li>{e(x)}</li>" for x in items) + f"</{tag}>")
+                    # 番号つきの項目の下に字下げした「- 」があれば、その項目の中の箇条書きにする（番号を振り直さない）
+                    sub = []
+                    while tag == "ol" and i < len(lines) and re.fullmatch(r"\s+- (.+)", lines[i]):
+                        sub.append(re.fullmatch(r"\s+- (.+)", lines[i]).group(1))
+                        i += 1
+                    items.append(item + ("<ul>" + "".join(f"<li>{e(x)}</li>" for x in sub) + "</ul>" if sub else ""))
+                body.append(f"<{tag}>" + "".join(f"<li>{x}</li>" for x in items) + f"</{tag}>")
                 break
         else:
             body.append(f"<p>{e(s)}</p>")

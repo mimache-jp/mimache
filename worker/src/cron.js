@@ -11,6 +11,8 @@ import { flushOutbox, pruneOutbox } from "./outbox.js";
 import { monthlyPlanCheck } from "./lineplan.js";
 import { dispatch, dispatchWorkflow, every10 } from "./pipeline.js";
 
+import { confirmDue } from "./affiliate.js";
+
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
 }
@@ -38,6 +40,7 @@ export async function nightly(env, now = new Date()) {
     await pruneEvents(env, today); done.push("prune");
     await pruneBlocked(env, today); done.push("prune_blocked");
   }
+  try { await confirmDue(env, now); done.push("affiliate_confirm"); } catch (e) { console.error(e); }
   await pruneOutbox(env, now); done.push("prune_outbox");
   await checkUsage(env, yesterday);
   return done;

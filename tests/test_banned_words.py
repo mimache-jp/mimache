@@ -20,6 +20,11 @@ class BannedWordsTest(unittest.TestCase):
             if p.name == "templates.py":                                  # 禁止語の一覧そのものは除く
                 a, z = text.index("# next-batch.md 追加 B の2"), text.index("def message_banned")
                 text = text[:a] + text[z:]
+            if p.stem == "affiliate" and p.suffix in (".md", ".html") and "legal" in p.parts:
+                # 紹介プログラム規約 第5条2号は、紹介者に「使ってはいけない言葉」を示す条文（渡された文案のまま）。その1文だけ除く
+                clause = "「もらえる」「稼げる」「必ず」「得する」など、見舞金や補償を確実に受け取れるかのような表現"
+                self.assertEqual(text.count(clause), 1, p)
+                text = text.replace(clause, "")
             hits = templates.message_banned(text)
             if hits:
                 found[str(p.relative_to(ROOT))] = hits

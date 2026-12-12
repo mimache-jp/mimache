@@ -12,6 +12,7 @@ import linePlans from "../../config/line_plans.json" with { type: "json" };
 import costs from "../../config/costs.json" with { type: "json" };
 import { stopsForDashboard } from "./stops.js";
 import { candidatesForDashboard } from "./candidates.js";
+import { affiliateDashboard, payouts, payoutsCsv } from "./affiliate.js";
 
 export const LINK_MINUTES = 10;
 const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -59,7 +60,7 @@ export async function loadDashboard(env, now = new Date()) {
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
   const pipelineLast = await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value");
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now), tracking: await loadTracking(env, month), plans: await loadPlanFunnel(env, now) };
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now), tracking: await loadTracking(env, month), plans: await loadPlanFunnel(env, now), affiliate: await affiliateDashboard(env, now) };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -182,6 +183,7 @@ ${exitLine(monthly, cur)}
 ${lineSection(d.line)}
 ${trackingSection(d.tracking, names)}
 ${planFunnelSection(d.plans)}
+${affiliateSection(d.affiliate)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -189,7 +191,7 @@ ${barList("獲得経路別の人数", breakdown.source)}
 ${cohortTable(d.cohorts)}
 ${barList("解約理由（直近12か月・解約手続きへ進んだ人が選んだもの）", d.cancelReasons)}
 ${barList("よく登録されるサービス 上位20", Object.fromEntries(Object.entries(breakdown.services || {}).map(([k, v]) => [names[k] || k, v])), 20)}
-<p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a><br>
+<p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a>・<a href="/admin/affiliate.csv?${qs}">紹介報酬の支払い一覧（CSV・今月15日払い）</a><br>
 巡回の最後の成功：${esc(d.pipelineLast ? new Date(Date.parse(d.pipelineLast) + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + "（JST）" : "まだありません")}（6時間止まると LINE に通知）<br>
 D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割で LINE に通知）<br>
 このページのURLは発行から${LINK_MINUTES}分で使えなくなります。LINE で「ダッシュボード」と送ると新しいURLが届きます。</p>
@@ -225,6 +227,11 @@ export async function admin(req, env) {
   if (url.pathname === "/admin/report.html") return html(reportHtml(d));
   if (url.pathname === "/admin/report.csv") return csv(toCsv(d.monthly, MONTHLY_COLS), "mimache-monthly.csv");
   if (url.pathname === "/admin/finance.csv") return csv(toCsv(d.daily, FINANCE_COLS), "mimache-finance.csv");
+  if (url.pathname === "/admin/affiliate.csv") {
+    // 紹介報酬の支払い一覧（紹介コードと金額だけ）。month＝15日に払う月（既定は今月）
+    const m = /^\d{4}-\d{2}$/.test(url.searchParams.get("month") || "") ? url.searchParams.get("month") : jstMonth();
+    return csv(payoutsCsv(m, await payouts(env, m)), `mimache-affiliate-${m}.csv`);
+  }
   return notFound();
 }
 
@@ -373,5 +380,19 @@ ${tile("無料版で5件に達した人", `${num(p.atLimit)}人`, "")}</div>
 <div class="scroll"><table class="cohort"><tr>${BUCKETS.map((b) => `<th>${esc(b === "off" ? "合計を出さない設定" : `${b}円`)}</th>`).join("")}</tr><tr>${BUCKETS.map((b) => `<td>${num(p.buckets[b])}</td>`).join("")}</tr></table></div>
 <h2 style="margin-top:10px">案内の種類ごとの表示数と申込数（申込は案内を見てから14日以内）</h2>
 <div class="scroll"><table class="cohort"><tr><th>案内</th><th>表示</th><th>申込</th></tr>${types.map((t) => `<tr><td>${esc(UPSELL_NAMES[t])}</td><td>${num(p.shows[t] || 0)}</td><td>${num(p.signups[t] || 0)}</td></tr>`).join("")}</table></div>
+</section>`;
+}
+
+// ---- 紹介プログラム（affiliate-terms.md）。個人を特定しない数字だけ ----
+export function affiliateSection(a) {
+  if (!a) return "";
+  const yen = (v) => `${num(v)}円`;
+  return `<section><h2>紹介プログラム</h2>
+<div class="tiles">${tile("参加者", `${num(a.members)}人`, "")}
+${tile("紹介経由の登録", `${num(a.signups)}人`, "")}
+${tile("紹介経由の有料", `${num(a.paid)}人`, a.retention === null ? "" : `継続率 ${a.retention}%`)}
+${tile("確定した報酬の合計", yen(a.confirmed), "差し引きを含む")}
+${tile("未払い", yen(a.unpaid), `支払い済み ${yen(a.paidOut)}`)}</div>
+<p class="foot">支払いは自動では行いません。毎月1日以降に「紹介報酬の支払い一覧（CSV）」をダウンロードし、15日に手作業で振り込みます（1,000円未満は繰り越し）。</p>
 </section>`;
 }

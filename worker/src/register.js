@@ -5,6 +5,7 @@ import { matchService, normName } from "./public.js";
 import { NO_COMP_TEXT, ongoingFor, STATUS_NOTE, statusCard } from "./status.js";
 import { maybeUpsell } from "./upsell.js";
 import { config } from "./config.js";
+import { recordRefStatement, validCode } from "./affiliate.js";
 
 const UNDERAGE_MESSAGE = "みまチェは16歳以上の方がご利用いただけます。";
 const PAGE_EVENTS = { plan: "plan_open", checkout: "checkout_click" };
@@ -87,11 +88,9 @@ export async function register(req, env) {
     env.DB.prepare("DELETE FROM user_services WHERE user_id = ?").bind(uid),
     ...clean.map((s) => env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?)").bind(uid, s)),
   ];
-  if (ref && /^[A-Za-z0-9_-]{1,32}$/.test(ref)) {
-    stmts.push(env.DB.prepare(
-      "UPDATE users SET ref_code = ? WHERE user_id = ? AND ref_code IS NULL AND EXISTS (SELECT 1 FROM referrers WHERE code = ?)"
-    ).bind(ref, uid, ref));
-  }
+  // 紹介コード（リンクの ref= か、フォームの手入力）。利用者ごとに最初の1回だけ記録する
+  const refCode = typeof ref === "string" ? ref.trim().toUpperCase() : "";
+  if (validCode(refCode)) stmts.push(recordRefStatement(env, uid, refCode));
   if (first) stmts.push(...stage1Statements(env, uid, values));
   await env.DB.batch(stmts);
   await logEvent(env, uid, "register", { services: clean.length, first });

@@ -15,6 +15,7 @@ import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
 import { health } from "./health.js";
 import { admin } from "./admin.js";
+import { affiliateJoin } from "./affiliate.js";
 import { publicNotice, setShutdown } from "./shutdown.js";
 import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipeline.js";
 import { postStops } from "./stops.js";
@@ -44,6 +45,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/checkout") return createCheckout(req, env);
   if (req.method === "POST" && p === "/api/portal") return createPortal(req, env);
   if (req.method === "POST" && p === "/api/account") return accountInfo(req, env);
+  if (req.method === "POST" && p === "/api/affiliate") return affiliateJoin(req, env);
   if (req.method === "GET" && p === "/survey.json") return json(survey, 200, { "cache-control": "max-age=300" });
   if (req.method === "GET" && p === "/notice.json") return publicNotice(env);
   if (req.method === "GET" && (p === "/incidents" || p.startsWith("/incidents/"))) {

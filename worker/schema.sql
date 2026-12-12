@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS users (
   stripe_customer TEXT,
   stripe_customer_mode TEXT,              -- stripe_customer を作ったモード（test / live）。申し込み直しで同じ顧客を使う
   ref_code TEXT,                          -- 紹介コード（最初に来た経路だけ記録）
+  ref_at TEXT,                            -- 紹介コードを記録した日時（90日以内の申込みだけ成果の対象）
+  ref_sub TEXT,                           -- 成果の対象になったサブスクリプション（対象外なら excluded:理由）
+  ref_paid INTEGER NOT NULL DEFAULT 0,    -- そのサブスクリプションの支払い成功の回数
+  card_fp TEXT,                           -- カードの識別子のハッシュ（同じカードかどうかの比較だけに使う。カード番号ではない）
   paid_count INTEGER NOT NULL DEFAULT 0,  -- 支払い回数（紹介報酬の確定に使う）
   age_band TEXT,                          -- 登録時アンケート（段階1）
   pref TEXT,                              -- 旧版の任意項目（今は使わない）
@@ -309,3 +313,24 @@ CREATE TABLE IF NOT EXISTS cancel_reasons (
   reason TEXT NOT NULL,                   -- worker/src/portal.js の CANCEL_REASONS の key
   cycle TEXT                              -- monthly / annual
 );
+-- 紹介プログラム（affiliate-terms.md）。紹介者の氏名・振込先はここに置かない
+CREATE TABLE IF NOT EXISTS affiliates (
+  user_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,              -- 英数字8文字
+  joined_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active'   -- active / stopped（規約第6条）
+);
+CREATE TABLE IF NOT EXISTS affiliate_rewards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  referred TEXT NOT NULL,                 -- 紹介された利用者（データ削除で置き換える）
+  kind TEXT NOT NULL,                     -- m1 / m6 / a1 / a2、差し引きは back-<kind>
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL,                   -- pending（年払いの30日）/ confirmed / void
+  due_at TEXT NOT NULL,
+  confirmed_at TEXT,
+  source TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (referred, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_affiliate_rewards_code ON affiliate_rewards (code, status);

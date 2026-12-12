@@ -9,6 +9,7 @@ import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 import { ongoingFor, statusCard } from "./status.js";
 import { maybeUpsell } from "./upsell.js";
+import { affiliateMenu } from "./affiliate.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -142,6 +143,7 @@ export async function answerMenu(env, uid, raw) {
     return one("登録していたサービスやアンケートの回答などの情報を削除しました。通知も届かなくなります。");
   }
   if (t === "設定") return { messages: [settingsMenu()], button: false };
+  if (t === "紹介" || t === "紹介プログラム") return { messages: await affiliateMenu(env, uid), button: false };
   const menu = async (name) => logEvent(env, uid, "menu", { button: name });
   if (t.includes("受付中")) {
     await menu("open");

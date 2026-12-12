@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>紹介プログラムに参加する｜みまチェ</title>
+<style>
+body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#eef2f1;color:#16302a}
+main{max-width:480px;margin:0 auto;padding:16px 16px 60px}
+h1{font-size:19px;margin:8px 0 4px}
+h2{font-size:15px;margin:18px 0 6px}
+.box{background:#fff;border-radius:12px;padding:12px 14px;line-height:1.7;font-size:15px}
+.note{font-size:13px;color:#4d615c;line-height:1.6}
+ul{padding-left:1.3em;margin:4px 0}
+label.agree{display:flex;gap:10px;align-items:flex-start;background:#fff;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6;margin-top:12px}
+label.agree input{width:22px;height:22px;margin:2px 0 0;flex:none}
+button{width:100%;min-height:50px;border-radius:25px;font-size:16px;font-weight:700;font-family:inherit;background:#1f6f5c;color:#fff;border:none;margin-top:14px}
+button.sub{background:#fff;color:#1f6f5c;border:2px solid #1f6f5c;min-height:44px;font-size:14px}
+button:disabled{opacity:.55}
+code{font-size:20px;letter-spacing:2px;font-weight:700}
+.post{background:#f6f8f7;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px;line-height:1.6}
+[hidden]{display:none!important}
+a{color:#1f6f5c;word-break:break-all}
+</style>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+</head>
+<body>
+<main>
+  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（参加の記録はしません）</p>
+  <h1>みまチェ 紹介プログラム</h1>
+  <div class="box" id="msg" role="status">LINE のログインを確認しています…</div>
+
+  <section id="join" hidden>
+    <h2>しくみ</h2>
+    <div class="box">
+      紹介用のリンクから登録した方が、登録から90日以内にみまもりプランを申し込むと、規約に定める報酬をお支払いします。
+      <ul>
+        <li>月払い：1回目の支払いで300円、6回目の支払いで700円</li>
+        <li>年払い：支払いから30日後（返金・解約がない場合）に1,500円、2年目の更新で300円</li>
+      </ul>
+      <p class="note">月末締め・翌々月15日払い。1,000円に満たない月は翌月に繰り越します。無料期間中の解約、返金、ご自身による申込みは対象外です。報酬の振込先は、支払いの時期にメールでお聞きします（このページや LINE では聞きません）。</p>
+    </div>
+    <h2>投稿のお約束</h2>
+    <div class="box">
+      <ul>
+        <li>投稿には「広告」「PR」など、広告であることが分かる表示を必ず付けてください</li>
+        <li>見舞金や補償を確実に受け取れるかのような言葉は使わないでください</li>
+        <li>見舞金の額を出すときは「各社が公表している額」と書き、対象かどうかは各社の案内で確認できることを添えてください</li>
+      </ul>
+    </div>
+    <label class="agree"><input type="checkbox" id="agree"><span><a href="/legal/affiliate.html" target="_blank" rel="noopener">紹介プログラム規約</a>を読み、同意します。18歳以上です。</span></label>
+    <button id="go" disabled>参加して紹介コードを受け取る</button>
+    <p class="note">パスワードや口座番号、カード番号をここでお聞きすることはありません。</p>
+  </section>
+
+  <section id="done" hidden>
+    <h2>あなたの紹介コード</h2>
+    <div class="box"><code id="code"></code><br>紹介用のリンク：<a id="link"></a>
+      <button class="sub" id="copy">リンクをコピー</button></div>
+    <h2>投稿の文例（そのまま使えます）</h2>
+    <div class="box" id="posts"></div>
+    <p class="note">紹介の状況は、LINE で「紹介」と送ると確かめられます。<a href="/legal/affiliate.html">紹介プログラム規約</a></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
+let idToken = "";
+
+function show(out) {
+  $("join").hidden = true;
+  $("done").hidden = false;
+  $("msg").textContent = "参加しています。紹介用のリンクを使って紹介できます。";
+  $("code").textContent = out.code;
+  $("link").textContent = out.link; $("link").href = out.link;
+  $("posts").innerHTML = "";
+  for (const p of out.posts || []) $("posts").append(Object.assign(document.createElement("div"), { className: "post", textContent: p }));
+}
+async function call(body) {
+  const r = await fetch("/api/affiliate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken, ...body }) });
+  return { ok: r.ok, out: await r.json().catch(() => ({})) };
+}
+$("agree").addEventListener("change", () => { $("go").disabled = !$("agree").checked; });
+$("copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("link").textContent); $("copy").textContent = "コピーしました"; } catch {} });
+$("go").addEventListener("click", async () => {
+  if (!$("agree").checked) return;
+  $("go").disabled = true;
+  if (PREVIEW) { show({ code: "AB3CD7EF", link: "https://liff.line.me/xxxx?ref=AB3CD7EF", posts: ["【PR】（文例1）", "【広告】（文例2）"] }); return; }
+  const { ok, out } = await call({ agree: true });
+  if (ok && out.code) { show(out); return; }
+  $("msg").textContent = out.message || "参加の手続きができませんでした。時間をおいてもう一度お試しください。";
+  $("go").disabled = false;
+});
+
+(async () => {
+  if (PREVIEW) { $("preview").hidden = false; $("msg").textContent = "規約を読んで、同意できれば参加してください。"; $("join").hidden = false; return; }
+  try {
+    const config = await (await fetch("/config.json")).json();
+    await liff.init({ liffId: config.liff_id });
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    idToken = liff.getIDToken() || "";
+    const { ok, out } = await call({ view: true });
+    if (ok && out.code) { show(out); return; }
+    if (!ok) { $("msg").textContent = out.message || "このページを開けませんでした。"; return; }
+    $("msg").textContent = "規約を読んで、同意できれば参加してください。";
+    $("join").hidden = false;
+  } catch (e) {
+    $("msg").textContent = "LINE のアプリから開いてください。";
+  }
+})();
+</script>
+</body>
+</html>

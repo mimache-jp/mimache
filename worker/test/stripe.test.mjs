@@ -21,7 +21,7 @@ function stripeFake({ subs = {}, sessions = {}, fail = false } = {}) {
     if (u.startsWith("https://api.stripe.com/v1/")) {
       calls.push(u);
       if (fail) return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
-      const m = u.match(/\/subscriptions\/([^?]+)$/);
+      const m = u.match(/\/subscriptions\/([^?]+)(?:\?.*)?$/);
       if (m) return subs[m[1]] ? new Response(JSON.stringify(subs[m[1]]), { status: 200 }) : new Response("{}", { status: 404 });
       const s = u.match(/\/checkout\/sessions\?subscription=([^&]+)/);
       if (s) return new Response(JSON.stringify({ data: sessions[s[1]] ? [{ client_reference_id: sessions[s[1]] }] : [] }), { status: 200 });
