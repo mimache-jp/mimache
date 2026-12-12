@@ -150,7 +150,8 @@ class FlashTest(Base):
 
     def test_confirmed_leak_wording(self):
         self.page = LEAK_SOURCE.replace("流出した可能性があることを確認しました", "流出したことを確認しました")
-        r = leak_raw(leak_certainty="漏えい", ev_leak_certainty="流出したことを確認しました")
+        r = leak_raw(leak_certainty="漏えい")
+        r["evidence"]["leak_certainty"] = "流出したことを確認しました"
         self.run_with(*reading(r, CHECK_LEAK))
         self.assertIn("個人情報が漏えいしたと発表しました", self.sent[0][0][2])
 
@@ -219,7 +220,8 @@ class VendorAndBrandTest(Base):
                   "record": {"company": "配信ツール株式会社", "service_names": ["配信ツールX"]}, "last_check": common.now().isoformat()}
         inc = {"id": "c1", "service_id": "example", "url": URL, "title": "お詫び", "published": common.now().date().isoformat()}
         self.page = LEAK_SOURCE
-        r = leak_raw(via_vendor="配信ツールX", ev_via_vendor="不正アクセスにより")
+        r = leak_raw(via_vendor="配信ツールX")
+        r["evidence"]["via_vendor"] = "不正アクセスにより"
         incidents = {"v1": vendor, "c1": inc}
         patches = reading(r, CHECK_LEAK)
         for p in patches:
