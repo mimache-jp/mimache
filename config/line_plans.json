@@ -1,0 +1,9 @@
+{
+ "note": "LINE 公式アカウントの料金（2026年12月時点・税別）。料金が変わったらここを直す。current は今のプラン（画面で切り替えたら直す）",
+ "current": "communication",
+ "plans": [
+  {"id": "communication", "name": "コミュニケーション", "fee": 0, "quota": 200, "overage": null},
+  {"id": "light", "name": "ライト", "fee": 5000, "quota": 5000, "overage": null},
+  {"id": "standard", "name": "スタンダード", "fee": 15000, "quota": 30000, "overage": 3}
+ ]
+}

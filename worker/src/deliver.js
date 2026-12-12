@@ -1,5 +1,5 @@
 // 配信（GitHub Actions の pipeline から）。登録サービスとプランで出し分ける
-import { json, nowIso, jstMonth } from "./util.js";
+import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 
 export async function deliver(req, env) {
@@ -11,7 +11,10 @@ export async function deliver(req, env) {
       "ON CONFLICT(id) DO UPDATE SET deadline = excluded.deadline, free_text = excluded.free_text, paid_text = excluded.paid_text, kind = excluded.kind, updated_at = excluded.updated_at"
     ).bind(incident_id, service_id, record.official_url || "", record.deadline || null, free_text || paid_text, paid_text, kind, nowIso()).run();
   }
-  if (!liveDelivery(env)) return json({ paid: 0, free: 0, dry_run: true });
+  if (!liveDelivery(env)) {
+    await recordDelivery(env, { incident_id, service_id, kind, dry_run: 1 });
+    return json({ paid: 0, free: 0, dry_run: true });
+  }
   const base = "SELECT u.user_id, u.plan, u.free_leak_month FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE s.service_id = ? AND u.blocked = 0";
   const notDone = " AND NOT EXISTS (SELECT 1 FROM statuses t WHERE t.user_id = u.user_id AND t.incident_id = ? AND t.status IN ('applied','not_eligible'))";
   const q = kind === "reminder" ? env.DB.prepare(base + " AND u.plan = 'paid'" + notDone).bind(service_id, incident_id)
@@ -37,12 +40,20 @@ export async function deliver(req, env) {
   }
   const withButtons = kind === "alert" || kind === "correction" || kind === "reminder";
   for (let i = 0; i < paid.length; i += 500) {
-    await lineCall(env, "/message/multicast", { to: paid.slice(i, i + 500), messages: [text(paid_text, withButtons ? buttons : undefined)] });
+    await lineCall(env, "/message/multicast", { to: paid.slice(i, i + 500), messages: [text(paid_text, withButtons ? buttons : undefined)], customAggregationUnits: [kind] });
   }
   for (let i = 0; i < free.length; i += 500) {
-    await lineCall(env, "/message/multicast", { to: free.slice(i, i + 500), messages: [text(free_text)] });
+    await lineCall(env, "/message/multicast", { to: free.slice(i, i + 500), messages: [text(free_text)], customAggregationUnits: [kind] });
   }
+  await recordDelivery(env, { incident_id, service_id, kind, paid_users: paid.length, free_users: free.length, messages: paid.length + free.length });
   return json({ paid: paid.length, free: free.length });
+}
+
+// 配信ごとの記録（A3）。件数・種類・対象サービスだけ（だれに送ったかは残さない）
+export async function recordDelivery(env, d) {
+  await env.DB.prepare(
+    "INSERT INTO deliveries (at, day, incident_id, service_id, kind, priority, paid_users, free_users, messages, queued, dry_run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(nowIso(), jstDate(), d.incident_id || null, d.service_id || null, d.kind, d.priority ?? null, d.paid_users || 0, d.free_users || 0, d.messages || 0, d.queued || 0, d.dry_run || 0).run();
 }
 
 export async function notifyOperator(req, env) {

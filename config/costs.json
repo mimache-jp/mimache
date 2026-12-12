@@ -1,0 +1,7 @@
+{
+ "note": "月ごとの費用（円・税込）を手で入れる。未入力の月はダッシュボードで空欄になる。売上はここに書かない",
+ "line_budget_yen": 5500,
+ "months": {
+  "2026-12": {"line": 0, "claude_api": null, "x_api": null, "other": null}
+ }
+}

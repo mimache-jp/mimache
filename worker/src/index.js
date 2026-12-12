@@ -10,6 +10,8 @@ import { stripeWebhook } from "./stripe.js";
 import { deliver, notifyOperator } from "./deliver.js";
 import { stats } from "./stats.js";
 import { survey } from "./survey.js";
+import { countingDB, flushUsage } from "./usage.js";
+import { scheduled } from "./cron.js";
 
 function authorized(req, env) {
   const got = req.headers.get("authorization") || "";
@@ -51,13 +53,30 @@ async function routeInner(req, env, ctx, p) {
   return json({ error: "not found" }, 404);
 }
 
+// D1 の使用量を数えてから本体を動かす
+function counted(env) {
+  const counter = { read: 0, written: 0, size: 0 };
+  return [{ ...env, DB: countingDB(env.DB, counter) }, () => flushUsage(env.DB, counter).catch((e) => console.error(e))];
+}
+
 export default {
   async fetch(req, env, ctx) {
+    const [e2, flush] = counted(env);
     try {
-      return await route(req, env, ctx);
+      return await route(req, e2, ctx);
     } catch (e) {
       console.error(e);
       return json({ error: "internal" }, 500);
+    } finally {
+      ctx.waitUntil(flush());
+    }
+  },
+  async scheduled(event, env, ctx) {
+    const [e2, flush] = counted(env);
+    try {
+      await scheduled(event, e2, ctx);
+    } finally {
+      ctx.waitUntil(flush());
     }
   },
 };

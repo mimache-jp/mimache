@@ -11,3 +11,7 @@ database_id = "6cfd09d2-061a-47f8-8a90-4fb3315c5293"
 [vars]
 # 公開してよい値だけ。ほかの設定は config/public.json、秘密の値は GitHub Secrets から入る
 LIFF_ORIGIN = "https://mimache-jp.github.io"
+
+[triggers]
+# 毎日 0:00（JST）の集計
+crons = ["0 15 * * *"]

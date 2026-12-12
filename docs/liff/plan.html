@@ -79,16 +79,27 @@ function show() {
 [...radios, age, agree].forEach((el) => el.addEventListener("change", show));
 show();
 
+// 操作の記録（プラン画面を開いた・申込ページへ進んだ）。個人が分かる情報は送らない
+const WORKER_URL = "https://mimache-worker.mimache-support.workers.dev";
+const track = (type, plan) => {
+  try {
+    const idToken = liff.getIDToken();
+    if (idToken) fetch(WORKER_URL + "/api/event", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken, type, plan }), keepalive: true });
+  } catch (e) { /* 記録できなくても申込みは止めない */ }
+};
+
 (async () => {
   let uid = "";
   try {
     await liff.init({ liffId: LIFF_ID });
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     uid = (liff.getDecodedIDToken() || {}).sub || "";
+    track("plan");
   } catch (e) { /* 下のボタンで案内する */ }
   go.addEventListener("click", () => {
     if (!uid) { document.getElementById("msg").textContent = "LINEの中で開いてください（メニューの「プラン」から開けます）。"; return; }
     const plan = radios.find((r) => r.checked).value;
+    track("checkout", plan);
     const url = `${LINKS[plan]}?client_reference_id=${encodeURIComponent(uid)}`;
     if (liff.isInClient()) liff.openWindow({ url, external: true }); else location.href = url;
   });

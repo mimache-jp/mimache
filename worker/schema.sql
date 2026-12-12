@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS users (
   registered_at TEXT,                     -- 初めて登録フォームを送った日時
   last_action TEXT,                       -- 最後の操作の種類（離脱の傾向を見るため）
   last_action_at TEXT,
-  last_survey_ask TEXT                    -- 段階3の質問を最後に添えた日（JST、YYYY-MM-DD）。1日1問まで
+  last_survey_ask TEXT,                   -- 段階3の質問を最後に添えた日（JST、YYYY-MM-DD）。1日1問まで
+  sub_status TEXT,                        -- Stripe のサブスクリプションの状態（trialing / active / past_due / canceled など）
+  period_end TEXT,                        -- 支払い済み期間（または無料期間）の終わり
+  paid_started_at TEXT,                   -- 有料（無料期間を含む）を始めた日時
+  canceled_at TEXT                        -- 有料をやめた日時
 );
 CREATE TABLE IF NOT EXISTS user_services (
   user_id TEXT NOT NULL,
@@ -80,3 +84,78 @@ CREATE TABLE IF NOT EXISTS events (
   detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_at ON events(at);
+CREATE INDEX IF NOT EXISTS idx_events_type_at ON events(type, at);
+-- 配信ごとの記録（A3）。stats は翌日に LINE から取った開封などの統計（種類ごと・日ごとの値）
+CREATE TABLE IF NOT EXISTS deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  day TEXT NOT NULL,                      -- JST の日付
+  incident_id TEXT,
+  service_id TEXT,
+  kind TEXT NOT NULL,                     -- alert / leak / reminder / reminder_free / correction / safe / notice
+  priority INTEGER,                       -- 1 有料 / 2 無料の見舞金 / 3 無料の期限前 / 4 無料の漏えい
+  paid_users INTEGER NOT NULL DEFAULT 0,
+  free_users INTEGER NOT NULL DEFAULT 0,
+  messages INTEGER NOT NULL DEFAULT 0,    -- LINE の通数（push の回数 × 届けた人数）
+  queued INTEGER NOT NULL DEFAULT 0,      -- 19時のまとめ送信に回した人数
+  dry_run INTEGER NOT NULL DEFAULT 0,
+  stats TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_day ON deliveries(day);
+-- 日次の数字（A3）。ダッシュボードはこの表と kpi_monthly・cohorts だけを読む
+CREATE TABLE IF NOT EXISTS kpi_daily (
+  day TEXT PRIMARY KEY,
+  friends INTEGER, friends_new INTEGER, blocks INTEGER, unblocks INTEGER, registers INTEGER,
+  paid INTEGER, paid_monthly INTEGER, paid_annual INTEGER, trialing INTEGER,
+  trial_starts INTEGER, paid_starts INTEGER, cancels INTEGER,
+  mrr INTEGER, deferred INTEGER, revenue INTEGER, refunds INTEGER,
+  messages INTEGER, line_sent TEXT,
+  survey_answers INTEGER, survey_skips INTEGER,
+  breakdown TEXT,                          -- 年代・性別・経路・よく登録されるサービス上位20（JSON）
+  created_at TEXT NOT NULL
+);
+-- 月次の数字（A3・A10）。過去にさかのぼって作れないので最初の月から残す
+CREATE TABLE IF NOT EXISTS kpi_monthly (
+  month TEXT PRIMARY KEY,
+  friends INTEGER, friends_new INTEGER, friends_net INTEGER, blocks INTEGER, block_rate REAL,
+  paid INTEGER, paid_new INTEGER, paid_canceled INTEGER, churn_rate REAL, conv_rate REAL,
+  mrr INTEGER, revenue INTEGER, refunds INTEGER, costs INTEGER, profit INTEGER, deferred INTEGER,
+  messages INTEGER, line_plan TEXT,
+  acquisitions TEXT,                       -- 経路別の獲得数（JSON）
+  survey_rates TEXT,                       -- アンケートの回答率（JSON）
+  created_at TEXT NOT NULL
+);
+-- 登録月別の継続（A3・A10）。毎月1日に、その時点の状態で1か月分ずつ足していく
+CREATE TABLE IF NOT EXISTS cohorts (
+  cohort TEXT NOT NULL,                    -- 友だち追加の月
+  month TEXT NOT NULL,                     -- 数えた月
+  months_since INTEGER NOT NULL,
+  size INTEGER NOT NULL, active INTEGER NOT NULL, paid INTEGER NOT NULL,
+  PRIMARY KEY (cohort, month)
+);
+-- LINE の友だち属性の推計（週1回）
+CREATE TABLE IF NOT EXISTS line_demographic (
+  week TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+-- 13か月より古い events を置き換える月次の件数
+CREATE TABLE IF NOT EXISTS events_monthly (
+  month TEXT NOT NULL,
+  type TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (month, type)
+);
+-- D1 の使用量（無料枠の見張り）
+CREATE TABLE IF NOT EXISTS usage_daily (
+  day TEXT PRIMARY KEY,
+  rows_read INTEGER NOT NULL DEFAULT 0,
+  rows_written INTEGER NOT NULL DEFAULT 0,
+  size_bytes INTEGER
+);
+-- 小さな設定・状態（通知済みの印など）
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at TEXT NOT NULL
+);

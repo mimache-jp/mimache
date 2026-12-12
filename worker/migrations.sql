@@ -8,3 +8,7 @@ ALTER TABLE users ADD COLUMN registered_at TEXT;
 ALTER TABLE users ADD COLUMN last_action TEXT;
 ALTER TABLE users ADD COLUMN last_action_at TEXT;
 ALTER TABLE users ADD COLUMN last_survey_ask TEXT;
+ALTER TABLE users ADD COLUMN sub_status TEXT;
+ALTER TABLE users ADD COLUMN period_end TEXT;
+ALTER TABLE users ADD COLUMN paid_started_at TEXT;
+ALTER TABLE users ADD COLUMN canceled_at TEXT;

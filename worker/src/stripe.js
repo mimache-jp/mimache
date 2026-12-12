@@ -29,8 +29,12 @@ export async function handleStripeEvent(env, ev) {
     await recordCancel(env, ev, o);
   } else if (ev.type === "invoice.paid" && o.amount_paid > 0) {
     await env.DB.prepare("UPDATE users SET paid_count = paid_count + 1 WHERE stripe_customer = ?").bind(o.customer).run();
+    await logEvent(env, await userOf(env, o.customer), "payment", { amount: o.amount_paid, livemode: !!ev.livemode });
     await maybeReward(env, o.customer);
   } else if (ev.type === "charge.refunded") {
+    // amount_refunded はそれまでの合計なので、前回からの差だけを記録する
+    const prev = ((ev.data.previous_attributes || {}).amount_refunded) || 0;
+    await logEvent(env, await userOf(env, o.customer), "refund", { amount: Math.max(0, (o.amount_refunded || 0) - prev), livemode: !!ev.livemode });
     await env.DB.prepare(
       "UPDATE rewards SET status = 'cancelled' WHERE status = 'pending' AND user_id = (SELECT user_id FROM users WHERE stripe_customer = ?)"
     ).bind(o.customer).run();
@@ -39,14 +43,21 @@ export async function handleStripeEvent(env, ev) {
 
 async function setPlan(env, customer, sub, userId) {
   const active = ["active", "trialing", "past_due"].includes(sub.status);
-  const interval = sub.items && sub.items.data[0] && sub.items.data[0].price.recurring.interval;
+  const item = sub.items && sub.items.data[0];
+  const interval = item && item.price.recurring.interval;
   const cycle = interval === "year" ? "annual" : "monthly";
-  if (userId) {
-    await env.DB.prepare("UPDATE users SET stripe_customer = ?, plan = ?, cycle = ? WHERE user_id = ?")
-      .bind(customer, active ? "paid" : "free", cycle, userId).run();
-  } else {
-    await env.DB.prepare("UPDATE users SET plan = ?, cycle = ? WHERE stripe_customer = ?")
-      .bind(active ? "paid" : "free", cycle, customer).run();
+  const endUnix = sub.current_period_end || (item && item.current_period_end) || sub.trial_end;
+  const periodEnd = endUnix ? new Date(endUnix * 1000).toISOString() : null;
+  const now = nowIso();
+  const where = userId ? "user_id = ?" : "stripe_customer = ?";
+  const before = await env.DB.prepare(`SELECT user_id, plan FROM users WHERE ${where}`).bind(userId || customer).first();
+  await env.DB.prepare(
+    `UPDATE users SET stripe_customer = ?, plan = ?, cycle = ?, sub_status = ?, period_end = ?, ` +
+    `paid_started_at = CASE WHEN ? THEN COALESCE(paid_started_at, ?) ELSE paid_started_at END, ` +
+    `canceled_at = CASE WHEN ? THEN ? ELSE NULL END WHERE ${where}`
+  ).bind(customer, active ? "paid" : "free", cycle, sub.status, periodEnd, active ? 1 : 0, now, active ? 0 : 1, now, userId || customer).run();
+  if (before && before.plan !== "paid" && active) {
+    await logEvent(env, before.user_id, sub.status === "trialing" ? "trial_start" : "paid_start", { cycle });
   }
 }
 
@@ -80,4 +91,9 @@ async function recordCancel(env, ev, sub) {
   await logEvent(env, uid, "cancel", { kind, status: sub.status });
   const d = sub.cancellation_details || {};
   if (d.feedback && FEEDBACK.includes(d.feedback)) await logEvent(env, uid, "cancel_reason", { feedback: d.feedback });
+}
+
+async function userOf(env, customer) {
+  const u = await env.DB.prepare("SELECT user_id FROM users WHERE stripe_customer = ?").bind(customer).first();
+  return u ? u.user_id : null;
 }
