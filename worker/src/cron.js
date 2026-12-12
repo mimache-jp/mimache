@@ -4,6 +4,7 @@ import { jstDate, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { cohortsFor, kpiDaily, kpiMonthly, KAIGYO_LINE, lineDemographic, lineStats, prevMonth, pruneEvents, yearlyProfitEstimate } from "./kpi.js";
 import { overLimit } from "./usage.js";
+import { monthlySummary } from "./admin.js";
 
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
@@ -47,6 +48,7 @@ export async function checkUsage(env, day) {
 
 export async function scheduled(event, env) {
   if (event.cron === "0 15 * * *") return nightly(env, new Date(event.scheduledTime));
+  if (event.cron === "0 23 * * *") return monthlyReport(env, new Date(event.scheduledTime));
 }
 
 // 開業届と青色申告の検討を知らせる（1回だけ）
@@ -58,4 +60,16 @@ export async function checkKaigyo(env) {
   await operatorPush(env, `【みまチェ】年間の利益の見込み（直近3か月×4）が ${est.toLocaleString("ja-JP")}円 になり、20万円を超えました。開業届と青色申告の検討をおすすめします（売上・費用・返金の記録は Actions の export-kpi で CSV にできます）。`);
   await setSetting(env, "kaigyo_notified", est);
   return true;
+}
+
+// 毎月1日の朝 8:00（JST）：前月の要点5行を運営者に送る
+export async function monthlyReport(env, now = new Date()) {
+  const today = jstDate(now);
+  if (!today.endsWith("-01")) return null;
+  const month = prevMonth(today.slice(0, 7));
+  let m = await env.DB.prepare("SELECT * FROM kpi_monthly WHERE month = ?").bind(month).first();
+  if (!m) m = await kpiMonthly(env, month);
+  const text = monthlySummary(m);
+  await operatorPush(env, text);
+  return text;
 }

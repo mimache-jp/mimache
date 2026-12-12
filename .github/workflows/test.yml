@@ -24,4 +24,14 @@ jobs:
       - name: python tests
         run: python -m unittest discover -q -s tests -t .
       - name: worker tests
+        env:
+          DASHBOARD_SAMPLE: ${{ runner.temp }}/dashboard-sample.html
         run: node --test "worker/test/*.test.mjs"
+      - name: keep dashboard sample
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-sample
+          path: ${{ runner.temp }}/dashboard-sample.html
+          retention-days: 3
+          if-no-files-found: ignore

@@ -1,0 +1,229 @@
+// 運営者だけが見るダッシュボード（A11）。
+// ログインの仕組みは作らない：運営者が LINE で「ダッシュボード」と送ると、10分だけ有効な署名つきURLを返す。
+// 署名がない・期限切れ・違う署名のときは 404。読むのは集計表（kpi_daily・kpi_monthly・cohorts など）だけ
+import { hmac, jstDate, jstMonth, timingSafeEqual } from "./util.js";
+import { summarizeMonth, prevMonth } from "./kpi.js";
+import { D1_LIMITS } from "./usage.js";
+import { config } from "./config.js";
+import linePlans from "../../config/line_plans.json" with { type: "json" };
+
+export const LINK_MINUTES = 10;
+const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
+const signKey = (env) => `admin:${env.DELIVER_TOKEN || ""}`;
+
+export async function signAdmin(env, nowMs = Date.now()) {
+  const exp = Math.floor(nowMs / 1000) + LINK_MINUTES * 60;
+  const sig = await hmac(signKey(env), String(exp));
+  return `exp=${exp}&sig=${sig}`;
+}
+
+export async function verifyAdmin(env, url, nowMs = Date.now()) {
+  if (!env.DELIVER_TOKEN) return false;
+  const exp = Number(url.searchParams.get("exp"));
+  const sig = url.searchParams.get("sig") || "";
+  if (!exp || exp < nowMs / 1000 || exp > nowMs / 1000 + LINK_MINUTES * 60 + 5) return false;
+  return timingSafeEqual(await hmac(signKey(env), String(exp)), sig);
+}
+
+// LINE で「ダッシュボード」と送られたとき（運営者だけ）
+export async function adminLinkFor(env, uid) {
+  if (!env.OPERATOR_USER_ID || uid !== env.OPERATOR_USER_ID) return null;
+  return `${config.worker_url}/admin?${await signAdmin(env)}`;
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const yen = (n) => (n === null || n === undefined ? "—" : `${Math.round(n).toLocaleString("ja-JP")}円`);
+const num = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("ja-JP"));
+const pct = (n) => (n === null || n === undefined ? "—" : `${n}%`);
+const parse = (s, d = {}) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+
+export async function loadDashboard(env, now = new Date()) {
+  const month = jstMonth(now);
+  const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
+  const daily = await q("SELECT * FROM kpi_daily ORDER BY day DESC LIMIT 400");
+  daily.reverse();
+  const monthly = await q("SELECT * FROM kpi_monthly ORDER BY month");
+  const cohorts = await q("SELECT * FROM cohorts ORDER BY cohort, months_since");
+  const usage = await env.DB.prepare("SELECT * FROM usage_daily ORDER BY day DESC LIMIT 1").first();
+  const todayDeliveries = await env.DB.prepare("SELECT COALESCE(SUM(messages), 0) n FROM deliveries WHERE day = ? AND dry_run = 0").bind(jstDate(now)).first("n");
+  const inMonth = (m) => daily.filter((d) => d.day.startsWith(m));
+  const lastBefore = (m) => [...daily].reverse().find((d) => d.day < `${m}-01`) || null;
+  const cur = summarizeMonth(month, inMonth(month), lastBefore(month));
+  const pm = prevMonth(month);
+  const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
+  cur.messages += todayDeliveries;
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null };
+}
+
+function arrow(a, b, goodUp = true) {
+  if (a === null || a === undefined || b === null || b === undefined || a === b) return `<span class="flat">→ 前月と同じ</span>`;
+  const up = a > b;
+  const good = up === goodUp;
+  return `<span class="${good ? "good" : "bad"}">${up ? "↑" : "↓"} 前月 ${esc(typeof b === "number" ? b.toLocaleString("ja-JP") : b)}</span>`;
+}
+
+function tile(label, value, sub = "") {
+  return `<div class="tile"><div class="label">${esc(label)}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+}
+
+// 1系列の折れ線（凡例なし・最後の値だけ直接表示・各点にホバーの説明）
+export function lineChart(points, { title, format = num, height = 150 }) {
+  if (points.length < 2) return `<section><h2>${esc(title)}</h2><p class="empty">データがたまると表示されます</p></section>`;
+  const W = 640, H = height, L = 8, R = 64, T = 12, B = 22;
+  const ys = points.map((p) => p.y || 0);
+  const max = Math.max(...ys, 1), min = Math.min(0, ...ys);
+  const x = (i) => L + (i * (W - L - R)) / (points.length - 1);
+  const y = (v) => T + (H - T - B) * (1 - (v - min) / (max - min || 1));
+  const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y || 0).toFixed(1)}`).join("");
+  const hits = points.map((p, i) => `<circle class="hit" cx="${x(i).toFixed(1)}" cy="${y(p.y || 0).toFixed(1)}" r="9"><title>${esc(p.x)}：${esc(format(p.y))}</title></circle>`).join("");
+  const last = points.at(-1);
+  return `<section><h2>${esc(title)}</h2><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">` +
+    `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(max)}" y2="${y(max)}"/><line class="axis" x1="${L}" x2="${W - R}" y1="${y(min)}" y2="${y(min)}"/>` +
+    `<text class="tick" x="${W - R + 6}" y="${y(max) + 4}">${esc(format(max))}</text>` +
+    `<path class="line" d="${path}"/><circle class="dot" cx="${x(points.length - 1)}" cy="${y(last.y || 0)}" r="4"/>` +
+    `<text class="end" x="${W - R + 6}" y="${y(last.y || 0) + 4}">${esc(format(last.y))}</text>` +
+    `<text class="tick" x="${L}" y="${H - 6}">${esc(points[0].x)}</text><text class="tick" text-anchor="end" x="${W - R}" y="${H - 6}">${esc(last.x)}</text>` +
+    `${hits}</svg></section>`;
+}
+
+// 内訳の横棒（1色・値は文字で併記）
+export function barList(title, counts, limit = 20) {
+  const rows = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]).slice(0, limit);
+  if (!rows.length) return `<section><h2>${esc(title)}</h2><p class="empty">データがたまると表示されます</p></section>`;
+  const max = Math.max(...rows.map((r) => r[1]), 1);
+  return `<section><h2>${esc(title)}</h2><table class="bars">` + rows.map(([k, v]) =>
+    `<tr title="${esc(k)}：${v}人"><th>${esc(k)}</th><td><span class="bar" style="width:${Math.max(2, (v / max) * 100).toFixed(1)}%"></span></td><td class="n">${num(v)}</td></tr>`).join("") +
+    "</table></section>";
+}
+
+function cohortTable(cohorts) {
+  if (!cohorts.length) return `<section><h2>登録月別の継続率（コホート）</h2><p class="empty">毎月1日に1か月分ずつ増えます</p></section>`;
+  const byCohort = {};
+  for (const c of cohorts) (byCohort[c.cohort] ||= {})[c.months_since] = c;
+  const maxM = Math.max(...cohorts.map((c) => c.months_since));
+  const head = `<tr><th>登録月</th><th>人数</th>${Array.from({ length: maxM + 1 }, (_, i) => `<th>${i}か月後</th>`).join("")}</tr>`;
+  const body = Object.entries(byCohort).map(([k, row]) => {
+    const size = Object.values(row)[0].size;
+    const cells = Array.from({ length: maxM + 1 }, (_, i) => {
+      const c = row[i];
+      if (!c) return "<td></td>";
+      const r = c.size ? Math.round((c.active / c.size) * 100) : 0;
+      return `<td style="--a:${(r / 100).toFixed(2)}" title="${esc(k)}：${i}か月後 ${c.active}/${c.size}人が継続、有料 ${c.paid}人">${r}%</td>`;
+    }).join("");
+    return `<tr><th>${esc(k)}</th><td>${size}</td>${cells}</tr>`;
+  }).join("");
+  return `<section><h2>登録月別の継続率（コホート）</h2><div class="scroll"><table class="cohort">${head}${body}</table></div></section>`;
+}
+
+// 撤退ラインの表示：開始から4か月目に黒字かどうか
+function exitLine(monthly, cur) {
+  const start = (monthly[0] && monthly[0].month) || cur.month;
+  const [y, m] = start.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + 3, 1));
+  const fourth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  const [cy, cm] = cur.month.split("-").map(Number);
+  const elapsed = (cy - y) * 12 + (cm - m) + 1;
+  const state = cur.profit === null ? "費用が未入力（config/costs.json）" : cur.profit >= 0 ? `黒字（${yen(cur.profit)}）` : `赤字（${yen(cur.profit)}）`;
+  return `<section class="exit"><h2>撤退ライン</h2><p>開始 ${esc(start)} → 判定は ${esc(fourth)}（開始4か月目）に黒字かどうか。いまは ${elapsed}か月目・今月は ${esc(state)}。</p></section>`;
+}
+
+export function renderDashboard(d, qs) {
+  const { cur, prev, monthly, daily, latest } = d;
+  const plan = linePlans.plans.find((p) => p.id === linePlans.current) || { quota: 0, name: "?" };
+  const rates = parse((monthly.at(-1) || {}).survey_rates, {});
+  const stageRate = (s) => pct(((rates.by_stage || {})[s] || {}).rate ?? null);
+  const breakdown = parse(latest && latest.breakdown, {});
+  const usage = d.usage || {};
+  const usagePct = (k) => `${Math.round(((usage[k] || 0) / D1_LIMITS[k]) * 1000) / 10}%`;
+  const tiles = [
+    tile("友だち数", num(cur.friends), `今月の純増 ${num(cur.friends_net)} ${arrow(cur.friends_net, prev.friends_net)}`),
+    tile("有料会員数", num(cur.paid), arrow(cur.paid, prev.paid)),
+    tile("MRR（月額換算の売上）", yen(cur.mrr), arrow(cur.mrr, prev.mrr)),
+    tile("有料転換率（今月）", pct(cur.conv_rate), arrow(cur.conv_rate, prev.conv_rate)),
+    tile("有料の月次解約率", pct(cur.churn_rate), arrow(cur.churn_rate, prev.churn_rate, false)),
+    tile("ブロック率（今月）", pct(cur.block_rate), arrow(cur.block_rate, prev.block_rate, false)),
+    tile("アンケート回答率", `${stageRate(1)} / ${stageRate(2)} / ${stageRate(3)}`, "段階1 / 段階2 / 段階3（前月末時点）"),
+    tile("今月の配信数", `${num(cur.messages)}通`, `${esc(plan.name)}の枠 ${num(plan.quota)}通・残り ${num(Math.max(0, plan.quota - cur.messages))}通`),
+    tile("今月の利益（売上−返金−費用）", yen(cur.profit), cur.costs === null ? "費用が未入力" : `売上 ${yen(cur.revenue)}・費用 ${yen(cur.costs)}`),
+    tile("前受金残高", yen(latest ? latest.deferred : 0), "年払いの未経過分など（いま返金するときの最大額）"),
+  ].join("");
+  const series = (k) => daily.slice(-120).map((r) => ({ x: r.day.slice(5), y: r[k] }));
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>ダッシュボード｜みまチェ</title><style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#16302a;--muted:#5b6d68;--line:#1f6f5c;--grid:#e3e9e7;--good:#1f6f5c;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#121816;--card:#1b2321;--ink:#e6eeeb;--muted:#9fb1ab;--line:#5fc3a6;--grid:#2c3734;--good:#5fc3a6;--bad:#f2867d}}
+body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:760px;margin:0 auto;padding:12px}h1{font-size:18px;margin:6px 0 10px}h2{font-size:14px;margin:0 0 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.tile,section{background:var(--card);border-radius:12px;padding:10px 12px}section{margin-top:10px}
+.label{font-size:12px;color:var(--muted)}.value{font-size:22px;font-weight:700;margin:2px 0;font-variant-numeric:tabular-nums}.sub{font-size:11px;color:var(--muted)}
+.good{color:var(--good)}.bad{color:var(--bad)}.flat{color:var(--muted)}
+svg{width:100%;height:auto;display:block}.line{fill:none;stroke:var(--line);stroke-width:2;stroke-linejoin:round}
+.dot{fill:var(--line);stroke:var(--card);stroke-width:2}.grid{stroke:var(--grid)}.axis{stroke:var(--muted);stroke-width:1}
+.tick,.end{font-size:11px;fill:var(--muted)}.end{fill:var(--ink);font-weight:700}.hit{fill:transparent}.hit:hover{fill:var(--line);fill-opacity:.25}
+table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:left;font-weight:400;width:38%;padding:3px 6px 3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
+.bars td{padding:3px 0}.bar{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--line)}.n{text-align:right;width:3.5em;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}.cohort th,.cohort td{padding:4px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grid)}
+.cohort td[style]{background:rgb(31 111 92 / var(--a))}.empty{font-size:12px;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two section{margin-top:0}@media (max-width:560px){.two{grid-template-columns:1fr}}
+.foot{font-size:11px;color:var(--muted);margin:12px 0}a{color:var(--line)}
+</style></head><body><main>
+<h1>みまチェ ダッシュボード（${esc(d.month)}）</h1>
+<div class="tiles">${tiles}</div>
+${exitLine(monthly, cur)}
+${lineChart(series("friends"), { title: "友だち数の推移" })}
+${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
+${barList("獲得経路別の人数", breakdown.source)}
+<div class="two">${barList("年代", breakdown.age)}${barList("性別", breakdown.gender)}</div>
+${cohortTable(d.cohorts)}
+${barList("よく登録されるサービス 上位20", breakdown.services, 20)}
+<p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a><br>
+D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割で LINE に通知）<br>
+このページのURLは発行から${LINK_MINUTES}分で使えなくなります。LINE で「ダッシュボード」と送ると新しいURLが届きます。</p>
+</main></body></html>`;
+}
+
+// CSV（個人が分からない形。user_id は含めない）
+const MONTHLY_COLS = ["month", "friends", "friends_new", "friends_net", "blocks", "block_rate", "paid", "paid_new", "paid_canceled", "churn_rate", "conv_rate", "mrr", "revenue", "refunds", "costs", "profit", "deferred", "messages", "line_plan"];
+const FINANCE_COLS = ["day", "revenue", "refunds", "mrr", "deferred", "paid", "paid_monthly", "paid_annual"];
+export function toCsv(rows, cols) {
+  const cell = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  return "﻿" + [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n") + "\r\n";
+}
+
+export function reportHtml(d) {
+  const rows = d.monthly.map((m) => `<tr>${MONTHLY_COLS.map((c) => `<td>${esc(m[c] ?? "")}</td>`).join("")}</tr>`).join("");
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>みまチェ 月次レポート</title><style>
+body{font-family:system-ui,'Noto Sans JP',sans-serif;margin:24px;color:#16302a}table{border-collapse:collapse;font-size:12px}
+th,td{border:1px solid #d9e1df;padding:4px 6px;text-align:right}th{background:#f3f6f5}</style></head><body>
+<h1>みまチェ 月次レポート</h1><p>作成：${esc(jstDate())}。個人が分かる情報は含みません。金額は円（税込）、率は%。</p>
+<table><tr>${MONTHLY_COLS.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows}</table>
+${cohortTable(d.cohorts)}</body></html>`;
+}
+
+export async function admin(req, env) {
+  const url = new URL(req.url);
+  if (!(await verifyAdmin(env, url))) return notFound();
+  const qs = `exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`;
+  const d = await loadDashboard(env);
+  const html = (body) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+  const csv = (body, name) => new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+  if (url.pathname === "/admin") return html(renderDashboard(d, qs));
+  if (url.pathname === "/admin/report.html") return html(reportHtml(d));
+  if (url.pathname === "/admin/report.csv") return csv(toCsv(d.monthly, MONTHLY_COLS), "mimache-monthly.csv");
+  if (url.pathname === "/admin/finance.csv") return csv(toCsv(d.daily, FINANCE_COLS), "mimache-finance.csv");
+  return notFound();
+}
+
+// 毎月1日の朝：運営者に要点5行
+export function monthlySummary(m) {
+  return [
+    `【みまチェ 月次】${m.month}`,
+    `友だち数：${num(m.friends)}人（純増 ${num(m.friends_net)}）`,
+    `有料会員数：${num(m.paid)}人`,
+    `MRR：${yen(m.mrr)}`,
+    `有料の解約率：${pct(m.churn_rate)}`,
+    `利益：${m.profit === null || m.profit === undefined ? "費用が未入力（config/costs.json）" : yen(m.profit)}`,
+    "ダッシュボードは、LINE で「ダッシュボード」と送ると開けます（CSV・HTML のレポートもそこから）。",
+  ].join("\n");
+}

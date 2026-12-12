@@ -3,6 +3,7 @@ import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { reply, text } from "./line.js";
 import { answerPostback, maybeAsk, survey } from "./survey.js";
 import { config, portalUrl } from "./config.js";
+import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -74,6 +75,11 @@ export async function answerMenu(env, uid, raw) {
   if (t === "ユーザーID") {
     // 本人のIDだけを返す（運営者が自分のIDを OPERATOR_USER_ID に設定するため）
     return one(`あなたのユーザーIDは次のとおりです。\n${uid}`);
+  }
+  if (t === "ダッシュボード") {
+    // 運営者だけに、10分だけ有効な署名つきURLを返す（ほかの人には通常の案内）
+    const link = await adminLinkFor(env, uid);
+    if (link) return one(`ダッシュボード（${LINK_MINUTES}分だけ有効）：\n${link}`);
   }
   if (t === "データ削除") {
     const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();

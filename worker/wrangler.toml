@@ -13,5 +13,5 @@ database_id = "6cfd09d2-061a-47f8-8a90-4fb3315c5293"
 directory = "../docs"
 
 [triggers]
-# 毎日 0:00（JST）の集計
-crons = ["0 15 * * *"]
+# 毎日 0:00（JST）の集計、毎日 8:00（JST）… 1日なら月次レポート
+crons = ["0 15 * * *", "0 23 * * *"]

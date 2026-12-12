@@ -101,21 +101,11 @@ export const monthCost = (month) => {
 export async function kpiMonthly(env, month) {
   const days = (await env.DB.prepare("SELECT * FROM kpi_daily WHERE day >= ? AND day < ? ORDER BY day").bind(`${month}-01`, `${month}-32`).all()).results;
   const before = await env.DB.prepare("SELECT * FROM kpi_daily WHERE day < ? ORDER BY day DESC LIMIT 1").bind(`${month}-01`).first();
-  const last = days.at(-1) || before || {};
-  const s = (k) => days.reduce((a, d) => a + (d[k] || 0), 0);
-  const startFriends = before ? before.friends : (days[0] ? days[0].friends - (days[0].friends_new || 0) : 0);
-  const startPaid = before ? before.paid : 0;
   const [from, to] = monthRange(month);
   const acquisitions = await groupCount(env,
     "SELECT source k, COUNT(*) n FROM users WHERE created_at >= ? AND created_at < ? GROUP BY source", from, to);
-  const revenue = s("revenue"), refunds = s("refunds"), cost = monthCost(month);
   const row = {
-    month, friends: last.friends || 0, friends_new: s("friends_new"), friends_net: (last.friends || 0) - startFriends,
-    blocks: s("blocks"), block_rate: rate(s("blocks"), startFriends + s("friends_new")),
-    paid: last.paid || 0, paid_new: s("paid_starts"), paid_canceled: s("cancels"),
-    churn_rate: rate(s("cancels"), startPaid), conv_rate: rate(s("paid_starts"), Math.max(0, startFriends - startPaid)),
-    mrr: last.mrr || 0, revenue, refunds, costs: cost, profit: cost === null ? null : revenue - refunds - cost,
-    deferred: last.deferred || 0, messages: s("messages"), line_plan: linePlans.current,
+    ...summarizeMonth(month, days, before),
     acquisitions: JSON.stringify(acquisitions), survey_rates: JSON.stringify(await responseRates(env)),
   };
   const cols = Object.keys(row);
@@ -164,4 +154,21 @@ export function yearlyProfitEstimate(months) {
   const last3 = months.slice(-3);
   if (last3.length < 3) return null;
   return last3.reduce((a, m) => a + (m.revenue || 0) - (m.refunds || 0) - (m.costs || 0), 0) * 4;
+}
+
+// ある月の数字を、その月の kpi_daily と前の月の最後の行から計算する（月次の保存とダッシュボードで同じ計算を使う）
+export function summarizeMonth(month, days, before) {
+  const last = days.at(-1) || before || {};
+  const s = (k) => days.reduce((a, d) => a + (d[k] || 0), 0);
+  const startFriends = before ? before.friends : (days[0] ? days[0].friends - (days[0].friends_new || 0) : 0);
+  const startPaid = before ? before.paid : 0;
+  const revenue = s("revenue"), refunds = s("refunds"), cost = monthCost(month);
+  return {
+    month, friends: last.friends || 0, friends_new: s("friends_new"), friends_net: (last.friends || 0) - startFriends,
+    blocks: s("blocks"), block_rate: rate(s("blocks"), startFriends + s("friends_new")),
+    paid: last.paid || 0, paid_new: s("paid_starts"), paid_canceled: s("cancels"),
+    churn_rate: rate(s("cancels"), startPaid), conv_rate: rate(s("paid_starts"), Math.max(0, startFriends - startPaid)),
+    mrr: last.mrr || 0, revenue, refunds, costs: cost, profit: cost === null ? null : revenue - refunds - cost,
+    deferred: last.deferred || 0, messages: s("messages"), line_plan: linePlans.current,
+  };
 }
