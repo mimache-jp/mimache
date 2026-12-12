@@ -153,3 +153,50 @@ class NameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoticeCheckTest(unittest.TestCase):
+    def test_contact_policy_and_news_operator_pages_are_not_notices(self):
+        for url in ("https://www.iid.co.jp/contact/media_contact.html?recipient=scan",
+                    "https://www.example.co.jp/privacy/", "https://www.example.co.jp/inquiry/form",
+                    "http://www.example.co.jp/news/1.html", "https://www.newsnext.co.jp/a"):
+            self.assertFalse(confirm.notice_url(url), url)
+        self.assertTrue(confirm.notice_url("https://www.example.co.jp/news/2026/1130.html"))
+
+    def test_leak_word_must_be_near_the_top(self):
+        self.assertTrue(confirm.page_confirms("見本商事　不正アクセスによる個人情報漏えいのお詫び", "見本商事"))
+        far = "見本商事　会社案内　" + "あ" * 3000 + "個人情報の漏えい"
+        self.assertFalse(confirm.page_confirms(far, "見本商事"))
+
+
+class PurgeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(common, "STATE", Path(self.tmp.name))
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def test_wrong_auto_add_is_removed_with_its_unsent_incident(self):
+        common.save_json(common.STATE / "services_auto.json", {
+            "auto-iid-co-jp": {"name": "イード", "domains": ["iid.co.jp"], "auto_added": True,
+                               "evidence_url": "https://www.iid.co.jp/contact/media_contact.html?recipient=scan"},
+            "auto-good-co-jp": {"name": "グッド", "domains": ["good.co.jp"], "auto_added": True,
+                                "evidence_url": "https://www.good.co.jp/news/1.html"}})
+        services = {"auto-iid-co-jp": {}, "auto-good-co-jp": {}}
+        incidents = {"a": {"service_id": "auto-iid-co-jp", "sent_kinds": ["flash"]}, "b": {"service_id": "auto-good-co-jp"}}
+        with mock.patch.dict("os.environ", {"DRY_RUN": "1"}), mock.patch("builtins.print"):
+            self.assertEqual(confirm.purge_bad_autos(services, incidents), ["auto-iid-co-jp"])
+        self.assertEqual(list(incidents), ["b"])
+        self.assertEqual(list(services), ["auto-good-co-jp"])
+        self.assertEqual(list(common.load_json(common.STATE / "services_auto.json", {})), ["auto-good-co-jp"])
+
+    def test_really_sent_incident_is_kept(self):
+        common.save_json(common.STATE / "services_auto.json", {
+            "auto-x": {"name": "X", "auto_added": True, "evidence_url": "https://x.co.jp/contact/"}})
+        incidents = {"a": {"service_id": "auto-x", "sent_kinds": ["flash"]}}
+        with mock.patch.dict("os.environ", {"DRY_RUN": "0"}), mock.patch("builtins.print"):
+            confirm.purge_bad_autos({"auto-x": {}}, incidents)
+        self.assertIn("a", incidents)

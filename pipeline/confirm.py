@@ -30,7 +30,11 @@ NOT_OFFICIAL = ["security-next.com", "netsecurity.ne.jp", "prtimes.jp", "atpress
                 "zdnet.com", "gizmodo.jp", "newspicks.com", "note.com", "hatena.ne.jp", "hatenablog.com",
                 "hatenadiary.jp", "tdnet.info", "kabutan.jp", "minkabu.jp", "nikkansports.com", "47news.jp",
                 "businessinsider.jp", "toyokeizai.net", "diamond.jp", "president.jp", "cnet.com", "techcrunch.com",
-                "gov-online.go.jp", "wordpress.com", "ameblo.jp", "line.me", "bit.ly", "t.co"]
+                "gov-online.go.jp", "wordpress.com", "ameblo.jp", "line.me", "bit.ly", "t.co",
+                "iid.co.jp", "newsnext.co.jp"]   # 手がかりの取得元（専門ニュース）の運営会社のサイト
+# お知らせではないページ（問い合わせ・個人情報の方針・ログインなど）
+NOT_NOTICE_PATH = re.compile(r"contact|inquiry|toiawase|privacy|policy|kiyaku|terms|form|login|signin|recruit|faq|sitemap|search", re.I)
+HEAD_CHARS = 1500   # 漏えいの語は、お知らせの冒頭にあるはず
 CORP_WORDS = ["株式会社", "(株)", "有限会社", "合同会社", "合資会社", "一般社団法人", "一般財団法人", "公益社団法人",
               "公益財団法人", "社会福祉法人", "医療法人", "学校法人", "グループ各社", "ホールディングス"]
 
@@ -89,10 +93,16 @@ def match_services(company: str, services: dict) -> list[str]:
     return hits
 
 
+def notice_url(url: str) -> bool:
+    """お知らせとして扱える URL か（報道・SNS・問い合わせや方針のページではない）。"""
+    return url.startswith("https://") and not not_official(url) and not NOT_NOTICE_PATH.search(urllib.parse.urlsplit(url).path + "?" + urllib.parse.urlsplit(url).query)
+
+
 def page_confirms(text: str, company: str) -> bool:
-    """公式のお知らせとして扱える中身か：会社名（の核）と漏えいの語を含む。"""
+    """公式のお知らせとして扱える中身か：会社名（の核）を含み、冒頭に漏えいの語がある。"""
     t = core_name(text)
-    return core_name(company) in t and any(w in nfkc(text) for w in LEAK_WORDS)
+    head = nfkc(text)[:HEAD_CHARS]
+    return core_name(company) in t and any(w in head for w in LEAK_WORDS)
 
 
 def classify(leads: list[tuple[str, dict]], call=ai.call) -> None:
@@ -202,12 +212,12 @@ def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call) -> di
     if len(core_name(company)) < 2:
         return None
     known = match_services(company, services)
-    candidates = [u for u in article_candidates(polite, lead["urls"][0]) if not not_official(u)]
+    candidates = [u for u in article_candidates(polite, lead["urls"][0]) if notice_url(u)]
     if known:
         domains = [d for sid in known for d in services[sid]["domains"]]
         candidates = [u for u in candidates if verify.domain_ok(u, domains)]
     if not candidates:
-        found = [u for u in search_candidates(company, call) if u.startswith("https://") and not not_official(u)]
+        found = [u for u in search_candidates(company, call) if notice_url(u)]
         if known:
             found = [u for u in found if verify.domain_ok(u, domains)]
         candidates = found
@@ -231,9 +241,32 @@ def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call) -> di
     return None
 
 
+def purge_bad_autos(services: dict, incidents: dict) -> list[str]:
+    """根拠がお知らせのページではない（問い合わせ・方針のページ、手がかりの取得元のサイトなど）自動追加を取り消す。
+    まだ利用者に送っていない事案だけを消す（送ったものは訂正の扱いにするため残す）。"""
+    path = common.STATE / "services_auto.json"
+    autos = load_json(path, {})
+    bad = [sid for sid, s in autos.items() if s.get("auto_added") and not notice_url(s.get("evidence_url") or "")]
+    from .outbound import dry_run
+    for sid in bad:
+        # 本当に送った事案があるときは残す（試運転で記録だけしたものは送っていないので消してよい）
+        if not dry_run() and any(i.get("service_id") == sid and i.get("sent_kinds") for i in incidents.values()):
+            continue
+        for iid in [k for k, i in incidents.items() if i.get("service_id") == sid]:
+            del incidents[iid]
+        services.pop(sid, None)
+        log_event("auto_removed", service_id=sid, evidence_url=autos[sid].get("evidence_url"))
+        print(f"自動追加を取り消し：{autos[sid].get('name')}（根拠がお知らせのページではない：{autos[sid].get('evidence_url')}）")
+        del autos[sid]
+    if bad:
+        save_json(path, autos)
+    return bad
+
+
 def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, call=ai.call) -> list[str]:
     """手がかりを確かめ、公式ページが見つかったものを incidents に足す。足した事案の id を返す。"""
     t = t or now()
+    purge_bad_autos(services, incidents)
     path = common.STATE / "leads.json"
     state = load_json(path, {})
     leads = state.get("leads", {})
