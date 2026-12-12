@@ -1,0 +1,56 @@
+name: backup
+# 週1回、D1（利用者データ）を書き出して Cloudflare R2 の非公開バケットに保存する。8週分を順に上書きする（slot-0〜7）。
+# ふだんは Worker の Cron が月曜 0:00（JST）に起動する。schedule は予備。R2 の有効化は README の手作業を参照
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "23 16 * * 0"
+permissions:
+  contents: read
+concurrency:
+  group: backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: export D1
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          cd worker
+          npx --yes wrangler@4 d1 export "$(jq -r .d1_name ../config/public.json)" --remote --output "$RUNNER_TEMP/d1.sql"
+      - name: check no personal data
+        run: python -m scripts.backup check "$RUNNER_TEMP/d1.sql"
+      - name: upload to R2
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          BUCKET=$(jq -r .r2_backup_bucket config/public.json)
+          SLOT=$(python -m scripts.backup slot)
+          gzip -9 -c "$RUNNER_TEMP/d1.sql" > "$RUNNER_TEMP/d1.sql.gz"
+          date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/when.txt"
+          cd worker
+          # バケットがなければ作る（非公開。R2 そのものの有効化は README の手作業）
+          npx --yes wrangler@4 r2 bucket create "$BUCKET" 2>&1 | grep -qiE "created|already exists" || npx --yes wrangler@4 r2 bucket list > /dev/null
+          npx --yes wrangler@4 r2 object put "$BUCKET/d1/slot-$SLOT.sql.gz" --file "$RUNNER_TEMP/d1.sql.gz" --content-type application/gzip --remote
+          npx --yes wrangler@4 r2 object put "$BUCKET/d1/slot-$SLOT.txt" --file "$RUNNER_TEMP/when.txt" --content-type text/plain --remote
+          echo "保存しました：d1/slot-$SLOT.sql.gz（$(cat "$RUNNER_TEMP/when.txt")）"
+      - name: tell operator if failed
+        if: failure()
+        env:
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+        run: |
+          [ -n "$DELIVER_TOKEN" ] || exit 0
+          URL=$(jq -r .worker_url config/public.json)
+          RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          jq -n --arg t "【みまチェ】週1回のバックアップに失敗しました。R2 が有効か、CLOUDFLARE_API_TOKEN に R2 の権限があるか確認してください。$RUN" '{text:$t}' \
+            | curl -sS -X POST "$URL/api/notify-operator" -H "Authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data @- > /dev/null

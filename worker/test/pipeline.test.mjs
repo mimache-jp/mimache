@@ -43,7 +43,7 @@ test("workflow_dispatch：トークンがなければ呼ばない。失敗は記
   assert.deepEqual(JSON.parse(calls[0].init.body), { ref: "main", inputs: { task: "report" } });
   assert.equal(calls[0].init.headers.authorization, "Bearer gh");
   assert.deepEqual(await dispatch(env), { error: 401 });
-  assert.match(await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_dispatch_error'").first("value"), /^401 /);
+  assert.match(await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_dispatch_error'").first("value"), /^pipeline.yml 401 /);
 });
 
 test("巡回が6時間成功していなければ、止まっているあいだに1回だけ運営者に知らせる", async () => {

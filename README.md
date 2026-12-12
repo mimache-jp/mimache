@@ -1,97 +1,159 @@
-# みまチェ 自動運用の仕組み（初版）
+# みまチェ｜見舞金チェッカー
 
-見舞金・補償・集団訴訟の公式発表を30分ごとに集め、2回の読み取りと規則での照合を通ったものだけを
-LINEで配信します。運営者が公式発表の文面を確認する工程はありません。月1回、運営者のLINEに月報が届きます。
+LINE で、登録したサービスの個人情報漏えい・見舞金・補償・集団訴訟の「公式発表」を知らせる個人運営のサービスです。
+無料版（16歳以上）と みまもりプラン（月300円／年3,000円・税込・14日無料・18歳以上）。
+
+公開URL：https://mimache-worker.mimache-support.workers.dev/
+
+---
+
+## 手作業（画面で行うこと）
+
+コードや自動実行ではできない、運営者が画面で行う作業だけを並べています。上から順に進めてください。
+鍵は scripts/secrets.ps1 で入れます（値は画面に出ず、どこにも貼り付けません）。
+
+### 今すぐ（公開URLを Worker に移したことに合わせる）
+
+- [ ] **LIFF のエンドポイントURL を変える**：LINE Developers → LINEログインのチャネル → LIFF → エンドポイントURL を
+      `https://mimache-worker.mimache-support.workers.dev/liff/` にする
+- [ ] **LINE の Webhook URL を確かめる**：LINE Developers → Messaging API のチャネル → Webhook URL が
+      `https://mimache-worker.mimache-support.workers.dev/line/webhook` になっていて、「Webhookの利用」がオンか確かめ、「検証」を押して成功を確認する
+- [ ] **LINE の応答設定**：LINE公式アカウントの管理画面 → 設定 → 応答設定 で「Webhook」をオン、「応答メッセージ」をオフにする
+- [ ] **動作の確認**：運営者の LINE から「ダッシュボード」と送り、10分だけ有効なURLが届いて開けることを確かめる
+
+### 巡回とバックアップを動かす
+
+- [ ] **GH_DISPATCH_TOKEN を作る**：GitHub → 右上のアイコン → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token
+  - Repository access：Only select repositories → `mimache-jp/mimache` だけ
+  - Permissions（Repository）：**Actions：Read and write**、**Secrets：Read and write**（Metadata は自動で Read）
+  - Expiration：最長でよい。期限の1週間前にカレンダーへ「作り直す」を入れておく
+  - できたら PowerShell で `scripts\secrets.ps1 GH_DISPATCH_TOKEN` を実行して入れる
+- [ ] **Cloudflare の R2 を有効にする**：Cloudflare の管理画面 → R2 → 有効化（無料枠。支払い方法の登録を求められることがあります）。
+      `scripts\secrets.ps1`（引数なし）で「R2 の権限：OK」と出なければ、表示に従って CLOUDFLARE_API_TOKEN を作り直す
+- [ ] **ANTHROPIC_API_KEY を入れる**：console.anthropic.com でキーを作り、`scripts\secrets.ps1 ANTHROPIC_API_KEY`。入るまで巡回は動きません
+- [ ] （使うなら）**X の鍵を入れる**：`scripts\secrets.ps1 X_API_KEY X_API_SECRET X_ACCESS_TOKEN X_ACCESS_SECRET`
+- [ ] **反映する**：GitHub → Actions → `deploy-worker` → Run workflow。運営者の LINE に「公開しました…すべてOK」が届けば完了
+- [ ] **バックアップを1回試す**：Actions → `backup` → Run workflow が緑になることを確かめる（以後は毎週月曜に自動）
+
+### 有料プランの準備（Stripe）
+
+- [ ] **Stripe の公開情報**：Stripe → 設定 → ビジネス → 公開情報 に次を入れる
+  - ウェブサイト：`https://mimache-worker.mimache-support.workers.dev/`
+  - 利用規約：`https://mimache-worker.mimache-support.workers.dev/legal/terms.html`
+  - プライバシーポリシー：`https://mimache-worker.mimache-support.workers.dev/legal/privacy.html`
+- [ ] **Stripe のお知らせメール**：Stripe → 設定 → Billing → サブスクリプションとメール で
+      「無料期間が終わる前のお知らせ」と「更新前のお知らせ（年払い）」を送る設定にする（API では変えられません）。
+      あわせて、支払い成功・返金のメールを顧客に送る設定をオンにする
+- [ ] **テストの鍵を入れて設定を作る**：`scripts\secrets.ps1 STRIPE_TEST_SECRET_KEY` → Actions → `stripe-setup`（mode：test）→ Run workflow。
+      LINE のメニュー「プラン」から、Stripe のテスト用カードで申し込み・解約まで試す
+- [ ] **本番に切り替える**：本番の鍵を `scripts\secrets.ps1 STRIPE_SECRET_KEY` で入れ → Actions → `stripe-setup`（mode：live）→ Run workflow
+
+### 法務文書
+
+- [ ] **プライバシーポリシー・利用規約の文案を用意して渡す**（チャット側で作成）。いまの文面は、登録時アンケート（必須）、
+      16〜17歳は無料版のみ、事業の引き継ぎ、サービス終了時の予告と年払いの月割り返金に**まだ対応していません**。
+      文案が届いたら tools/legal.json と tools/build_legal.py を更新して公開し直します（それまで触りません）
+
+### 本番配信を始める
+
+- [ ] 2週間ほど試運転（何もしなければ試運転のまま）し、運営者の LINE に届く月報・ダッシュボードで「保留」「詳細確認中」の割合を確かめる
+- [ ] よければ GitHub → Settings → Secrets and variables → Actions → **Variables** に `DRY_RUN` = `0` を作る（消すと試運転に戻る）
+
+### 毎月・ときどき
+
+- [ ] **毎月はじめ**：GitHub の画面で `config/costs.json` を開き（鉛筆のボタンで編集）、前の月の費用（LINE・Claude API・X API・その他）を入れて Commit する。利益と撤退ラインの判定に使います
+- [ ] **毎月20日に LINE のプランの勧めが届いたら**：切り替えるときは LINE公式アカウントの管理画面でプランを変え、`config/line_plans.json` の `current`（節約モードは `saving_mode`）を同じように直す
+- [ ] **GH_DISPATCH_TOKEN の期限の前**に作り直して入れ直す（切れると巡回が止まり、6時間後に LINE に通知が届きます）
+- [ ] **ログイン情報の控え**：各サービスのログイン用メールと2段階認証の控えを、パスワード管理アプリなど**非公開の場所**に残す（一覧は docs/ASSETS.md。リポジトリは公開なので、ここには書かない）
+- [ ] （新しいURLに移って1か月ほどしたら）GitHub → Settings → Pages で GitHub Pages を止める
+
+---
+
+## 自動で動くもの
+
+| いつ | 何を | どこで |
+| --- | --- | --- |
+| 30分ごと | 公式発表の巡回（Worker の Cron が `pipeline` を起動。GitHub の schedule は3時間ごとの予備） | GitHub Actions |
+| 毎日 0:00 | 前日の集計（kpi_daily）、LINE の配信の統計、古い送信待ちの削除。月曜は年代・性別の統計と**バックアップの起動** | Worker |
+| 毎日 8:00 | 終了日の前日のお知らせ（終了が決まったときだけ）。**毎月1日**は月次の数字・コホート表と運営者への5行の月次レポート・月報。**毎月20日**は LINE のプランの勧め | Worker |
+| 毎日 19:00 | 無料の人へのお知らせのまとめ送り（1人1日1通・吹き出し5個まで） | Worker |
+| 巡回が6時間止まったとき | 運営者の LINE に通知 | Worker |
+| main に push したとき | テスト → 公開 → 公開後の確認 → 運営者の LINE に結果 | GitHub Actions |
+
+有料の人への見舞金のお知らせと期限前日のリマインドだけは、発表を見つけたらすぐに送ります。
+
+## Actions の手動実行（GitHub → Actions → 名前を選ぶ → Run workflow）
+
+| 名前 | 何をするか |
+| --- | --- |
+| `deploy-worker` | Worker を公開し直す（鍵を入れ替えたあと） |
+| `stripe-setup` | Stripe の商品・価格・支払いリンク・ポータル・Webhook を作る（何回実行しても同じ） |
+| `export-kpi` | 月次の数字・コホート表・売上と返金の記録を CSV にする（個人が分からない形。添付は7日で消えるので保存する） |
+| `announce` | 全員へのお知らせ（運営者の変更）。execute オフで文面を確認 → オンで送る |
+| `shutdown` | サービス終了（下の「サービスを終了するとき」） |
+| `backup` / `restore` | バックアップと復元（下の「バックアップと復元」） |
+| `pipeline` | 巡回を今すぐ1回動かす（report を選ぶと月報） |
+
+## サービスを終了するとき
+
+原則は「返金せず、使い切ってもらう」です。
+
+1. Actions → `shutdown`（mode：wind-down、execute：オフ）で、終了日・人数・お知らせの文面を確かめる
+2. よければ execute をオンにしてもう一度実行する。支払いリンクを止め、すべての契約を「期間の終わりで解約」にし、予告を送ります。
+   終了日（最後の年払いの期間が終わる日。少なくとも30日後）はトップページと申込ページにも出ます。
+   無料の人へのお知らせは予告から30日後に、全員へのお知らせは終了日に止まり、前日のお知らせは自動で送ります
+3. 続けられない事情（LINE アカウントの停止など）があるときだけ mode：refund。年払いは翌月以降の未使用の月数分を月割り、
+   月払いは残りの日数分を日割りで返金し、すぐに解約します（決済手数料は戻りません。ダッシュボードの「前受金残高」が返金の最大額）
+4. 終了後、売上・返金の記録を `export-kpi` で CSV にして7年分保存する。利用者データはプライバシーポリシーに書いた期間で削除する
+
+## バックアップと復元
+
+- 毎週月曜に D1（利用者データ）を書き出し、R2 の非公開バケット `mimache-backup` に保存します。8つの枠（slot-0〜7）を週ごとに順に上書きするので、8週分が残ります
+- 保存の前に、ユーザーID以外の個人情報（メールアドレス・電話番号・カード番号らしきもの）がないかを調べ、あれば保存を止めます
+
+**復元の手順**（いまのデータベースは消さず、いつも新しいデータベースに読み込みます）
+
+1. Actions → `restore` → slot：`latest`（または 0〜7）、switch：オフ → Run workflow。新しいデータベースに読み込めるかを確かめます
+2. 問題なければ、もう一度 `restore` を switch：オン、confirm：`切り替える` で実行します。config/public.json を新しいデータベースに向け、
+   自動で公開し直します。運営者の LINE に「公開しました…すべてOK」が届けば完了です
+3. バックアップのあとに増えた登録・解約は戻りません。Stripe の画面で有料会員の状態を見比べてください
+4. 1週間ほど様子を見て、古いデータベースと確認用に作ったデータベースを Cloudflare の画面（D1）で消します
+
+## 構成
+
+```
+worker/   Cloudflare Workers + D1。LINE の Webhook、Stripe の Webhook、配信、まとめ送り、ダッシュボード（/admin）、
+          公開ページ（docs/ を静的アセットとして配信）、速報アーカイブ（/incidents/）
+pipeline/ 公式発表の巡回（Python）。collect → extract（2回の読み取り）→ verify（照合）→ templates（決まった文面）→ Worker へ
+          巡回の状態は Worker（D1）に預け、公開リポジトリにはコミットしない
+scripts/  secrets.ps1（PC で鍵を入れる）と、Actions から動かすスクリプト（stripe_setup・shutdown・announce・export_kpi・backup）
+config/   秘密でない設定（public.json・survey.json・line_plans.json・costs.json）
+docs/     トップページ・LIFF（liff/）・規約類（legal/）。docs/ASSETS.md は資産台帳（公開しない）
+```
+
+- 鍵は GitHub Secrets だけ（scripts/secrets.ps1 で入れる）。デプロイのときに Worker にも入ります
+- 利用者の LINE ID は Cloudflare D1 にだけ置きます。このリポジトリは公開なので、利用者データ・集計の数字・鍵はコミットしません
+- `DRY_RUN` が `0` でない限り、LINE への配信も SNS への投稿もしません
+
+## テスト
+
+```
+python -m unittest discover -q -s tests -t .
+node --test "worker/test/*.test.mjs"
+```
+
+この PC には Python も Node も入っていないので、作業ブランチに push して GitHub Actions の `test` が緑になってから main に入れます。
 
 ## 月の費用（目安）
 
 | 項目 | 費用 |
 | --- | --- |
-| GitHub Actions・GitHub Pages（公開リポジトリ） | 0円 |
-| Cloudflare Workers・D1（無料枠） | 0円 |
-| LINE公式アカウント | 月200通まで0円（以降は通数に応じて） |
+| GitHub Actions（公開リポジトリ） | 0円 |
+| Cloudflare Workers・D1・R2（無料枠） | 0円 |
+| LINE公式アカウント | 月200通まで0円（毎月20日にプランの勧めが届く） |
 | Claude API | 月500〜1,000円程度 |
 | X API（URLなしの投稿のみ） | 月100円程度 |
 | Stripe | 売れた分の3.6%（固定費なし） |
-
-エルメ・独自ドメイン・バーチャルオフィスは使いません。
-
-## 仕組み
-
-```
-GitHub Actions（30分ごと）
-  pipeline/collect.py   各社の公式ニュースを巡回（報道は見落とし検知にだけ使う）
-  pipeline/extract.py   公式ページを2回読み取る（指示文を変える）。割れたら判定役のモデル
-  pipeline/verify.py    規則で照合：公式ドメイン、引用が原文にあるか、金額、期限、禁止語
-  pipeline/run.py       配信の判断、1時間後の再判定、7日間の見張り（訂正）、期限前の再通知
-                        （見舞金なしの漏えいもお知らせ。無料版は漏えい月1通まで・期限3日前に1回）
-  pipeline/templates.py 配信文のひな形（AIは文章を書かない）
-  pipeline/outbound.py  Workerへ配信依頼、Xへ投稿
-  pipeline/archive.py   速報アーカイブ（docs/、GitHub Pagesで公開）
-Cloudflare Worker（worker/）
-  LINEのWebhook・登録フォームの受け口・Stripeの通知・配信（利用者IDはここのD1だけに置く）
-docs/liff/index.html    サービスを選ぶ登録フォーム（LIFF）
-```
-
-照合の結果は4つです。全部一致なら受け取りガイドまで配信（send）、1回目の食い違いは1時間後に取り直し（retry）、
-2回目も割れて判定役でも決まらなければ金額を載せず公式リンクだけ（safe_notice）、公式の出どころが確認できなければ配信しない（drop）。
-
-## 初回の準備（運営者がやること）
-
-アカウントの作成と鍵の発行は、本人が行ってください。
-
-1. **GitHub**：このフォルダを**公開リポジトリ**として作る（実行時間が無料になる）。鍵類は絶対にコミットしない。
-   Settings → Pages で `docs/` を公開する。
-2. **LINE Developers**：Messaging API チャネル（公式アカウント）と、LINEログインのチャネルを作る。
-   LINEログイン側で LIFF アプリを作り、エンドポイントを `https://<ユーザー名>.github.io/<リポジトリ名>/liff/` にする。
-   LIFFの「友だち追加オプション」をオンにする。
-3. **Cloudflare**（無料プラン）：パソコンに Node.js は不要。D1 は管理画面で作り（名前 mimache）、ID を `wrangler.toml` に書く。
-   APIトークン（Workers の編集と D1 の編集）とアカウントIDを作り、下の鍵と一緒に GitHub の Secrets に入れて、
-   Actions の `deploy-worker` を実行すると、表の作成・公開・鍵の登録まで自動で行う。手元で動かす場合は次のとおり：
-   ```
-   cd worker
-   npx wrangler d1 create mimache          # 出たIDを wrangler.toml に書く
-   npx wrangler d1 execute mimache --remote --file=schema.sql
-   npx wrangler secret put LINE_CHANNEL_SECRET
-   npx wrangler secret put LINE_CHANNEL_TOKEN
-   npx wrangler secret put LINE_LOGIN_CHANNEL_ID
-   npx wrangler secret put STRIPE_SECRET_KEY
-   npx wrangler secret put STRIPE_WEBHOOK_SECRET
-   npx wrangler secret put DELIVER_TOKEN     # 長いランダムな文字列
-   npx wrangler secret put OPERATOR_USER_ID  # 運営者自身のLINEユーザーID（月報の送り先）
-   npx wrangler deploy
-   ```
-   LINEのWebhook URL を `https://<worker>/line/webhook` にする。
-4. **Stripe**：月300円と年3,000円の定期料金（14日間の無料期間つき）を作り、それぞれ Payment Link を作る。
-   Webhook を `https://<worker>/stripe/webhook` に向け、`checkout.session.completed`・`customer.subscription.updated`・
-   `customer.subscription.deleted`・`invoice.paid`・`charge.refunded` を送る。カスタマーポータルを有効にする。
-   `wrangler.toml` の各リンクを書き換える。
-5. **GitHub の Secrets**：`ANTHROPIC_API_KEY`、`WORKER_URL`、`DELIVER_TOKEN`、（使うなら）`X_API_KEY`・`X_API_SECRET`・
-   `X_ACCESS_TOKEN`・`X_ACCESS_SECRET`。Variables に `LINE_ADD_URL`。`DRY_RUN` は入れない（未設定は試運転で、配信しない）。
-6. `docs/liff/index.html` の `LIFF_ID` と `WORKER_URL`、`docs/liff/plan.html`（申込みの確認画面）の `LIFF_ID`・支払いリンク・`SITE` を書き換える。
-   規約類のページは `tools/legal.json`（name・email・date）を作って `python tools/build_legal.py` で `docs/legal/` に出力する。
-7. **サービスの登録**：`data/services.json` に、各サービスの公式ドメインと公式ニュース（RSSか一覧ページ）を入れる。
-   ここに入っていないドメインからは配信しない。
-8. **リッチメニュー**：ボタンは「受付中」「サービス」「プラン」「解約」の文字を送る形にする（返事は応答なので通数に入らない）。
-9. 2週間は `DRY_RUN=1` のまま動かし、月報の数字（保留・詳細確認中の割合）を見てから Variables に `DRY_RUN=0` を入れて本番配信にする。
-
-## 公開前に必ずやること
-
-- 利用規約・プライバシーポリシー・特定商取引法に基づく表記を `docs/legal/` に公開する（申込みの確認画面からリンク）。
-- LINEのプロフィール・配信・広告で「もらえる」「稼げる」「〇〇するだけ」を使わない（LINEの禁止業種「情報商材」と見られないため）。
-- 使うモデル名（`MODEL_FAST`・`MODEL_ARBITER`）と料金を docs.claude.com で確認する。
-
-## テスト
-
-```
-python -m unittest -q tests.test_verify tests.test_run
-```
-
-## まだ入っていないもの
-
-- Instagramの自動投稿（画像カードの生成が必要。`outbound.post_instagram` はあるが未接続）
-- 3か月に1回の見逃しレポート（D1の登録サービスと配信済み事案から作る）
-- 紹介報酬の支払い（月報の確定件数を見て、運営者が振り込む）
 
 ## 公式アカウント
 

@@ -8,7 +8,7 @@ import { monthlySummary } from "./admin.js";
 import { shutdownEve } from "./shutdown.js";
 import { flushOutbox, pruneOutbox } from "./outbox.js";
 import { monthlyPlanCheck } from "./lineplan.js";
-import { dispatch, every30 } from "./pipeline.js";
+import { dispatch, dispatchWorkflow, every30 } from "./pipeline.js";
 
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
@@ -26,6 +26,8 @@ export async function nightly(env, now = new Date()) {
   try { await lineStats(env, yesterday); done.push("line_stats"); } catch (e) { console.error(e); }
   if (new Date(Date.parse(`${today}T12:00:00+09:00`)).getUTCDay() === 1) {
     try { await lineDemographic(env, today); done.push("line_demographic"); } catch (e) { console.error(e); }
+    // 週1回のバックアップ（backup.yml）を起動する（GitHub の schedule は60日コミットがないと止まるため）
+    try { await dispatchWorkflow(env, "backup.yml"); done.push("backup_dispatch"); } catch (e) { console.error(e); }
   }
   if (today.endsWith("-01")) {
     const month = prevMonth(today.slice(0, 7));

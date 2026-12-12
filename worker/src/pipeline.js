@@ -55,19 +55,22 @@ export async function heartbeat(req, env) {
   return json({ ok: true });
 }
 
-// GitHub の workflow_dispatch で巡回を起動する
-export async function dispatch(env, task = "run") {
+// GitHub の workflow_dispatch で巡回（pipeline.yml）を起動する
+export const dispatch = (env, task = "run") => dispatchWorkflow(env, "pipeline.yml", { task });
+
+// GitHub の workflow_dispatch でワークフローを起動する（巡回・週1回のバックアップ）
+export async function dispatchWorkflow(env, file, inputs = {}) {
   if (!env.GH_DISPATCH_TOKEN) return { skipped: "no_token" };
-  const res = await fetch(`https://api.github.com/repos/${config.github_repo}/actions/workflows/pipeline.yml/dispatches`, {
+  const res = await fetch(`https://api.github.com/repos/${config.github_repo}/actions/workflows/${file}/dispatches`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`, accept: "application/vnd.github+json",
       "x-github-api-version": "2022-11-28", "user-agent": "mimache-worker", "content-type": "application/json",
     },
-    body: JSON.stringify({ ref: "main", inputs: { task } }),
+    body: JSON.stringify({ ref: "main", inputs }),
   });
   if (res.status !== 204) {
-    await setSetting(env, "pipeline_dispatch_error", `${res.status} ${nowIso()}`);
+    await setSetting(env, "pipeline_dispatch_error", `${file} ${res.status} ${nowIso()}`);
     return { error: res.status };
   }
   return { ok: true };

@@ -1,0 +1,85 @@
+name: restore
+# R2 のバックアップから D1 を復元する。いつも「新しいデータベース」に読み込み、今のデータベースは消さない。
+# switch をオフにすると、復元できるかの確認だけ（新しいデータベースは作ったまま残るので、不要なら Cloudflare の画面で消す）。
+# switch をオンにし、confirm に「切り替える」と入れると、config/public.json を新しいデータベースに向けてデプロイし直す。
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "latest（いちばん新しい）または 0〜7"
+        default: latest
+      switch:
+        description: "復元したデータベースに切り替える"
+        type: boolean
+        default: false
+      confirm:
+        description: "切り替えるときだけ「切り替える」と入れる"
+        default: ""
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: restore
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SLOT_IN: ${{ inputs.slot }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: download backup
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          BUCKET=$(jq -r .r2_backup_bucket config/public.json)
+          cd worker
+          if [ "$SLOT_IN" = "latest" ]; then
+            best=""; SLOT=""
+            for n in 0 1 2 3 4 5 6 7; do
+              when=$(npx --yes wrangler@4 r2 object get "$BUCKET/d1/slot-$n.txt" --remote --pipe 2>/dev/null || true)
+              if [ -n "$when" ] && [[ "$when" > "$best" ]]; then best="$when"; SLOT=$n; fi
+            done
+            [ -n "$SLOT" ] || { echo "バックアップが見つかりません"; exit 1; }
+          else
+            [[ "$SLOT_IN" =~ ^[0-7]$ ]] || { echo "slot は latest か 0〜7"; exit 1; }
+            SLOT=$SLOT_IN
+          fi
+          npx --yes wrangler@4 r2 object get "$BUCKET/d1/slot-$SLOT.sql.gz" --remote --file "$RUNNER_TEMP/d1.sql.gz"
+          gunzip -c "$RUNNER_TEMP/d1.sql.gz" > "$RUNNER_TEMP/d1.sql"
+          echo "SLOT=$SLOT" >> "$GITHUB_ENV"
+          echo "slot-$SLOT（$(npx --yes wrangler@4 r2 object get "$BUCKET/d1/slot-$SLOT.txt" --remote --pipe 2>/dev/null)）を使います"
+      - name: import into a new database
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          NAME="$(jq -r .d1_name config/public.json | sed 's/-restore-.*//')-restore-$(date -u +%Y%m%d%H%M)"
+          cd worker
+          out=$(npx --yes wrangler@4 d1 create "$NAME")
+          ID=$(printf '%s' "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
+          [ -n "$ID" ] || { echo "新しいデータベースを作れませんでした"; exit 1; }
+          npx --yes wrangler@4 d1 execute "$NAME" --remote --file "$RUNNER_TEMP/d1.sql" > /dev/null
+          # 数は公開のログに出さない。表があり、空でないことだけ確かめる
+          ok=$(npx --yes wrangler@4 d1 execute "$NAME" --remote --json --command "SELECT (SELECT COUNT(*) FROM users) > 0 AS ok" | jq -r '.[0].results[0].ok')
+          echo "users の読み込み：$([ "$ok" = "1" ] && echo あり || echo 空)"
+          echo "NEW_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "NEW_ID=$ID" >> "$GITHUB_ENV"
+          echo "新しいデータベース：$NAME"
+      - name: switch to the restored database
+        if: inputs.switch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$CONFIRM" = "切り替える" ] || { echo "confirm に「切り替える」と入れてください。切り替えずに終わります"; exit 1; }
+          jq --arg n "$NEW_NAME" --arg i "$NEW_ID" '.d1_name = $n | .d1_id = $i' config/public.json > "$RUNNER_TEMP/p.json"
+          cp "$RUNNER_TEMP/p.json" config/public.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "D1 をバックアップ（slot-$SLOT）から復元したデータベースに切り替え"
+          git push
+          gh workflow run deploy-worker.yml --ref main
+          echo "切り替えました。deploy-worker の結果と、運営者の LINE への通知を確認してください"

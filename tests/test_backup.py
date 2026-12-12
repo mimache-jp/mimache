@@ -1,0 +1,74 @@
+"""A15：バックアップ。保存するもの（= D1 の中身）に、ユーザーID以外の個人情報が入っていないことを確かめる。"""
+import io
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import date, timedelta
+from pathlib import Path
+
+from scripts import backup
+from tests.test_schema import tables
+
+ROOT = Path(__file__).resolve().parent.parent
+FORBIDDEN = re.compile(r"mail|phone|tel$|address|addr|birth|password|passwd|card|bank|account_no|real_name|full_name|kana|zip|postal|ip_addr")
+# 利用者を指すIDとして持ってよい列（名前・メール・カードは Stripe 側にだけある）
+ID_COLUMNS = {"user_id", "stripe_customer", "ref_code"}
+
+
+class BackupContentTest(unittest.TestCase):
+    def test_schema_has_no_personal_columns(self):
+        for table, cols in tables().items():
+            for c in cols:
+                self.assertIsNone(FORBIDDEN.search(c.lower()), f"{table}.{c} は個人情報の列に見えます")
+
+    def test_only_ids_identify_people(self):
+        users = tables()["users"]
+        idish = {c for c in users if c.endswith("_id") or c.endswith("_customer") or c in ID_COLUMNS}
+        self.assertLessEqual(idish, ID_COLUMNS)
+
+    def test_dump_check_finds_personal_data_but_not_ids(self):
+        uid = "U" + "0123456789abcdef" * 2
+        ok = (f"INSERT INTO users VALUES('{uid}','2026-12-12T01:02:03.456Z',0,NULL,'paid','annual','cus_Q1w2E3r4T5y6U7');\n"
+              "INSERT INTO deliveries VALUES('2026-12-12T10:00:00Z','2026-12-12','amazon-1a2b3c','amazon','alert',1,12,345,357,0,0,NULL);\n"
+              "INSERT INTO outbox VALUES(1,'x','t','d',2,'notice',NULL,'お問い合わせ：mimache.support@gmail.com');\n")
+        self.assertEqual(backup.find_personal(ok), {})
+        self.assertIn("メールアドレス", backup.find_personal(ok + "'taro@example.com'"))
+        self.assertIn("カード番号らしき数字", backup.find_personal("'4242 4242 4242 4242'"))
+        self.assertIn("電話番号", backup.find_personal("'090-1234-5678'"))
+
+    def test_check_command_stops_without_printing_the_value(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "d1.sql"
+            p.write_text("'hanako@example.jp'", encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = backup.main(["check", str(p)])
+            self.assertEqual(code, 1)
+            self.assertNotIn("hanako", out.getvalue())
+
+
+class RotationTest(unittest.TestCase):
+    def test_eight_weekly_slots(self):
+        start = date(2026, 12, 14)
+        slots = [backup.slot(start + timedelta(weeks=i)) for i in range(8)]
+        self.assertEqual(sorted(slots), list(range(8)))           # 8週で全部の枠を1回ずつ使い、9週目に一番古いものを上書き
+        self.assertEqual(backup.slot(start), backup.slot(start + timedelta(days=6)))
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_backup_and_restore_workflows(self):
+        b = (ROOT / ".github" / "workflows" / "backup.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts.backup check", b)
+        self.assertLess(b.index("scripts.backup check"), b.index("r2 object put"))   # 調べてから保存する
+        self.assertNotIn("wc -l", b)                                                    # 件数を公開のログに出さない
+        r = (ROOT / ".github" / "workflows" / "restore.yml").read_text(encoding="utf-8")
+        self.assertIn("d1 create", r)                                                   # いつも新しいデータベースに復元する
+        self.assertNotIn("DROP", r.upper().replace("DROPPED", ""))
+        self.assertIn("切り替える", r)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("復元", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()
