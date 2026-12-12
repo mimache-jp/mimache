@@ -84,7 +84,7 @@ fetch("/notice.json").then((r) => r.json()).then((n) => {
 <p class="fine">みまチェが確かめた各社の公式発表の件数です（<span id="count-date"></span>時点）。対象になるかどうかは、各社の案内で確認できます。</p>
 </section>
 <script>
-// 件数だけを表示する（金額の合計は出さない）。数は Worker の /open-count.json から
+// 件数だけを表示する（金額は出さない）。数は Worker の /open-count.json から
 fetch("/open-count.json").then((r) => r.json()).then((c) => {
   if (typeof c.open !== "number") return;
   const d = c.as_of.split("-").map(Number);
