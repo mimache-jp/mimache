@@ -11,6 +11,7 @@ from datetime import date, timedelta
 
 from . import archive, common, extract, outbound, templates, verify
 from .collect import Polite, collect
+from .confirm import confirm
 from .discover import discover
 from .common import DATA, STATE, html_to_text, http_get, load_json, log_event, now, save_json, sha
 
@@ -149,11 +150,20 @@ def main() -> int:
     except Exception as e:
         log_event("error", stage="discover", error=str(e)[:300])
         traceback.print_exc()
-    for c in collect(polite=polite, services=services):
+    found = 0
+    for c in collect(polite=polite, services=services):   # 各社の公式のお知らせ一覧（公式ページなので確認済み）
         iid = f"{c['service_id']}-{sha(c['url'])}"
+        if iid not in incidents:
+            found += 1
         incidents.setdefault(iid, {"id": iid, "service_id": c["service_id"], "url": c["url"],
                                    "title": c["title"], "published": now().date().isoformat(),
                                    "status": "pending", "attempt": 0, "errors": 0})
+    common.bump_metric("confirmed", found)
+    try:
+        confirm(polite, services, incidents)   # ② 確認：手がかりから公式ページを探す
+    except Exception as e:
+        log_event("error", stage="confirm", error=str(e)[:300])
+        traceback.print_exc()
     t = now()
     for inc in incidents.values():
         if inc["service_id"] not in services:

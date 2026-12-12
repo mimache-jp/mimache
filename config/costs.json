@@ -1,6 +1,13 @@
 {
  "note": "月ごとの費用（円・税込）を手で入れる。未入力の月はダッシュボードで空欄になる。売上はここに書かない",
  "line_budget_yen": 5500,
+ "ai": {
+  "note": "Claude API の使用量の上限（入力＋出力のトークン数）。80%で運営者に LINE、上限に達したら小さいモデルだけにして、読み取りは翌日に回す（新しい見舞金・申請開始の可能性がある件だけは読む）",
+  "daily_tokens": 1500000,
+  "monthly_tokens": 20000000,
+  "alert_ratio": 0.8,
+  "yen_per_usd": 155
+ },
  "months": {
   "2026-12": {"line": 0, "claude_api": null, "x_api": null, "other": null}
  }
