@@ -38,7 +38,7 @@ export async function recordTrial(env, uid, mode) {
 }
 
 // Checkout Session の中身（テストで確かめられるように、送る前の形で返す）
-export function sessionParams({ uid, plan, trial, mode, price }) {
+export function sessionParams({ uid, plan, trial, mode, price, customer = null }) {
   const p = {
     mode: "subscription",
     locale: "ja",
@@ -51,6 +51,8 @@ export function sessionParams({ uid, plan, trial, mode, price }) {
     "subscription_data[metadata][mimache]": plan,
     "custom_text[submit][message]": submitMessage(plan, trial),
   };
+  // 同じ LINE ユーザーの申し込み直しは、前の Stripe 顧客を使う（顧客を増やさない。そのモードで作った顧客だけ）
+  if (customer) p.customer = customer;
   if (trial) p["subscription_data[trial_period_days]"] = String(TRIAL_DAYS);
   if (mode === "live") p["consent_collection[terms_of_service]"] = "required";
   return p;
@@ -61,7 +63,7 @@ async function body(req) {
 }
 
 async function userState(env, uid) {
-  const u = await env.DB.prepare("SELECT plan, sub_status, age_band FROM users WHERE user_id = ?").bind(uid).first();
+  const u = await env.DB.prepare("SELECT plan, sub_status, age_band, stripe_customer, stripe_customer_mode FROM users WHERE user_id = ?").bind(uid).first();
   const minor = !!(u && (u.age_band === survey.minor || u.age_band === survey.underage));
   const paid = !!(u && u.plan === "paid");
   return { u, minor, paid, trial: !(await trialUsed(env, uid)) };
@@ -98,13 +100,21 @@ export async function createCheckout(req, env) {
   const price = stripeConf()[`price_${b.plan}`];
   const key = stripeSecret(env, mode);
   if (!price || !key) return json({ error: "not ready", message: "お申し込みの受付は準備中です。もうしばらくお待ちください。" }, 503);
-  const params = sessionParams({ uid, plan: b.plan, trial: s.trial, mode, price });
-  const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+  const params = sessionParams({ uid, plan: b.plan, trial: s.trial, mode, price, customer: s.u.stripe_customer_mode === mode ? s.u.stripe_customer : null });
+  const send = (p) => fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/x-www-form-urlencoded", "stripe-version": "2025-03-31.basil" },
-    body: new URLSearchParams(params).toString(),
+    body: new URLSearchParams(p).toString(),
   });
-  const out = await r.json().catch(() => ({}));
+  let r = await send(params);
+  let out = await r.json().catch(() => ({}));
+  // 前の顧客が Stripe 側で消されていたら、その顧客は使わずに作り直す（そのあとの申込みで新しい顧客IDを記録する）
+  if (!r.ok && params.customer && out.error && out.error.code === "resource_missing" && out.error.param === "customer") {
+    await env.DB.prepare("UPDATE users SET stripe_customer = NULL, stripe_customer_mode = NULL WHERE user_id = ?").bind(uid).run();
+    const { customer, ...rest } = params;
+    r = await send(rest);
+    out = await r.json().catch(() => ({}));
+  }
   if (!r.ok || !out.url) {
     console.error("checkout session failed", r.status, (out.error && out.error.message) || "");
     return json({ error: "stripe", message: "申し込み画面を開けませんでした。時間をおいてもう一度お試しください。" }, 502);

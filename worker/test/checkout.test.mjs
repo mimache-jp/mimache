@@ -171,3 +171,37 @@ test("無料期間の記録は「データ削除」では消えず、7年で消�
   assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM trial_uses WHERE user_id = 'Uold'").first("n"), 0);
   assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM trial_uses").first("n"), 1);
 });
+
+test("(1) 申し込み直しは前の Stripe 顧客を使う（同じモードだけ）。Stripe で消えていたら作り直す", withMode("test", async () => {
+  const { env } = setup({ env: { STRIPE_TEST_SECRET_KEY: "sk_test_abc" } });
+  const sessions = stripeFake();
+  await reg(env, "U1");
+  assert.equal((await checkout(env, "U1", { trial: true })).status, 200);
+  assert.equal(sessions[0].params.customer, undefined);                     // 初めては Stripe が顧客を作る
+  await handleStripeEvent(env, completed("U1"));
+  const u = await env.DB.prepare("SELECT stripe_customer, stripe_customer_mode FROM users WHERE user_id = 'U1'").first();
+  assert.deepEqual({ ...u }, { stripe_customer: "cus_1", stripe_customer_mode: "test" });
+  await env.DB.prepare("UPDATE users SET plan = 'free', sub_status = 'canceled' WHERE user_id = 'U1'").run();
+  await checkout(env, "U1", { trial: false });
+  assert.equal(sessions[1].params.customer, "cus_1");                      // 同じ顧客
+  // live の申込みには test の顧客を使わない
+  await env.DB.prepare("UPDATE users SET stripe_customer_mode = 'live' WHERE user_id = 'U1'").run();
+  await checkout(env, "U1", { trial: false });
+  assert.equal(sessions[2].params.customer, undefined);
+  // Stripe 側で顧客が消えていたら、顧客なしで作り直す
+  await env.DB.prepare("UPDATE users SET stripe_customer_mode = 'test', stripe_customer = 'cus_gone' WHERE user_id = 'U1'").run();
+  const base = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const p = Object.fromEntries(new URLSearchParams(init.body || ""));
+    if (String(url).endsWith("/checkout/sessions") && p.customer === "cus_gone") {
+      sessions.push({ params: p });
+      return new Response(JSON.stringify({ error: { code: "resource_missing", param: "customer", message: "No such customer" } }), { status: 400 });
+    }
+    return base(url, init);
+  };
+  try {
+    assert.equal((await checkout(env, "U1", { trial: false })).status, 200);
+  } finally { globalThis.fetch = base; }
+  assert.deepEqual(sessions.slice(-2).map((s) => s.params.customer), ["cus_gone", undefined]);
+  assert.equal(await env.DB.prepare("SELECT stripe_customer FROM users WHERE user_id = 'U1'").first("stripe_customer"), null);
+}));
