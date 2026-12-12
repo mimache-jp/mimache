@@ -48,8 +48,79 @@ CREATE TABLE IF NOT EXISTS incidents (
   big INTEGER NOT NULL DEFAULT 0,         -- 大きな事案（公表件数10万件以上か見舞金あり）：登録していない人にも聞く
   ask_text TEXT,                          -- 登録していない人への速報（使っているかを聞く）
   answer_text TEXT,                       -- 「使っている」と答えた人への返事
-  flashed_at TEXT                         -- 速報を出した日時（受付中の新着に使う）
+  flashed_at TEXT,                        -- 速報を出した日時（受付中の新着に使う）
+  unsure_text TEXT,                       -- 「分からない」と答えた人への返事
+  published TEXT,                         -- 公式発表の日（YYYY-MM-DD）
+  announced_at TEXT,                      -- 公式発表に書かれた発表日
+  noticed_at TEXT,                        -- みまチェが手がかりを見つけた日時
+  amount_yen INTEGER,                     -- 公表された1人あたりの額（一律の部分。確認できたときだけ）
+  amount_text TEXT,                       -- 額の書き方（例：500円分のQUOカード）
+  app_required INTEGER,                   -- 申請が必要か（1／0／不明は NULL）
+  money_pending INTEGER NOT NULL DEFAULT 0, -- 金額・手続きを確認中
+  ended INTEGER NOT NULL DEFAULT 0        -- 受付終了・撤回
 );
+
+-- 1つの事案に関係するサービス（委託先経由・グループのブランド。next-batch.md 追加 A の1・2）
+CREATE TABLE IF NOT EXISTS incident_services (
+  incident_id TEXT NOT NULL,
+  service_id TEXT NOT NULL,
+  PRIMARY KEY (incident_id, service_id)
+);
+CREATE INDEX IF NOT EXISTS idx_incident_services_service ON incident_services(service_id);
+
+-- 根拠にした公式ページ（追加 A の8）：URL・取得日時・ページのハッシュ・短い引用だけ
+CREATE TABLE IF NOT EXISTS incident_evidence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  fetched_at TEXT,
+  page_hash TEXT,
+  quotes TEXT,                            -- JSON：項目 → 引用（各200字まで）
+  money_ok INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_incident_evidence ON incident_evidence(incident_id);
+
+-- 「止まっています」（追加 D の5）：いま止まっているものと、これまでの記録
+CREATE TABLE IF NOT EXISTS stops (
+  key TEXT PRIMARY KEY,                   -- budget・api_credit・transient・pipeline
+  since TEXT NOT NULL,
+  label TEXT NOT NULL,
+  fix TEXT,
+  detail TEXT,
+  notified_at TEXT,
+  notices INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS stop_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  since TEXT NOT NULL,
+  resolved_at TEXT NOT NULL,
+  notices INTEGER NOT NULL DEFAULT 0
+);
+
+-- 一覧にないサービスとして入力された名前（追加 A の4）。だれが入れたかは残さない
+CREATE TABLE IF NOT EXISTS watch_candidates (
+  key TEXT PRIMARY KEY,                   -- 正規化した名前
+  name TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 1,
+  first_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',     -- new・added・not_found
+  service_id TEXT
+);
+
+-- 登録された会社のお知らせ一覧・RSS の10分ごとの見張り（追加 D の8）。条件つき GET の記録と、見た題名のハッシュ
+CREATE TABLE IF NOT EXISTS watch_feeds (
+  url TEXT PRIMARY KEY,
+  etag TEXT,
+  last_modified TEXT,
+  seen TEXT,                              -- JSON：見た題名のハッシュ（新しい順に100件まで）
+  checked_at TEXT,
+  hit_at TEXT
+);
+
 -- 速報の「使っていますか」への答え（使っている／以前使っていた／使っていない）。ダッシュボードの件数と、使っていない人に続報を送らないため
 CREATE TABLE IF NOT EXISTS flash_answers (
   user_id TEXT NOT NULL,

@@ -1,6 +1,8 @@
 // LIFF の登録フォームの受け口（A1）
 import { json, logEvent, nowIso, verifyIdToken } from "./util.js";
 import { saveStage2, stage1Statements, survey, validStage1 } from "./survey.js";
+import { matchService, normName } from "./public.js";
+import { ongoingFor } from "./status.js";
 
 const UNDERAGE_MESSAGE = "みまチェは16歳以上の方がご利用いただけます。";
 const PAGE_EVENTS = { plan: "plan_open", checkout: "checkout_click" };
@@ -40,7 +42,8 @@ export async function pageEvent(req, env) {
 }
 
 export async function register(req, env) {
-  const { idToken, services = [], ref, answers } = await body(req);
+  const b = await body(req);
+  const { idToken, services = [], ref, answers } = b;
   const uid = await verifyIdToken(env, idToken);
   if (!uid) return json({ error: "invalid token" }, 401);
   const user = await env.DB.prepare("SELECT registered_at, age_band FROM users WHERE user_id = ?").bind(uid).first();
@@ -55,7 +58,17 @@ export async function register(req, env) {
       return json({ error: "underage", message: UNDERAGE_MESSAGE }, 403);
     }
   }
-  const clean = [...new Set((Array.isArray(services) ? services : []).filter((s) => /^[a-z0-9_-]{1,40}$/.test(s)))].slice(0, 60);
+  const picked = [...new Set((Array.isArray(services) ? services : []).filter((s) => /^[a-z0-9_-]{1,40}$/.test(s)))].slice(0, 60);
+  // 一覧にないサービスの入力：別名などで見つかれば登録し、見つからなければ見張り候補に入れる（だれが入れたかは残さない）
+  const others = (Array.isArray(b.others) ? b.others : []).map((s) => String(s).normalize("NFKC").trim().slice(0, 40)).filter((s) => s.length >= 2).slice(0, 5);
+  const matched = [], candidates = [];
+  for (const name of others) {
+    const id = await matchService(env, name);
+    if (id) { if (!picked.includes(id)) picked.push(id); matched.push({ name, id }); }
+    else candidates.push(name);
+  }
+  const clean = picked;
+
   const before = (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
   const stmts = [
     env.DB.prepare("INSERT INTO users (user_id, created_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(uid, nowIso()),
@@ -72,13 +85,20 @@ export async function register(req, env) {
   await logEvent(env, uid, "register", { services: clean.length, first });
   for (const s of clean.filter((s) => !before.includes(s))) await logEvent(env, uid, "service_add", { service: s });
   for (const s of before.filter((s) => !clean.includes(s))) await logEvent(env, uid, "service_remove", { service: s });
-  const open = clean.length ? (await env.DB.prepare(
-    `SELECT service_id, free_text FROM incidents WHERE service_id IN (${clean.map(() => "?").join(",")}) ` +
-    "AND (comp_status = 'あり' OR (comp_status IS NULL AND kind NOT IN ('leak','safe','flash'))) AND (deadline IS NULL OR deadline >= date('now'))"
-  ).bind(...clean).all()).results : [];
+  for (const name of candidates) {
+    await env.DB.prepare(
+      "INSERT INTO watch_candidates (key, name, count, first_at, last_at) VALUES (?, ?, 1, ?, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET count = watch_candidates.count + 1, last_at = excluded.last_at"
+    ).bind(normName(name).slice(0, 40) || name, name, nowIso(), nowIso()).run();
+  }
+  if (candidates.length) await logEvent(env, uid, "service_unlisted", { n: candidates.length });
+  // 新しく登録したサービスの進行中の事案（追加 A の3）。完了画面に出す
+  const added = clean.filter((s) => !before.includes(s));
+  const open = (await ongoingFor(env, added.length ? added : clean, { limit: 5 })).map((r) => ({ service_id: r.service_id, free_text: r.free_text }));
+
   const s2 = await env.DB.prepare("SELECT COUNT(*) n FROM survey_answers WHERE user_id = ? AND survey_version = ? AND stage >= 2")
     .bind(uid, survey.version).first("n");
-  return json({ ok: true, open, ask_stage2: s2 === 0 });
+  return json({ ok: true, open, matched, candidates, ask_stage2: s2 === 0 });
 }
 
 // 登録完了画面の任意の2問（A1 段階2）

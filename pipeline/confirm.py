@@ -434,7 +434,7 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
         if iid not in incidents:
             incidents[iid] = {"id": iid, "service_id": sid, "url": hit["url"], "title": lead["title"],
                               "published": t.date().isoformat(), "status": "pending", "attempt": 0, "errors": 0,
-                              "lead_id": lid}
+                              "lead_id": lid, "noticed_at": lead.get("first_seen") or t.isoformat()}
             added.append(iid)
         lead.update(status="confirmed", incident=iid)
     common.bump_metric("confirmed", len(added), t)

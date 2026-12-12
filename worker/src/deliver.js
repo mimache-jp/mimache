@@ -23,23 +23,53 @@ export const KINDS = {
   reminder: { free: false, notDone: true },
   reminder_eve: { free: false, notDone: true, exempt: true },
   reminder_free: { free: true, paid: false, prio: 3, notDone: true },
+  followup_lawsuit: { free: false },                     // 集団訴訟の原告募集（弁護団などの公式ページの事実だけ。有料の人へ）
 };
 const STATUS_BUTTON_KINDS = new Set(["alert", "followup_compensation", "followup_application", "reminder", "reminder_eve"]);
 
 export async function deliver(req, env) {
   const b = await req.json();
   const { incident_id, service_id, kind, free_text, paid_text, record = {} } = b;
+  // ページは変わったが、お金に関わる言葉は増えていない：「受付中」の更新日だけ変える（追加 D の3）
+  if (kind === "touch") {
+    await env.DB.prepare("UPDATE incidents SET updated_at = ? WHERE id = ?").bind(nowIso(), incident_id).run();
+    return json({ touched: true });
+  }
   const k = KINDS[kind];
   if (!k) return json({ error: "unknown kind" }, 400);
+  // 関係するサービス（委託先経由・グループのブランド）。公式に確認できたものだけが pipeline から来る
+  const sids = [...new Set([service_id, ...(Array.isArray(b.service_ids) ? b.service_ids : [])].filter((s) => /^[a-z0-9_-]{1,40}$/.test(s || "")))].slice(0, 20);
   if (!kind.startsWith("reminder")) {
+    const money = record.money_pending ? null : record;
     await env.DB.prepare(
-      "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = excluded.deadline, free_text = excluded.free_text, " +
-      "paid_text = excluded.paid_text, kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
+      "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at, " +
+      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
+      "free_text = COALESCE(NULLIF(excluded.free_text, ''), incidents.free_text), paid_text = COALESCE(NULLIF(excluded.paid_text, ''), incidents.paid_text), " +
+      "kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
-      "answer_text = COALESCE(NULLIF(excluded.answer_text, ''), incidents.answer_text), flashed_at = COALESCE(incidents.flashed_at, excluded.flashed_at)"
-    ).bind(incident_id, service_id, record.official_url || "", record.deadline || null, free_text || paid_text, paid_text || free_text, kind, nowIso(),
-      record.compensation_status || null, b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" && !b.silent ? nowIso() : null).run();
+      "answer_text = COALESCE(NULLIF(excluded.answer_text, ''), incidents.answer_text), flashed_at = COALESCE(incidents.flashed_at, excluded.flashed_at), " +
+      "unsure_text = COALESCE(NULLIF(excluded.unsure_text, ''), incidents.unsure_text), published = COALESCE(incidents.published, excluded.published), " +
+      "announced_at = COALESCE(excluded.announced_at, incidents.announced_at), noticed_at = COALESCE(incidents.noticed_at, excluded.noticed_at), " +
+      "amount_yen = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_yen ELSE excluded.amount_yen END, " +
+      "amount_text = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_text ELSE excluded.amount_text END, " +
+      "app_required = CASE WHEN excluded.money_pending = 1 THEN incidents.app_required ELSE excluded.app_required END, " +
+      "money_pending = excluded.money_pending, ended = MAX(incidents.ended, excluded.ended)"
+    ).bind(incident_id, service_id, record.official_url || "", (money && money.deadline) || null, free_text || paid_text || "", paid_text || free_text || "", kind, nowIso(),
+      record.money_pending ? null : (record.compensation_status || null), b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" && !b.silent ? nowIso() : null,
+      b.unsure_text || "", b.published || null, b.announced_at || null, b.noticed_at || null,
+      money && Number.isInteger(money.amount_yen) ? money.amount_yen : null, (money && money.amount_text) || null,
+      money && typeof money.application_required === "boolean" ? (money.application_required ? 1 : 0) : null,
+      record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0).run();
+    if (sids.length) {
+      await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
+    }
+    const ev = b.evidence;
+    if (ev && typeof ev.url === "string" && /^https:\/\//.test(ev.url)) {
+      const quotes = Object.fromEntries(Object.entries(ev.quotes || {}).filter(([, v]) => typeof v === "string").slice(0, 30).map(([q, v]) => [q.slice(0, 40), v.slice(0, 200)]));
+      await env.DB.prepare("INSERT INTO incident_evidence (incident_id, url, fetched_at, page_hash, quotes, money_ok, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(incident_id, ev.url.slice(0, 500), String(ev.fetched_at || "").slice(0, 40), String(ev.page_hash || "").slice(0, 80), JSON.stringify(quotes), ev.money_ok ? 1 : 0, nowIso()).run();
+    }
   }
   // 初期データの取り込み（⑧）：事案を「受付中」で見られるようにするだけで、だれにも送らない
   if (b.silent) return json({ saved: true, paid: 0, free: 0 });
@@ -53,25 +83,27 @@ export async function deliver(req, env) {
   const compensation = record.compensation_status === "あり" || record.has_compensation === true;
   const capA = k.free === "capA" && !compensation;       // 見舞金ありの速報は B-1 と同じく無制限
   const freePrio = kind === "flash" && compensation ? 2 : k.prio;
+  const inList = `(${sids.map(() => "?").join(",")})`;
   const notUsing = " AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ? AND a.answer = 'not_using')";
   const notDone = k.notDone ? " AND NOT EXISTS (SELECT 1 FROM statuses t WHERE t.user_id = u.user_id AND t.incident_id = ? AND t.status IN ('applied','not_eligible'))" : "";
   const registered = (await env.DB.prepare(
-    "SELECT u.user_id, u.plan, u.free_leak_month FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE s.service_id = ? AND u.blocked = 0" + notUsing + notDone
-  ).bind(service_id, incident_id, ...(k.notDone ? [incident_id] : [])).all()).results;
+    `SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id IN ${inList})` + notUsing + notDone
+  ).bind(...sids, incident_id, ...(k.notDone ? [incident_id] : [])).all()).results;
   const entries = [];
   const freeOk = (r) => gate.free && k.free && (!capA || r.free_leak_month !== month);
   const statusQr = STATUS_BUTTON_KINDS.has(kind) ? `status:${incident_id}` : null;
   for (const r of registered) {
-    if (r.plan === "paid" && k.paid !== false) entries.push({ user_id: r.user_id, priority: 1, text: paid_text || free_text, qr: statusQr });
+    if (r.plan === "paid" && k.paid !== false) { if (paid_text || free_text) entries.push({ user_id: r.user_id, priority: 1, text: paid_text || free_text, qr: statusQr }); }
     else if (r.plan !== "paid" && freeOk(r) && free_text) entries.push({ user_id: r.user_id, priority: freePrio, text: free_text, qr: null, capA });
   }
   // 登録していない人：大きな事案だけ「使っていますか」と聞く（答えた人・登録を済ませていない人には聞かない）
   if (k.ask && b.big && b.ask_text) {
     const others = (await env.DB.prepare(
       "SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND u.registered_at IS NOT NULL " +
-      "AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id = ?) " +
+      `AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id IN ${inList}) ` +
       "AND NOT EXISTS (SELECT 1 FROM flash_answers a WHERE a.user_id = u.user_id AND a.incident_id = ?)"
-    ).bind(service_id, incident_id).all()).results;
+    ).bind(...sids, incident_id).all()).results;
+
     for (const r of others) {
       if (r.plan === "paid") entries.push({ user_id: r.user_id, priority: 1, text: b.ask_text, qr: `ask:${incident_id}` });
       else if (freeOk(r)) entries.push({ user_id: r.user_id, priority: freePrio, text: b.ask_text, qr: `ask:${incident_id}`, capA });

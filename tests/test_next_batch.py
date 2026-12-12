@@ -102,5 +102,53 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(pending["amount_yen"], 500)
 
 
+class CoverageAndCandidatesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = [mock.patch.object(common, "STATE", Path(self.tmp.name)), mock.patch("pipeline.outbound.notify_operator")]
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in self.p:
+            x.stop()
+        self.tmp.cleanup()
+
+    def test_weekly_coverage_and_missed_leads_are_checked_again_once(self):
+        from pipeline import coverage
+        leads = {"a": {"first_seen": T.isoformat(), "status": "confirmed", "company": "見本"},
+                 "b": {"first_seen": T.isoformat(), "status": "discarded", "company": "見本2", "checks": 5, "searched": True},
+                 "c": {"first_seen": T.isoformat(), "status": "not_leak", "company": None}}
+        common.save_json(common.STATE / "leads.json", {"leads": leads})
+        row = coverage.weekly(T + timedelta(days=1))
+        self.assertEqual((row["leads"], row["confirmed"], row["rate"], row["missed"]), (2, 1, 50, 1))
+        b = common.load_json(common.STATE / "leads.json", {})["leads"]["b"]
+        self.assertEqual((b["status"], b["checks"], b["retried"]), ("checking", len(confirm.CHECK_AT_HOURS) - 1, True))
+        self.assertNotIn("searched", b)
+        self.assertIsNone(coverage.weekly(T + timedelta(days=1, hours=1)))      # 同じ週は1回
+
+    def test_candidate_is_added_only_when_its_official_top_page_has_the_name(self):
+        from pipeline import ai, candidates
+
+        def call(model, system, user, purpose, **kw):
+            return {"content": [{"type": "web_search_tool_result", "content": [
+                {"type": "web_search_result", "url": "https://x.com/mihon"},
+                {"type": "web_search_result", "url": "https://www.mihon-shop.jp/about"}]}]}
+        pages = Pages({"https://www.mihon-shop.jp/": "<title>見本の店 公式サイト</title><p>© 2026 株式会社見本の店</p>"})
+        posted = []
+        with mock.patch.object(ai, "searches_left", return_value=5), mock.patch.object(ai, "over_limit", return_value=False), \
+             mock.patch.dict("os.environ", {"DELIVER_TOKEN": "t"}):
+            out = candidates.run(pages, call, getter=lambda url: {"candidates": [{"key": "見本の店", "name": "見本の店", "count": 3},
+                                                                              {"key": "なぞ", "name": "なぞのアプリ", "count": 1}]},
+                                 poster=lambda url, body, headers: posted.append(body), t=T)
+        self.assertEqual(out[0], {"key": "見本の店", "status": "added", "service_id": "auto-mihon-shop-jp"})
+        self.assertEqual(out[1]["status"], "not_found")
+        autos = common.load_json(common.STATE / "services_auto.json", {})
+        self.assertEqual(autos["auto-mihon-shop-jp"]["operator"], "株式会社見本の店")
+        with mock.patch.object(ai, "searches_left", return_value=0):
+            self.assertEqual(candidates.run(pages, call, getter=lambda url: {"candidates": [{"key": "z", "name": "z店舗"}]},
+                                            poster=lambda *a, **k: None), [])     # 月の検索の上限
+
+
 if __name__ == "__main__":
     unittest.main()

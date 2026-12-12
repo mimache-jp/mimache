@@ -9,7 +9,7 @@ import sys
 import traceback
 from datetime import date, datetime, timedelta
 
-from . import ai, archive, common, extract, outbound, stops, templates, verify
+from . import ai, archive, candidates, common, coverage, extract, outbound, stops, templates, verify
 from .collect import Polite, collect
 from .common import STATE, html_to_text, load_json, log_event, now, save_json, sha
 from .confirm import confirm, core_name
@@ -117,6 +117,10 @@ def deliver(inc: dict, kind: str, free: str, paid: str, rec: dict | None = None,
     extra.setdefault("service_ids", inc.get("service_ids") or [inc["service_id"]])
     if inc.get("published"):
         extra.setdefault("published", inc["published"])
+    if inc.get("noticed_at"):
+        extra.setdefault("noticed_at", inc["noticed_at"])
+    if rec and rec.get("announced_at"):
+        extra.setdefault("announced_at", rec["announced_at"])
     outbound.deliver(inc["id"], inc["service_id"], free, paid, kind=kind, record=rec, **extra)
     inc.setdefault("sent_kinds", []).append(kind)
 
@@ -523,7 +527,7 @@ def main() -> int:
             continue
         found += 1
         incidents[iid] = {"id": iid, "service_id": c["service_id"], "url": c["url"], "title": c["title"],
-                          "published": t.date().isoformat(), "status": "pending", "attempt": 0, "errors": 0}
+                          "published": t.date().isoformat(), "status": "pending", "attempt": 0, "errors": 0, "noticed_at": t.isoformat()}
         attach_parent(incidents[iid], incidents, t.date())
     common.bump_metric("confirmed", found)
     try:
@@ -532,6 +536,11 @@ def main() -> int:
     except Exception as e:
         log_event("error", stage="confirm", error=str(e)[:300])
         traceback.print_exc()
+    try:
+        coverage.weekly(t)                            # 週1回：カバー率と取りこぼし候補の再確認（A の9）
+        candidates.run(p)                             # 見張り候補（利用者が入力した一覧にない名前）の公式サイト探し（A の4）
+    except Exception as e:
+        log_event("error", stage="candidates", error=str(e)[:300])
 
     for inc in incidents.values():
         if inc["service_id"] not in services:

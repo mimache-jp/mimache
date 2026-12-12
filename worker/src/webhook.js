@@ -7,6 +7,7 @@ import { trialUsed } from "./checkout.js";
 import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
+import { ongoingFor } from "./status.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -53,8 +54,13 @@ async function handle(env, ev, uid, ctx) {
     const answered = await answerPostback(env, uid, p);
     if (answered) return reply(env, ev.replyToken, [text(answered)]);
     // 速報の「使っていますか」への答え。使っている・以前使っていた → そのサービスを登録して続報を送る／使っていない → この件はここまで
-    const use = { yes: "using", past: "used_before", no: "not_using" }[p.get("u")];
-    if (use && p.get("i")) return reply(env, ev.replyToken, [text(await answerFlash(env, uid, p.get("i"), use))]);
+    const use = { yes: "using", past: "used_before", unsure: "unsure", no: "not_using" }[p.get("u")];
+    if (use && p.get("i")) {
+      const first = text(await answerFlash(env, uid, p.get("i"), use));
+      if (use === "not_using") return reply(env, ev.replyToken, [first]);
+      const inc = await env.DB.prepare("SELECT service_id FROM incidents WHERE id = ?").bind(p.get("i")).first();
+      return reply(env, ev.replyToken, [first, ...(inc ? await ongoingMessages(env, uid, [inc.service_id], p.get("i")) : [])].slice(0, 5));
+    }
     const status = { applied: "applied", na: "not_eligible", later: "later" }[p.get("s")];
     if (status && p.get("i")) {
       await env.DB.prepare(
@@ -76,12 +82,13 @@ async function handle(env, ev, uid, ctx) {
 }
 
 export async function answerFlash(env, uid, incidentId, use) {
-  const inc = await env.DB.prepare("SELECT service_id, answer_text FROM incidents WHERE id = ?").bind(incidentId).first();
+  const inc = await env.DB.prepare("SELECT service_id, answer_text, unsure_text FROM incidents WHERE id = ?").bind(incidentId).first();
   if (!inc) return "このお知らせは見つかりませんでした。";
   const stmts = [env.DB.prepare(
     "INSERT INTO flash_answers (user_id, incident_id, answer, at) VALUES (?, ?, ?, ?) " +
     "ON CONFLICT(user_id, incident_id) DO UPDATE SET answer = excluded.answer, at = excluded.at"
   ).bind(uid, incidentId, use, nowIso())];
+  // 「分からない」は使っている人と同じく登録して続報を送る（next-batch.md 追加 A の4）
   if (use !== "not_using") {
     stmts.push(env.DB.prepare("INSERT INTO users (user_id, created_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(uid, nowIso()));
     stmts.push(env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(uid, inc.service_id));
@@ -89,8 +96,18 @@ export async function answerFlash(env, uid, incidentId, use) {
   await env.DB.batch(stmts);
   await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
   if (use !== "not_using") await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
-  return use === "not_using" ? "わかりました。この件のお知らせはここまでにします。" : (inc.answer_text || "続報が公式に発表されたらお知らせします。");
+  if (use === "not_using") return "わかりました。この件のお知らせはここまでにします。";
+  if (use === "unsure") return inc.unsure_text || "対象かどうかは、会社からの案内でご確認ください。続報が公式に発表されたらお知らせします。";
+  return inc.answer_text || "続報が公式に発表されたらお知らせします。";
 }
+
+// 登録したばかりの人に、そのサービスの進行中の事案を見せる（追加 A の3）。返信なので通数に入らない
+export async function ongoingMessages(env, uid, serviceIds, exclude = null) {
+  const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
+  const rows = await ongoingFor(env, serviceIds, { exclude, limit: 3 });
+  return rows.map((r) => text(`【進行中の公式発表】${(u && u.plan === "paid" ? r.paid_text : r.free_text) || r.free_text}`.slice(0, 4900)));
+}
+
 
 // リッチメニューのボタンは文字を送る形。button: 自分でボタンを押した返事なら true（アンケートを1問添えてよい）
 export async function answerMenu(env, uid, raw) {

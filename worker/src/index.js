@@ -17,6 +17,8 @@ import { health } from "./health.js";
 import { admin } from "./admin.js";
 import { publicNotice, setShutdown } from "./shutdown.js";
 import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipeline.js";
+import { postStops } from "./stops.js";
+import { candidateResult, candidatesList } from "./candidates.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
 
@@ -60,6 +62,9 @@ export async function route(req, env, ctx) {
   }
   if (req.method === "POST" && p === "/api/archive") return putArchive(req, env);
   if (req.method === "POST" && p === "/api/heartbeat") return heartbeat(req, env);
+  if (req.method === "POST" && p === "/api/stops") return postStops(req, env);
+  if (req.method === "GET" && p === "/api/candidates") return candidatesList(env);
+  if (req.method === "POST" && p === "/api/candidates") return candidateResult(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);
   return json({ error: "not found" }, 404);
 }

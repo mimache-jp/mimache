@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, post } from "./helpers.mjs";
 import { route } from "../src/index.js";
-import { checkPipeline, dispatch } from "../src/pipeline.js";
+import { dispatch } from "../src/pipeline.js";
 import { scheduled } from "../src/cron.js";
 
 const auth = { authorization: "Bearer deliver-token" };
@@ -47,29 +47,11 @@ test("workflow_dispatch：トークンがなければ呼ばない。失敗は記
   assert.match(await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_dispatch_error'").first("value"), /^pipeline.yml 401 /);
 });
 
-test("巡回が6時間成功していなければ、止まっているあいだに1回だけ運営者に知らせる", async () => {
-  const { env, sent } = setup({ env: { GH_DISPATCH_TOKEN: "gh" } });
-  const pushes = () => sent.filter((s) => s.url.endsWith("/message/push")).length;
-  const t0 = Date.parse("2026-12-12T00:00:00Z");
-  assert.equal(await checkPipeline(env, new Date(t0)), null);                       // 見張りを始める
-  assert.equal(await checkPipeline(env, new Date(t0 + 5 * 3600e3)), null);
-  assert.equal((await checkPipeline(env, new Date(t0 + 6 * 3600e3))).alerted, true);
-  assert.equal(await checkPipeline(env, new Date(t0 + 9 * 3600e3)), null);          // 同じ停止では1回だけ
-  assert.equal(pushes(), 1);
-  await route(post("/api/heartbeat", { task: "run" }, auth), env);                  // 動き出した
-  const last = Date.parse(await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value"));
-  assert.equal(await checkPipeline(env, new Date(last + 1 * 3600e3)), null);
-  assert.equal((await checkPipeline(env, new Date(last + 7 * 3600e3))).alerted, true);   // また止まった
-  assert.equal(pushes(), 2);
-  const none = setup();
-  assert.equal(await checkPipeline(none.env, new Date(t0 + 99 * 3600e3)), null);    // トークンがない準備前は知らせない
-});
-
-test("30分ごとの Cron で巡回を起動する", async () => {
+test("10分ごとの Cron の :00・:30 で巡回を起動する", async () => {
   const { env } = setup({ env: { GH_DISPATCH_TOKEN: "gh" } });
   const urls = [];
   globalThis.fetch = async (url) => { urls.push(String(url)); return new Response(null, { status: 204 }); };
-  const r = await scheduled({ cron: "*/30 * * * *", scheduledTime: Date.parse("2026-12-12T00:30:00Z") }, env);
+  const r = await scheduled({ cron: "*/10 * * * *", scheduledTime: Date.parse("2026-12-12T00:30:00Z") }, env);
   assert.deepEqual(r.dispatch, { ok: true });
   assert.ok(urls[0].endsWith("/pipeline.yml/dispatches"));
 });

@@ -21,7 +21,7 @@ export function quickReply(qr) {
   if (!qr) return undefined;
   const [type, id] = [qr.slice(0, qr.indexOf(":")), qr.slice(qr.indexOf(":") + 1)];
   const items = type === "ask"
-    ? [["使っている", "yes"], ["以前使っていた", "past"], ["使っていない", "no"]].map(([label, v]) => ["u", label, v])
+    ? [["使っている", "yes"], ["以前使っていた", "past"], ["分からない", "unsure"], ["使っていない", "no"]].map(([label, v]) => ["u", label, v])
     : [["申請した", "applied"], ["対象外", "na"], ["あとで", "later"]].map(([label, v]) => ["s", label, v]);
   return { items: items.map(([key, label, v]) => ({ type: "action", action: { type: "postback", label, data: `${key}=${v}&i=${id}`, displayText: label } })) };
 }

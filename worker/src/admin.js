@@ -10,6 +10,8 @@ import { publicServices } from "./public.js";
 import { cancelReasonCounts } from "./portal.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 import costs from "../../config/costs.json" with { type: "json" };
+import { stopsForDashboard } from "./stops.js";
+import { candidatesForDashboard } from "./candidates.js";
 
 export const LINK_MINUTES = 10;
 const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -283,12 +285,30 @@ export async function loadTracking(env, month) {
   const yenPerUsd = (costs.ai || {}).yen_per_usd || 155;
   const usd = m.ai_usd || 0;
   const confirmed = m.confirmed || 0;
+  // 追加 D の5・8、追加 A の4・9：費用の内訳・止まった記録・確認中の件数・見張り候補・カバー率・速さ
+  const byPurpose = m.ai_usd_by_purpose || {};
+  const groups = { judge: ["classify", "judge"], find: ["find"], read: ["read", "read_diff"], check: ["check"], search: ["search"] };
+  const breakdown = Object.fromEntries(Object.entries(groups).map(([k, ps]) => [k, ps.reduce((a, p) => a + (byPurpose[p] || 0), 0)]));
+  breakdown.other = Math.max(0, usd - Object.values(breakdown).reduce((a, b) => a + b, 0));
+  const pending = await env.DB.prepare("SELECT COUNT(*) n FROM incidents WHERE money_pending = 1 AND ended = 0").first("n");
+  const cov = Object.entries(metrics.coverage || {}).sort(([a], [b]) => a.localeCompare(b)).slice(-8).map(([week, v]) => ({ week, ...v }));
+  const times = (await env.DB.prepare(
+    "SELECT announced_at, published, noticed_at, flashed_at FROM incidents WHERE noticed_at IS NOT NULL AND substr(noticed_at, 1, 7) >= ? ORDER BY noticed_at DESC LIMIT 200"
+  ).bind(prevMonth(month)).all()).results;
+  const median = (xs) => { const s = xs.filter((x) => x !== null && x >= 0).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const mins = (a, b) => (a && b && !Number.isNaN(Date.parse(a)) && !Number.isNaN(Date.parse(b)) ? (Date.parse(b) - Date.parse(a)) / 60000 : null);
+  // 発表日は日付だけのことが多いので、日本時間のその日の0時から数える（長めに出る）
+  const dayStart = (d) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T00:00:00+09:00` : d);
   return {
     leads: m.leads || 0, confirmed, flashed: m.flashed || 0, auto_added: m.auto_added || 0, autos, comp, answers,
     ai: { tokens: m.ai_tokens || 0, usd, yen: Math.round(usd * yenPerUsd), per_incident_yen: confirmed ? Math.round((usd * yenPerUsd) / confirmed) : null,
-      limit: (costs.ai || {}).monthly_tokens || null },
+      limit_usd: (costs.ai || {}).monthly_usd || null, breakdown, searches: m.searches || 0, search_limit: (costs.ai || {}).monthly_searches || null },
+    found: { rule: m.found_rule || 0, haiku: m.found_haiku || 0, search: m.found_search || 0, none: m.found_none || 0 },
+    pending, coverage: cov, stops: await stopsForDashboard(env), candidates: await candidatesForDashboard(env),
+    speed: { noticed: median(times.map((r) => mins(dayStart(r.announced_at || r.published), r.noticed_at))), sent: median(times.map((r) => mins(r.noticed_at, r.flashed_at))), n: times.length },
   };
 }
+
 
 export function trackingSection(t, names) {
   if (!t) return "";
@@ -296,7 +316,8 @@ export function trackingSection(t, names) {
   const rows = (list, f) => list.map(f).join("") || `<tr><td colspan="4" class="empty">まだありません</td></tr>`;
   return `<section><h2>事案の追跡（今月）</h2>
 <div class="tiles">${tile("手がかり → 確認済み → 速報", `${num(t.leads)} → ${num(t.confirmed)} → ${num(t.flashed)}`, "見つけた手がかり・公式ページで確認できた事案・速報を出した事案")}
-${tile("今月の AI 費用", yen(t.ai.yen), `${num(t.ai.tokens)} トークン${t.ai.limit ? `（上限 ${num(t.ai.limit)}）` : ""}・約 ${t.ai.usd.toFixed(2)} ドル`)}
+${tile("今月の AI 費用", yen(t.ai.yen), `約 ${t.ai.usd.toFixed(2)} ドル${t.ai.limit_usd ? `（上限 ${t.ai.limit_usd} ドル）` : ""}・検索 ${num(t.ai.searches)}回${t.ai.search_limit ? `／${num(t.ai.search_limit)}` : ""}`)}
+
 ${tile("事案1件あたりの AI 費用", t.ai.per_incident_yen === null ? "—" : yen(t.ai.per_incident_yen), "今月の AI 費用 ÷ 確認できた事案")}
 ${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまでに ${num(t.autos.length)}社`)}</div>
 <h2 style="margin-top:10px">見舞金・補償が発表された事案と登録者数</h2>
@@ -305,5 +326,16 @@ ${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまで�
 <div class="scroll"><table class="cohort"><tr><th>サービス</th><th>使っている</th><th>以前</th><th>使っていない</th></tr>${rows(t.answers, (r) => `<tr><td>${nm(r.service_id)}</td><td>${num(r.using_n)}</td><td>${num(r.before_n)}</td><td>${num(r.not_n)}</td></tr>`)}</table></div>
 <h2 style="margin-top:10px">自動で追加した会社</h2>
 <div class="scroll"><table class="cohort"><tr><th>会社</th><th>追加日</th><th>根拠</th></tr>${rows(t.autos.slice(0, 30), (r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.added_at || "")}</td><td><a href="${esc(r.evidence_url || "#")}" rel="nofollow noreferrer">公式発表</a></td></tr>`)}</table></div>
+<h2 style="margin-top:10px">止まっています</h2>
+<div class="scroll"><table class="cohort"><tr><th>内容</th><th>いつから</th><th>直った日時</th><th>通知</th></tr>${rows([...t.stops.active.map((s) => ({ ...s, resolved_at: "（止まっています）" })), ...t.stops.history], (r) => `<tr><td>${esc(r.label)}</td><td>${esc(String(r.since).slice(0, 16))}</td><td>${esc(String(r.resolved_at).slice(0, 16))}</td><td>${num(r.notices)}</td></tr>`)}</table></div>
+<div class="tiles">${tile("AI 費用の内訳（ドル）", Object.entries({ 判定: t.ai.breakdown.judge, 探す: t.ai.breakdown.find, 読む: t.ai.breakdown.read, 確かめ: t.ai.breakdown.check, 検索: t.ai.breakdown.search }).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("・"), "判定＝見出しの仕分けと変化の判断（haiku）、読む＝sonnet、確かめ＝お金の2回目（haiku）")}
+${tile("公式ページの見つけ方（今月）", `ルール ${num(t.found.rule)}・haiku ${num(t.found.haiku)}・検索 ${num(t.found.search)}・なし ${num(t.found.none)}`, "48時間で見つからなかったものは利用者に出さない")}
+${tile("金額・手続きを確認中", `${num(t.pending)}件`, "自動で読み直し中（30分・2時間・6時間後とページの変化時）")}
+${tile("見張り候補（一覧にない入力）", `${num(t.candidates.open)}件`, `入力の合計 ${num(t.candidates.inputs)}回`)}
+${tile("発表 → 気づくまで（中央値）", t.speed.noticed === null ? "—" : `${Math.round(t.speed.noticed)}分`, `気づく → 送るまで ${t.speed.sent === null ? "—" : `${Math.round(t.speed.sent)}分`}（直近${num(t.speed.n)}件）`)}
+${tile("カバー率（週）", t.coverage.length ? pct(t.coverage.at(-1).rate) : "—", t.coverage.length ? `${esc(t.coverage.at(-1).week)}：外部のまとめ ${num(t.coverage.at(-1).leads)}件中 ${num(t.coverage.at(-1).confirmed)}件を確認` : "週1回計算")}</div>
+<h2 style="margin-top:10px">見張り候補（多い順）</h2>
+<div class="scroll"><table class="cohort"><tr><th>入力された名前</th><th>回数</th><th>状態</th></tr>${rows(t.candidates.rows, (r) => `<tr><td>${esc(r.name)}</td><td>${num(r.count)}</td><td>${esc({ new: "確認待ち", added: "追加済み", not_found: "公式サイトなし" }[r.status] || r.status)}</td></tr>`)}</table></div>
 </section>`;
 }
+

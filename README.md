@@ -31,6 +31,8 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 - [ ] **Cloudflare の R2 を有効にする**：Cloudflare の管理画面 → R2 → 有効化（無料枠。支払い方法の登録を求められることがあります）。
       `scripts\secrets.ps1`（引数なし）で「R2 の権限：OK」と出なければ、表示に従って CLOUDFLARE_API_TOKEN を作り直す
 - [ ] **ANTHROPIC_API_KEY を入れる**：console.anthropic.com でキーを作り、`scripts\secrets.ps1 ANTHROPIC_API_KEY`。入るまで巡回は動きません
+- [ ] **Anthropic Console の月の上限を10ドルにする**：console.anthropic.com → Settings → Limits → Spend limits を **10ドル**にする（見込み 約6〜7ドル × 1.5。`config/costs.json` の ai.monthly_usd（9ドル）より少し上にして、こちらの上限で先に止まるようにする）。
+      上限に近づくと運営者の LINE に「8割」の知らせが1回届き、上限に達すると AI を止めて金額を「確認中」として送る（AI を使わない部分は続ける）。上限を変えたら `ai.monthly_usd` も Console の上限 ÷ 1.1 くらいに合わせる
 - [ ] （使うなら）**X の鍵を入れる**：`scripts\secrets.ps1 X_API_KEY X_API_SECRET X_ACCESS_TOKEN X_ACCESS_SECRET`
 - [ ] **反映する**：GitHub → Actions → `deploy-worker` → Run workflow。運営者の LINE に「公開しました…すべてOK」が届けば完了
 - [ ] **バックアップを1回試す**：Actions → `backup` → Run workflow が緑になることを確かめる（以後は毎週月曜に自動）
@@ -75,7 +77,7 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 
 | いつ | 何を | どこで |
 | --- | --- | --- |
-| 30分ごと | 公式発表の巡回（Worker の Cron が `pipeline` を起動。GitHub の schedule は3時間ごとの予備）。各社の巡回先（`data/services.json` の rss・news_pages）は**2時間に1回**だけ読み、毎回 robots.txt を確かめ、同じサイトへは5秒以上あける。初めて読む巡回先は、いま載っている記事を既読にするだけで送らない。あわせて tracking-design.md のとおり、セキュリティ専門ニュースの RSS（`data/lead_sources.json`）から手がかりを集め、公式ページが見つかったものだけを事案にし、事案ごとに見張る（hot 30分・normal 1日・cold 1週）。AI の使用量の上限は `config/costs.json` の ai | GitHub Actions |
+| 10分ごと・30分ごと | 10分ごとに、利用者がいる会社のお知らせ一覧・RSS を条件つき GET で見て（AI なし）、漏えいの言葉がある新しい題名が出たらすぐ巡回を起動。それ以外は30分ごとに公式発表の巡回（Worker の Cron が `pipeline` を起動。GitHub の schedule は3時間ごとの予備）。各社の巡回先（`data/services.json` の rss・news_pages）は**2時間に1回**だけ読み、毎回 robots.txt を確かめ、同じサイトへは5秒以上あける。初めて読む巡回先は、いま載っている記事を既読にするだけで送らない。あわせて tracking-design.md のとおり、セキュリティ専門ニュースの RSS（`data/lead_sources.json`）から手がかりを集め、公式ページが見つかったものだけを事案にし、事案ごとに見張る（hot 30分・normal 1日・cold 1週）。AI の使用量の上限は `config/costs.json` の ai | GitHub Actions |
 | 毎日 0:00 | 前日の集計（kpi_daily）、LINE の配信の統計、古い送信待ちの削除。月曜は年代・性別の統計と**バックアップの起動**。**毎月1日**は13か月より古い利用の記録を月ごとの件数に置き換え、ブロックから2年を過ぎた人（契約中を除く）の情報を削除（プライバシーポリシー 5.） | Worker |
 | 毎日 8:00 | 終了日の前日のお知らせ（終了が決まったときだけ）。**毎月1日**は月次の数字・コホート表と運営者への5行の月次レポート・月報。**毎月20日**は LINE のプランの勧め | Worker |
 | 毎日 19:00 | 無料の人へのお知らせのまとめ送り（1人1日1通・吹き出し5個まで） | Worker |

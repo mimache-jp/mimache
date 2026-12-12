@@ -2,14 +2,15 @@
 // - 公開リポジトリは60日コミットがないと schedule が止まるので、30分ごとに Worker の Cron から workflow_dispatch で起動する
 // - 巡回の状態（state/incidents.json・state/log.jsonl・state/seen.json）は公開リポジトリに置かず、D1 に預ける（集計の数字を公開しないため）
 // - 速報アーカイブ（/incidents/）のページも D1 に置き、Worker が配信する
-// - 巡回が6時間以上成功していなければ、運営者に LINE で知らせる
+// - 巡回が60分以上成功していなければ「止まっています」として運営者に知らせる（stops.js）
 import { json, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { config } from "./config.js";
+import { watchFeeds } from "./watch.js";
+import { checkPipelineStale, notifyStops } from "./stops.js";
 
-export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json"]);
+export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json", "leads.json", "metrics.json", "services_auto.json", "stops.json"]);
 export const MAX_BYTES = 1_500_000;
-export const ALERT_HOURS = 6;
 const PAGE = /^[A-Za-z0-9_-]{1,120}\.html$/;
 
 const getSetting = async (env, k) => (await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(k).first("value")) ?? null;
@@ -76,27 +77,25 @@ export async function dispatchWorkflow(env, file, inputs = {}) {
   return { ok: true };
 }
 
-// 6時間以上成功していなければ、止まっているあいだに1回だけ知らせる
-export async function checkPipeline(env, now = new Date()) {
-  if (!env.GH_DISPATCH_TOKEN) return null;          // 準備前（トークン未設定）は知らせない
-  let last = await getSetting(env, "pipeline_last_run");
-  if (!last) {
-    last = await getSetting(env, "pipeline_watch_since");
-    if (!last) { await setSetting(env, "pipeline_watch_since", now.toISOString()); return null; }
+// 10分ごと（追加 D の8）：登録された会社の一覧・RSS を見て、新しい漏えいの題名があればすぐ巡回を起動する。
+// それ以外は30分ごと（:00 と :30）に起動する。あわせて「止まっています」の見張りと通知
+export async function every10(env, now = new Date(), fetcher = fetch) {
+  let feeds = { checked: 0, hits: [] };
+  try { feeds = await watchFeeds(env, fetcher); } catch (e) { console.error("watchFeeds", e); }
+  const slot = now.getUTCMinutes() % 30 < 10;
+  let d = null;
+  if (feeds.hits.length) {
+    d = await dispatch(env, "run");
+    await setSetting(env, "fast_dispatch_at", now.toISOString());
+    await setSetting(env, "fast_dispatch_title", feeds.hits[0].title.slice(0, 120));
+  } else if (slot) {
+    d = await dispatch(env, "run");
   }
-  const hours = (now.getTime() - Date.parse(last)) / 3600e3;
-  if (hours < ALERT_HOURS) return null;
-  if ((await getSetting(env, "pipeline_alerted_for")) === last) return null;
-  const err = await getSetting(env, "pipeline_dispatch_error");
-  await operatorPush(env, `【みまチェ】巡回が ${Math.floor(hours)}時間 動いていません（最後に成功：${last.slice(0, 16).replace("T", " ")} UTC）。` +
-    `GitHub の Actions → pipeline の実行結果を確認してください。${err ? `起動のエラー：${err}（GH_DISPATCH_TOKEN の期限切れの可能性）` : ""}`);
-  await setSetting(env, "pipeline_alerted_for", last);
-  return { alerted: true, hours };
+  const stale = await checkPipelineStale(env, now);
+  const notified = await notifyStops(env, now);
+  return { dispatch: d, feeds: { checked: feeds.checked, hits: feeds.hits.length }, stale, notified };
 }
 
-// 30分ごと
-export async function every30(env, now = new Date()) {
-  const d = await dispatch(env, "run");
-  const c = await checkPipeline(env, now);
-  return { dispatch: d, check: c };
-}
+// 以前の名前（30分ごと）
+export const every30 = (env, now = new Date()) => every10(env, now);
+

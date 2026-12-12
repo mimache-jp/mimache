@@ -29,3 +29,23 @@ export const serviceNames = async (env) => Object.fromEntries((await allServices
 
 export const servicesJson = async (env) => json(await allServices(env), 200, { "cache-control": "max-age=300" });
 export const configJson = () => json(config, 200, { "cache-control": "max-age=300" });
+
+// 一覧にないサービスとして入力された名前を、登録できる会社の名前・別名・旧社名・運営会社と照らす（next-batch.md 追加 A の4）
+export const normName = (s) => String(s || "").normalize("NFKC").toLowerCase()
+  .replace(/株式会社|有限会社|\(株\)|（株）|合同会社|ホールディングス|holdings|inc\.?|co\.,?\s*ltd\.?|corporation/g, "")
+  .replace(/[\s・･'’"“”「」『』()（）［］\[\]【】.,、。!！?？\-ー－‐_\/／]+/g, "");
+
+export async function matchService(env, input) {
+  const key = normName(input);
+  if (key.length < 2) return null;
+  let autos = {};
+  try { autos = await autoServices(env); } catch { autos = {}; }
+  const all = { ...autos, ...services };
+  let hit = null;
+  for (const [id, s] of Object.entries(all)) {
+    const names = [s.name, s.operator, ...(s.keywords || []), ...(s.aliases || []), ...(s.former_names || [])].map(normName).filter((n) => n.length >= 2);
+    if (names.includes(key)) return id;                 // 完全に一致
+    if (!hit && names.some((n) => n.length >= 3 && key.length >= 3 && (n.startsWith(key) || key.startsWith(n)))) hit = id;
+  }
+  return hit;
+}
