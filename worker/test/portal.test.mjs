@@ -234,8 +234,8 @@ test("確認画面は1つだけ：解約のボタンが常に見え、不安を�
   const t = await readFile(new URL("../../docs/liff/account.html", import.meta.url), "utf8");
   assert.match(t, /<button class="go" id="go">解約手続きへ進む<\/button>/);
   assert.match(t, /\.bar\{position:fixed;[^}]*bottom:0/);        // 画面の下に固定して常に見える
-  assert.match(t, /\.go\{background:#1f6f5c;color:#fff/);        // はっきりした色
-  assert.match(t, /button\{width:100%;min-height:50px/);          // ほかのボタンと同じ大きさ
+  assert.match(t, /\.go\{background:var\(--teal\);color:#fff/);   // はっきりした色（共通のデザインの主色）
+  assert.match(t, /button\{width:100%;min-height:56px/);          // ほかのボタンと同じ大きさ
   assert.doesNotMatch(t, /本当に|損をします|もったいない|後悔|二度と|失います|今だけ|見逃す/);
   assert.match(t, /選ばなくても手続きに進めます/);
   assert.doesNotMatch(t, /confirm\(/);                            // 追加の確認ダイアログを出さない
