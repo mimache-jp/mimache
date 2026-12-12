@@ -27,6 +27,17 @@ jobs:
         env:
           DASHBOARD_SAMPLE: ${{ runner.temp }}/dashboard-sample.html
         run: node --test "worker/test/*.test.mjs"
+      - name: build legal pages (for review)
+        if: always()
+        run: python tools/build_legal.py --out "$RUNNER_TEMP/legal"
+      - name: keep legal pages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: legal-pages
+          path: ${{ runner.temp }}/legal
+          retention-days: 3
+          if-no-files-found: ignore
       - name: keep dashboard sample
         if: always()
         uses: actions/upload-artifact@v4

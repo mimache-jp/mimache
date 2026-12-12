@@ -3,6 +3,7 @@
 import { jstDate, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { cohortsFor, kpiDaily, kpiMonthly, KAIGYO_LINE, lineDemographic, lineStats, prevMonth, pruneEvents, yearlyProfitEstimate } from "./kpi.js";
+import { pruneBlocked } from "./retention.js";
 import { overLimit } from "./usage.js";
 import { monthlySummary } from "./admin.js";
 import { shutdownEve } from "./shutdown.js";
@@ -35,6 +36,7 @@ export async function nightly(env, now = new Date()) {
     if (await checkKaigyo(env)) done.push("kaigyo_notice");
     await cohortsFor(env, month); done.push("cohorts");
     await pruneEvents(env, today); done.push("prune");
+    await pruneBlocked(env, today); done.push("prune_blocked");
   }
   await pruneOutbox(env, now); done.push("prune_outbox");
   await checkUsage(env, yesterday);

@@ -1,7 +1,8 @@
 // LINE の Webhook（友だち追加・ブロック・ボタン・メニュー）。返事はすべて reply（通数に入らない）
 import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { reply, text } from "./line.js";
-import { answerPostback, maybeAsk, survey } from "./survey.js";
+import { answerPostback, editQuestion, maybeAsk, settingsMenu, survey } from "./survey.js";
+import { deleteUserStatements } from "./retention.js";
 import { config, portalUrl } from "./config.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 
@@ -45,6 +46,8 @@ async function handle(env, ev, uid, ctx) {
   }
   if (ev.type === "postback") {
     const p = new URLSearchParams(ev.postback.data);
+    const edit = editQuestion(p);
+    if (edit) return reply(env, ev.replyToken, [edit]);
     const answered = await answerPostback(env, uid, p);
     if (answered) return reply(env, ev.replyToken, [text(answered)]);
     const status = { applied: "applied", na: "not_eligible", later: "later" }[p.get("s")];
@@ -84,16 +87,11 @@ export async function answerMenu(env, uid, raw) {
   if (t === "データ削除") {
     const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
     if (u && u.plan === "paid") return one(`先にみまもりプランを解約してください：${portal}\n解約後にもう一度「データ削除」と送ると削除します。`);
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM user_services WHERE user_id = ?").bind(uid),
-      env.DB.prepare("DELETE FROM statuses WHERE user_id = ?").bind(uid),
-      env.DB.prepare("DELETE FROM survey_answers WHERE user_id = ?").bind(uid),
-      env.DB.prepare("UPDATE events SET user_id = NULL WHERE user_id = ?").bind(uid),
-      env.DB.prepare("DELETE FROM users WHERE user_id = ?").bind(uid),
-    ]);
+    await env.DB.batch(deleteUserStatements(env, uid));
     await logEvent(env, null, "data_deleted");
     return one("登録していたサービスやアンケートの回答などの情報を削除しました。通知も届かなくなります。");
   }
+  if (t === "設定") return { messages: [settingsMenu()], button: false };
   const menu = async (name) => logEvent(env, uid, "menu", { button: name });
   if (t.includes("受付中")) {
     await menu("open");

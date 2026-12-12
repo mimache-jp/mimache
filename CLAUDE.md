@@ -25,7 +25,7 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 - 配信文は `pipeline/templates.py` のひな形だけを使う。AIに自由な文章を書かせて配信しない
 - 利用者のLINE IDはCloudflare D1にだけ置く。このリポジトリは公開なので、個人情報・利用者データ・集計の数字・鍵をコミットしない
 - `data/services.json` に会社を足すときは、公式ドメインと公式ニュースのURLを公式サイトで確かめてから入れる
-- 法務文書（tools/legal.json、tools/build_legal.py）は、文案が渡されるまで触らない
+- 法務文書の文言は、渡された文案（tools/legal/*.md）から変えない。改定は新しい文案が渡されたときだけ。事業者名・連絡先・制定日は tools/legal.json の1か所
 
 ## テスト
 - Python：`python -m unittest discover -q -s tests -t .`

@@ -40,9 +40,10 @@ a{color:#1f6f5c}
     <tr><th>料金</th><td id="price"></td></tr>
     <tr><th>無料期間</th><td id="trial"></td></tr>
     <tr><th>支払い時期</th><td id="when"></td></tr>
-    <tr><th>支払い方法</th><td>クレジットカード（Stripe による決済）</td></tr>
+    <tr><th>支払い方法</th><td>クレジットカード等（Stripe による決済）</td></tr>
     <tr><th>提供時期</th><td>お申し込みの完了後すぐ</td></tr>
-    <tr><th>解約</th><td>LINEのメニューの「解約」から、いつでもできます。無料期間中に解約すれば料金はかかりません。期間の途中で解約した場合、日割りの返金はなく、支払い済みの期間の終わりまで使えます。</td></tr>
+    <tr><th>解約</th><td>LINEのメニューの「解約」から、いつでもできます。無料期間中に解約すれば料金はかかりません。期間の途中で解約した場合も、日割り・月割りの返金はなく、支払い済みの期間の終わりまで使えます。</td></tr>
+    <tr><th>返金</th><td>お申し込み後の返金はありません。ただし、サービスの終了などで利用規約第9条3項に当たる場合は、同項に従い返金します。</td></tr>
     <tr><th>注意</th><td>当サービスは公式発表をお知らせするもので、見舞金を受け取れることを保証するものではありません。対象かどうかの判定や申請の代行はしません。</td></tr>
   </table>
 
@@ -67,7 +68,7 @@ document.getElementById("law").href = SITE + "tokushoho.html";
 function show() {
   const annual = radios.find((r) => r.checked).value === "annual";
   document.getElementById("price").textContent = annual ? "年3,000円（税込）。毎年自動で更新されます" : "月300円（税込）。毎月自動で更新されます";
-  document.getElementById("trial").textContent = "最初の14日間は無料です";
+  document.getElementById("trial").textContent = "初めてお申し込みの方は、最初の14日間が無料です";
   document.getElementById("when").textContent =
     `無料期間が終わる${fmt(firstCharge)}に初回の料金がかかり、その後は${annual ? "毎年" : "毎月"}同じ日にかかります`;
   go.disabled = !(age.checked && agree.checked);

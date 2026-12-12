@@ -21,8 +21,8 @@ class LiffTest(unittest.TestCase):
     def test_plan_page_keeps_required_disclosures(self):
         # 特商法12条の6：申込前の最終確認に必ず残す表示
         t = (LIFF / "plan.html").read_text(encoding="utf-8")
-        for words in ["みまもりプラン", "税込", "14日間は無料", "初回の料金", "クレジットカード", "自動で更新",
-                      "解約", "返金はなく", "18歳以上", "利用規約", "プライバシーポリシー", "特定商取引法に基づく表記"]:
+        for words in ["みまもりプラン", "税込", "14日間が無料", "初回の料金", "クレジットカード", "自動で更新",
+                      "解約", "返金はなく", "返金はありません", "18歳以上", "利用規約", "プライバシーポリシー", "特定商取引法に基づく表記"]:
             self.assertIn(words, t)
 
     def test_no_password_or_account_questions(self):

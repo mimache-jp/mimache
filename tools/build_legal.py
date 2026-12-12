@@ -1,86 +1,125 @@
-"""規約類の公開ページ（docs/legal/）を作る。事業者名などは legal.json の値で差し込む。
+"""規約類の公開ページ（docs/legal/）を作る。
 
-使い方: python tools/build_legal.py   （legal.json がなければ【】のまま出力）
+文面の元は tools/legal/*.md（渡された文案をそのまま置いたもの）。ここでは見出し・段落・箇条書き・表を
+HTML にするだけで、文言は変えない。【business_name】などの【】は tools/legal.json の値で置き換える。
+
+使い方: python tools/build_legal.py [--out DIR]   （既定は docs/legal）
 """
-import html, json
+import argparse
+import html
+import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONF = ROOT / "tools" / "legal.json"
-c = json.loads(CONF.read_text(encoding="utf-8")) if CONF.exists() else {}
-NAME = c.get("name", "【事業者名】")
-MAIL = c.get("email", "【連絡用メールアドレス】")
-DATE = c.get("date", "【日付】")
+SRC = ROOT / "tools" / "legal"
 OUT = ROOT / "docs" / "legal"
+PAGES = [("terms", "利用規約"), ("privacy", "プライバシーポリシー"), ("tokushoho", "特定商取引法に基づく表記")]
+KEYS = ("business_name", "owner_name", "email", "service_name", "effective_date")
 
 CSS = ("body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#fff;color:#16302a;line-height:1.8}"
        "main{max-width:720px;margin:0 auto;padding:24px 18px 60px}h1{font-size:22px}h2{font-size:16px;margin-top:1.8em}"
-       "table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid #d9e1df;padding:8px;text-align:left;vertical-align:top}"
-       "th{background:#f3f6f5;width:30%}nav a{margin-right:12px;font-size:14px;color:#1f6f5c}")
+       "ol,ul{padding-left:1.6em}table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}"
+       "th,td{border:1px solid #d9e1df;padding:8px;text-align:left;vertical-align:top}"
+       "th{background:#f3f6f5}tbody th{width:30%}nav a{margin-right:12px;font-size:14px;color:#1f6f5c}")
 
-def page(fname, title, body):
-    nav = "".join(f'<a href="{f}">{t}</a>' for f, t in [("terms.html", "利用規約"), ("privacy.html", "プライバシーポリシー"), ("tokushoho.html", "特定商取引法に基づく表記")])
-    doc = (f'<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-           f'<title>{title}｜みまチェ</title><style>{CSS}</style></head><body><main><nav>{nav}</nav><h1>{title}</h1>{body}</main></body></html>')
-    (OUT / fname).write_text(doc, encoding="utf-8")
 
-e = html.escape
-def sec(h, items):
-    if isinstance(items, str):
-        return f"<h2>{e(h)}</h2><p>{e(items)}</p>"
-    return f"<h2>{e(h)}</h2><ol>" + "".join(f"<li>{e(i)}</li>" for i in items) + "</ol>"
-def table(rows, head=None):
-    th = f"<tr>{''.join(f'<th>{e(x)}</th>' for x in head)}</tr>" if head else ""
-    return "<table>" + th + "".join("<tr><th>" + e(r[0]) + "</th>" + "".join(f"<td>{e(x)}</td>" for x in r[1:]) + "</tr>" for r in rows) + "</table>"
+class LegalError(Exception):
+    pass
 
-OUT.mkdir(parents=True, exist_ok=True)
-S = "「みまチェ｜見舞金チェッカー」"
 
-page("terms.html", "利用規約", "".join([
-    f"<p>この規約は、{e(NAME)}（以下「当方」）が提供する{S}（以下「本サービス」）の利用条件を定めるものです。</p>",
-    sec("第1条（本サービスの内容）", ["本サービスは、利用者が登録したサービスについて、各社や公的機関が公表した見舞金・補償・集団訴訟の募集・個人情報の漏えいなどの情報を、LINEでお知らせする情報提供サービスです。",
-        "当方は、利用者が対象かどうかの判定、個別の状況に応じた助言、申請や請求の代行、弁護士等の紹介を行いません。", "当方は、見舞金等を受け取れることを保証しません。"]),
-    sec("第2条（利用条件）", "本サービスは16歳以上の方が、LINEのアカウントで利用できます。みまもりプランの申込みは18歳以上の方に限ります。利用者は、本規約に同意したうえで利用するものとします。"),
-    sec("第3条（料金）", ["無料プランは0円です。みまもりプランは、月払い300円または年払い3,000円（いずれも税込）です。",
-        "みまもりプランは、申込みから14日間を無料とし、無料期間の終了時に初回の料金を請求します。無料期間中に解約した場合、料金はかかりません。",
-        "みまもりプランは自動更新です。月払いは毎月、年払いは毎年、申込日（無料期間がある場合はその終了日）と同じ日に更新し、料金を請求します。年払いは更新の前にメールでお知らせします。",
-        "支払いは、決済代行会社（Stripe）を通じたクレジットカードによります。当方はカード番号を取得しません。"]),
-    sec("第4条（解約）", ["利用者は、LINEのメニューからいつでもみまもりプランを解約できます。", "解約した場合、次の更新日の前日までみまもりプランを利用でき、既に支払った料金の日割りによる返金は行いません。",
-        "解約後も無料プランは引き続き利用できます。LINEで当方のアカウントをブロックした場合も、みまもりプランは自動では解約されないため、解約の手続きをしてください。"]),
-    sec("第5条（情報の正確さ）", ["当方は、公式発表に基づいて情報を提供し、自動の照合により正確さの確保に努めます。ただし、発表の内容そのものの誤り、発表の変更、通信障害などにより、情報が不正確または遅れることがあります。",
-        "当方は、提供した情報に誤りを見つけた場合、速やかに訂正をお知らせします。", "利用者は、申請や受け取りの前に、各社の公式発表で内容を確認してください。"]),
-    sec("第6条（禁止事項）", "利用者は、本サービスの配信内容の無断での転載・再配布、当方や第三者へのなりすまし、不正な方法での利用、本サービスの運営を妨げる行為をしてはなりません。"),
-    sec("第7条（損害賠償の範囲）", ["当方は、本サービスに関して利用者に生じた損害について、当方の故意または重大な過失による場合を除き、損害が生じた月からさかのぼる12か月の間に当該利用者から受け取った利用料金の合計額を上限として賠償します。",
-        "当方の故意または重大な過失による損害については、前項の上限は適用しません。"]),
-    sec("第8条（サービスの変更・終了）", "当方は、本サービスの内容を変更し、または終了することがあります。終了する場合は30日前までにお知らせし、年払いの利用者には、終了日以降の残りの月数分を月割りで返金します。"),
-    sec("第9条（事業の承継）", "当方は、本サービスに係る事業を譲渡した場合、本規約上の地位と利用者の情報を譲受人に引き継ぐことがあります。この場合、引き継ぎの30日前までにお知らせし、その間に解約した年払いの利用者には、前条と同じ方法で返金します。"),
-    sec("第10条（規約の変更）", "当方は、民法の定めに従い、変更の内容と効力が生じる日を事前にLINEでお知らせしたうえで、本規約を変更することがあります。料金を上げる変更は、既に支払った期間には適用しません。"),
-    sec("第11条（準拠法）", "本規約は日本法に従います。本サービスに関する紛争は、法令に定める裁判所を管轄裁判所とします。"),
-    f"<p>お問い合わせ：{e(MAIL)}　制定日：{e(DATE)}</p>"]))
+def load_values(path: Path = CONF) -> dict:
+    c = json.loads(path.read_text(encoding="utf-8"))
+    missing = [k for k in KEYS if not c.get(k)]
+    if missing:
+        raise LegalError(f"tools/legal.json に値がありません：{', '.join(missing)}")
+    return c
 
-page("privacy.html", "プライバシーポリシー", "".join([
-    f"<p>{e(NAME)}（以下「当方」）は、{S}で取り扱う個人情報を、次のとおり扱います。名前・メールアドレス・各サービスの会員番号・口座はお聞きしません（決済の際のメールアドレスは決済代行会社が取得します）。</p>",
-    "<h2>1. 取得する情報</h2>" + table([["LINEの利用者ID", "友だち追加・登録フォームの利用時にLINEから"], ["登録したサービス（利用中・退会済み）", "登録フォームでご本人が選択"],
-        ["年代など（任意、「答えない」も選べる）", "登録フォームでご本人が選択"], ["通知への操作（申請した・対象外・あとで）", "LINEのボタン"],
-        ["プランと支払いの状況、決済代行会社の顧客番号", "決済代行会社（Stripe）から。カード番号は当方に届きません"], ["紹介コード", "紹介用のリンクから登録した場合"], ["お問い合わせの内容", "LINEまたはメール"]], ["情報", "取得の方法"]),
-    sec("2. 利用目的", ["登録したサービスに関する見舞金・補償・集団訴訟の募集・個人情報の漏えいなどの公表情報、受け取りガイド、期限前のお知らせ、訂正のお知らせの配信", "料金の請求、解約の手続き、重要なお知らせ",
-        "紹介プログラムの報酬の計算", "不正利用の防止、お問い合わせへの対応", "サービスの改善、新しい機能の検討", "個人を特定できない形での統計の作成と、その公表・提供（少人数の層はまとめて表示します）"]),
-    sec("3. 第三者への提供", "ご本人の同意なく、個人データを第三者に提供・販売しません。ただし、法令に基づく場合と、事業の承継に伴って承継先に引き継ぐ場合を除きます。引き継ぐ場合も、承継先は上の利用目的の範囲でだけ利用します。"),
-    "<h2>4. 委託先と外国での取扱い</h2><p>当方は次の事業者に取扱いを委託します。このうち米国の事業者（Cloudflare, Inc.、Stripe, Inc.）は、個人情報保護委員会規則で定める基準に適合する体制（委託契約で安全管理措置を求めること等）を整えた事業者として、外国にある第三者への提供（個人情報保護法28条）の規定に従って取り扱います。米国には、日本の個人情報保護法に相当する包括的な連邦法はなく、州ごとの法律や分野ごとの法律があります。ご請求があれば、これらの事業者が講じている措置の内容などを、遅滞なくお知らせします。</p>"
-    + table([["LINEヤフー株式会社", "メッセージの送受信、登録フォームのログイン", "日本"], ["Cloudflare, Inc.", "利用者ID・登録サービス等の保存と処理", "米国"], ["Stripe, Inc.（日本法人を含む）", "決済", "米国・日本"]], ["委託先", "内容", "所在国"])
-    + "<p>公式発表の読み取りにAI（AnthropicのAPI）を使いますが、利用者の個人情報は送りません。</p>",
-    sec("5. 安全管理", "取得する情報を必要なものに絞り、管理画面には2段階認証を設定し、通信を暗号化します。漏えい等が起きた場合は、法令に従い個人情報保護委員会への報告とご本人への通知を行います。"),
-    sec("6. 開示・訂正・利用停止など", "ご本人からの開示、訂正、利用停止、削除などのご請求には、法令に従い対応します。LINEで「データ削除」と送るか、下の窓口までご連絡ください。"),
-    sec("7. 外部送信", "登録フォームと申込み確認の画面は、LINEのログインのためにLINEヤフー株式会社のプログラム（LIFF SDK）を読み込みます。これにより、利用者の端末から同社へ、端末とブラウザの情報、LINEの利用者識別子、ログインの状態が送られます。目的はLINEアカウントでのログインと、本サービスの利用者の識別です。同社での取扱いは同社のプライバシーポリシーをご覧ください。アクセス解析や広告のタグは使いません。"),
-    sec("8. 年齢", "16歳未満の方はご利用いただけません。みまもりプランの申込みは18歳以上の方に限ります。"),
-    sec("9. 改定", "内容を変えるときは、事前にLINEでお知らせします。"),
-    f"<p>窓口：{e(NAME)}　{e(MAIL)}　制定日：{e(DATE)}</p>"]))
 
-page("tokushoho.html", "特定商取引法に基づく表記", table([
-    ["販売事業者", f"{NAME}（屋号：みまチェ）"], ["運営責任者", NAME], ["所在地・電話番号", "ご請求があれば遅滞なく開示します。下のメールアドレスまでご連絡ください。"],
-    ["メールアドレス", MAIL], ["販売価格", "みまもりプラン 月払い300円、年払い3,000円（いずれも税込）"], ["商品代金以外の必要料金", "インターネットの通信料"],
-    ["支払方法", "クレジットカード（決済代行：Stripe）"], ["支払時期", "初回は14日間の無料期間の終了時。以後は月払いなら毎月、年払いなら毎年、同じ日に自動で決済"],
-    ["提供時期", "申込みの手続きが完了した時点から"], ["契約期間・自動更新", "月払いは1か月ごと、年払いは1年ごとに自動更新。年払いは更新の前にメールでお知らせ"],
-    ["解約", "LINEのメニューからいつでも。次の更新日の前日まで利用でき、日割りの返金はありません"], ["返品", "デジタルサービスのため返品はありません。無料期間中の解約は料金がかかりません"],
-    ["動作環境", "LINEアプリが使えるスマートフォンまたはパソコン"]]))
-print("wrote", sorted(p.name for p in OUT.iterdir()))
+def fill(text: str, values: dict) -> str:
+    """【key】を legal.json の値に置き換える。知らない【】が残ったら止める。"""
+    out = re.sub(r"【([a-z_]+)】", lambda m: values[m.group(1)] if m.group(1) in values else m.group(0), text)
+    left = re.findall(r"【[a-z_]+】", out)
+    if left:
+        raise LegalError(f"置き換えられない項目があります：{', '.join(sorted(set(left)))}")
+    return out
+
+
+def cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def to_html(md: str) -> tuple[str, str]:
+    """文案の Markdown（見出し・番号つき・箇条書き・表・段落だけ）を HTML にする。(h1, 本文) を返す。"""
+    e = html.escape
+    lines = md.splitlines()
+    title, body, i = "", [], 0
+    while i < len(lines):
+        s = lines[i].strip()
+        if not s:
+            i += 1
+            continue
+        m = re.fullmatch(r"\*\*(.+)\*\*", s)
+        if m and not title:
+            title = m.group(1)
+            i += 1
+            continue
+        if s.startswith("### "):
+            body.append(f"<h2>{e(s[4:])}</h2>")
+            i += 1
+            continue
+        if s.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append(cells(lines[i]))
+                i += 1
+            head, rest = rows[0], [r for r in rows[1:] if not all(re.fullmatch(r":?-+:?", c) for c in r)]
+            t = "<table><thead><tr>" + "".join(f"<th>{e(c)}</th>" for c in head) + "</tr></thead><tbody>"
+            t += "".join("<tr><th>" + e(r[0]) + "</th>" + "".join(f"<td>{e(c)}</td>" for c in r[1:]) + "</tr>" for r in rest)
+            body.append(t + "</tbody></table>")
+            continue
+        for pat, tag in ((r"(\d+)\. (.+)", "ol"), (r"- (.+)", "ul")):
+            if re.fullmatch(pat, s):
+                items = []
+                while i < len(lines) and re.fullmatch(pat, lines[i].strip()):
+                    mm = re.fullmatch(pat, lines[i].strip())
+                    items.append(mm.group(mm.lastindex))
+                    i += 1
+                body.append(f"<{tag}>" + "".join(f"<li>{e(x)}</li>" for x in items) + f"</{tag}>")
+                break
+        else:
+            body.append(f"<p>{e(s)}</p>")
+            i += 1
+    return title, "".join(body)
+
+
+def render(name: str, short: str, values: dict) -> str:
+    h1, body = to_html(fill((SRC / f"{name}.md").read_text(encoding="utf-8"), values))
+    nav = "".join(f'<a href="{n}.html">{t}</a>' for n, t in PAGES) + '<a href="../">トップ</a>'
+    return (f'<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{html.escape(short)}｜みまチェ</title><style>{CSS}</style></head><body><main><nav>{nav}</nav>'
+            f'<h1>{html.escape(h1 or short)}</h1>{body}</main></body></html>\n')
+
+
+def build(out: Path = OUT, values: dict | None = None) -> list[Path]:
+    values = values or load_values()
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, short in PAGES:
+        p = out / f"{name}.html"
+        p.write_text(render(name, short, values), encoding="utf-8", newline="\n")
+        written.append(p)
+    return written
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=OUT)
+    a = ap.parse_args(argv)
+    print("wrote", [p.name for p in build(a.out)])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

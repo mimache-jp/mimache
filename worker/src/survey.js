@@ -99,6 +99,30 @@ export async function maybeAsk(env, uid, messages) {
   return [...messages, { type: "text", text: prompt, quickReply: quickReplyFor(q) }];
 }
 
+// 「設定」：回答を変える質問を選ぶボタン（プライバシーポリシー 7.「LINE で『設定』と送ると、いつでも変更できます」）
+const shortLabel = (q) => q.label.replace("（複数選択可）", "").slice(0, 20);
+export function settingsMenu() {
+  return {
+    type: "text",
+    text: "変えたい回答を選んでください。登録したサービスの変更は、メニューの「サービス」からできます。",
+    quickReply: { items: ALL.slice(0, 13).map((q) => ({ type: "action", action: { type: "postback", label: shortLabel(q), data: `sv=${survey.version}&edit=${q.key}`, displayText: `${shortLabel(q)}を変える` } })) },
+  };
+}
+
+// 選んだ質問の選択肢。登録時の3問（必須）は「スキップ」を出さず、15歳以下も出さない
+export function editQuestion(params) {
+  if (params.get("sv") !== survey.version || !params.has("edit")) return null;
+  const q = question(params.get("edit"));
+  if (!q) return null;
+  const required = STAGE[q.key] === 1;
+  const items = q.options
+    .map((o, i) => ({ o, i }))
+    .filter(({ o }) => !(q.key === "age_band" && o === survey.underage))
+    .map(({ o, i }) => ({ type: "action", action: { type: "postback", label: o.slice(0, 20), data: `sv=${survey.version}&q=${q.key}&a=${i}&e=1`, displayText: o } }));
+  if (!required) items.push({ type: "action", action: { type: "postback", label: "スキップ", data: `sv=${survey.version}&q=${q.key}&a=skip&e=1`, displayText: "スキップ" } });
+  return { type: "text", text: `${shortLabel(q)}を選び直してください。${q.multi ? "いちばん近いものを1つ選んでください。" : ""}`, quickReply: { items: items.slice(0, 13) } };
+}
+
 // クイックリプライの回答を保存する。返事の文を返す（関係ない postback なら null）
 export async function answerPostback(env, uid, params) {
   if (params.get("sv") !== survey.version) return params.has("sv") ? "このアンケートは終了しました。ありがとうございました。" : null;
@@ -107,6 +131,20 @@ export async function answerPostback(env, uid, params) {
   const a = params.get("a");
   const at = nowIso();
   const stage = STAGE[q.key];
+  const edit = params.get("e") === "1";
+  if (stage === 1) {
+    // 登録時の必須の3問は「設定」からだけ変えられる。users の列もそろえる
+    const opt = q.options[Number(a)];
+    if (a === "skip" || opt === undefined) return "この質問は「答えない」を選べます（年代を除く）。";
+    if (q.key === "age_band" && opt === survey.underage) return "みまチェは16歳以上の方がご利用いただけます。";
+    const col = { age_band: "age_band", gender: "gender", source: "source" }[q.key];
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE users SET ${col} = ? WHERE user_id = ?`).bind(opt, uid),
+      upsert(env, uid, q.key, 1, "answered", opt, at),
+    ]);
+    await logEvent(env, uid, "survey_edit", { q: q.key, stage });
+    return "変更しました。";
+  }
   if (a === "skip") {
     await env.DB.prepare("UPDATE survey_answers SET status = 'skipped', stage = 3 WHERE user_id = ? AND survey_version = ? AND question = ?")
       .bind(uid, survey.version, q.key).run();
@@ -121,7 +159,7 @@ export async function answerPostback(env, uid, params) {
     "ON CONFLICT(user_id, survey_version, question) DO UPDATE SET status = 'answered', answer = excluded.answer, answered_at = excluded.answered_at"
   ).bind(uid, survey.version, q.key, value, at, at).run();
   await logEvent(env, uid, "survey_answer", { q: q.key, stage });
-  return "ご回答ありがとうございます。サービスの改善に使います。";
+  return edit ? "変更しました。" : "ご回答ありがとうございます。サービスの改善に使います。";
 }
 
 // 回答率（段階ごと・質問ごと）。聞いた人のうち答えた人の割合。月報と kpi_monthly で使う
