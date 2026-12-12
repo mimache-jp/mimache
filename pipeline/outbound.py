@@ -26,7 +26,7 @@ def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
     if not url or not token:
         log_event("deliver_skipped", incident=incident_id, reason="DELIVER_TOKEN 未設定")
         return {"skipped": True}
-    if dry_run():
+    if dry_run() and not extra.get("silent"):   # silent（初期データの取り込み）は送らずに保存するだけなので試運転でも行う
         log_event("deliver_dry_run", incident=incident_id, service_id=service_id, kind=kind)
         return {"dry_run": True}
     res = http_post_json(url + "/api/deliver", {

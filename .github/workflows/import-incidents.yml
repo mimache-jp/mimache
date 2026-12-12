@@ -1,0 +1,38 @@
+name: import-incidents
+# 初期データの取り込み（tracking-design.md 8.）。運営者が確かめた受付中・検討中の事案（data/import/incidents.json）を
+# 巡回の状態に足し、「受付中」で見られるようにする。だれにも送らない。次の巡回から追跡が始まる。
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "取り込むファイル（形式は data/import/incidents.example.json）"
+        type: string
+        default: data/import/incidents.json
+permissions:
+  contents: read
+concurrency:
+  group: pipeline            # 巡回と同時に状態を書き換えない
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      FILE: ${{ inputs.file }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pull state
+        id: pull
+        run: |
+          echo "SINCE=$(date +%s)" >> "$GITHUB_ENV"
+          python -m pipeline.state_sync pull
+      - name: import
+        run: python -m pipeline.importer "$FILE"
+      - name: push state
+        # 取り込みが途中で失敗しても、それまでの分を預ける（取得に失敗したときは上書きしない）
+        if: always() && steps.pull.outcome == 'success'
+        run: python -m pipeline.state_sync push --since "$SINCE"

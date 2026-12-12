@@ -9,6 +9,7 @@ import { config } from "./config.js";
 import { publicServices } from "./public.js";
 import { cancelReasonCounts } from "./portal.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
+import costs from "../../config/costs.json" with { type: "json" };
 
 export const LINK_MINUTES = 10;
 const notFound = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -56,7 +57,7 @@ export async function loadDashboard(env, now = new Date()) {
   const prev = monthly.find((m) => m.month === pm) || summarizeMonth(pm, inMonth(pm), lastBefore(pm));
   cur.messages += todayDeliveries;
   const pipelineLast = await env.DB.prepare("SELECT value FROM settings WHERE key = 'pipeline_last_run'").first("value");
-  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now) };
+  return { month, daily, monthly, cohorts, usage, cur, prev, latest: daily.at(-1) || null, line: await lineSummary(env, cur.mrr), pipelineLast, cancelReasons: await cancelReasonCounts(env, now), tracking: await loadTracking(env, month) };
 }
 
 function arrow(a, b, goodUp = true) {
@@ -133,7 +134,7 @@ function exitLine(monthly, cur) {
 
 export function renderDashboard(d, qs) {
   const { cur, prev, monthly, daily, latest } = d;
-  const names = Object.fromEntries(publicServices().map((s) => [s.id, s.name]));
+  const names = { ...Object.fromEntries(publicServices().map((s) => [s.id, s.name])), ...Object.fromEntries(((d.tracking || {}).autos || []).map((s) => [s.id, s.name])) };
   const plan = linePlans.plans.find((p) => p.id === linePlans.current) || { quota: 0, name: "?" };
   const rates = parse((monthly.at(-1) || {}).survey_rates, {});
   const stageRate = (s) => pct(((rates.by_stage || {})[s] || {}).rate ?? null);
@@ -177,6 +178,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:lef
 <div class="tiles">${tiles}</div>
 ${exitLine(monthly, cur)}
 ${lineSection(d.line)}
+${trackingSection(d.tracking, names)}
 ${lineChart(series("friends"), { title: "友だち数の推移" })}
 ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
@@ -256,4 +258,52 @@ export function lineSection(l) {
     tile("来月の勧め", recText, rec ? `必要通数 ${num(rec.need[1] + rec.need[2] + rec.need[3] + rec.need[4])}通` : ""),
   ].join("")}</div>
 <table class="bars" style="margin-top:8px">${rows}</table></section>`;
+}
+
+// ---- 事案の追跡（tracking-design.md 7.）。巡回の数字は D1 の pipeline_state（metrics.json・services_auto.json）から ----
+const stateJson = async (env, name) => {
+  const row = await env.DB.prepare("SELECT body FROM pipeline_state WHERE name = ?").bind(name).first();
+  try { return row ? JSON.parse(row.body) : {}; } catch { return {}; }
+};
+
+export async function loadTracking(env, month) {
+  const metrics = await stateJson(env, "metrics.json");
+  const m = (metrics.months || {})[month] || {};
+  const autos = Object.entries(await stateJson(env, "services_auto.json"))
+    .map(([id, s]) => ({ id, name: s.name, added_at: s.added_at, evidence_url: s.evidence_url }))
+    .sort((a, b) => String(b.added_at).localeCompare(String(a.added_at)));
+  const comp = (await env.DB.prepare(
+    "SELECT i.id, i.service_id, i.deadline, COUNT(s.user_id) registered FROM incidents i LEFT JOIN user_services s ON s.service_id = i.service_id " +
+    "WHERE i.comp_status = 'あり' OR (i.comp_status IS NULL AND i.kind NOT IN ('leak','safe','flash')) GROUP BY i.id ORDER BY i.updated_at DESC LIMIT 30"
+  ).all()).results;
+  const answers = (await env.DB.prepare(
+    "SELECT a.incident_id, i.service_id, SUM(a.answer = 'using') using_n, SUM(a.answer = 'used_before') before_n, SUM(a.answer = 'not_using') not_n " +
+    "FROM flash_answers a LEFT JOIN incidents i ON i.id = a.incident_id GROUP BY a.incident_id ORDER BY MAX(a.at) DESC LIMIT 30"
+  ).all()).results;
+  const yenPerUsd = (costs.ai || {}).yen_per_usd || 155;
+  const usd = m.ai_usd || 0;
+  const confirmed = m.confirmed || 0;
+  return {
+    leads: m.leads || 0, confirmed, flashed: m.flashed || 0, auto_added: m.auto_added || 0, autos, comp, answers,
+    ai: { tokens: m.ai_tokens || 0, usd, yen: Math.round(usd * yenPerUsd), per_incident_yen: confirmed ? Math.round((usd * yenPerUsd) / confirmed) : null,
+      limit: (costs.ai || {}).monthly_tokens || null },
+  };
+}
+
+export function trackingSection(t, names) {
+  if (!t) return "";
+  const nm = (id) => esc(names[id] || id);
+  const rows = (list, f) => list.map(f).join("") || `<tr><td colspan="4" class="empty">まだありません</td></tr>`;
+  return `<section><h2>事案の追跡（今月）</h2>
+<div class="tiles">${tile("手がかり → 確認済み → 速報", `${num(t.leads)} → ${num(t.confirmed)} → ${num(t.flashed)}`, "見つけた手がかり・公式ページで確認できた事案・速報を出した事案")}
+${tile("今月の AI 費用", yen(t.ai.yen), `${num(t.ai.tokens)} トークン${t.ai.limit ? `（上限 ${num(t.ai.limit)}）` : ""}・約 ${t.ai.usd.toFixed(2)} ドル`)}
+${tile("事案1件あたりの AI 費用", t.ai.per_incident_yen === null ? "—" : yen(t.ai.per_incident_yen), "今月の AI 費用 ÷ 確認できた事案")}
+${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまでに ${num(t.autos.length)}社`)}</div>
+<h2 style="margin-top:10px">見舞金・補償が発表された事案と登録者数</h2>
+<div class="scroll"><table class="cohort"><tr><th>サービス</th><th>期限</th><th>登録者</th></tr>${rows(t.comp, (r) => `<tr><td>${nm(r.service_id)}</td><td>${esc(r.deadline || "—")}</td><td>${num(r.registered)}</td></tr>`)}</table></div>
+<h2 style="margin-top:10px">速報への答え（使っている／以前使っていた／使っていない）</h2>
+<div class="scroll"><table class="cohort"><tr><th>サービス</th><th>使っている</th><th>以前</th><th>使っていない</th></tr>${rows(t.answers, (r) => `<tr><td>${nm(r.service_id)}</td><td>${num(r.using_n)}</td><td>${num(r.before_n)}</td><td>${num(r.not_n)}</td></tr>`)}</table></div>
+<h2 style="margin-top:10px">自動で追加した会社</h2>
+<div class="scroll"><table class="cohort"><tr><th>会社</th><th>追加日</th><th>根拠</th></tr>${rows(t.autos.slice(0, 30), (r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.added_at || "")}</td><td><a href="${esc(r.evidence_url || "#")}" rel="nofollow noreferrer">公式発表</a></td></tr>`)}</table></div>
+</section>`;
 }

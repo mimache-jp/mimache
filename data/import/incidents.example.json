@@ -1,0 +1,37 @@
+{
+ "note": "初期データの形式（tracking-design.md 8.）。運営者が公式発表で確かめた、受付中・検討中の見舞金・補償の事案だけを書く。このファイルを incidents.json という名前で写して中身を書き換え、GitHub Actions の import-incidents を手動で実行する。だれにも送らず、受付中で見られるようにして追跡を始めるだけ。公式発表の事実と出典URLだけを書き、評価やランキングは書かない",
+ "fields": {
+  "service_id": "data/services.json にある会社の id。ない会社は null にして company と domain を書く（「その他」として登録できる会社に加わる）",
+  "company": "会社名（公式発表の表記）",
+  "service_name": "サービス名（登録フォームに出る名前。なければ会社名）",
+  "domain": "公式ドメイン（service_id がないときだけ。例 example.co.jp）",
+  "official_url": "公式発表の URL（https・公式ドメイン）",
+  "title": "公式発表の題名",
+  "announced_at": "発表日 YYYY-MM-DD",
+  "affected_count": "公表件数（整数）または null",
+  "leaked_items": "漏えいした情報の種類（配列）",
+  "who_is_affected": "対象者の条件（公式発表の書き方のまま短く）",
+  "compensation": "status：あり／検討中／なし／不明、amount_yen：1人あたりの金額（整数）または null、form：形態（例 QUOカード500円分）",
+  "application_required": "申請が要るなら true、要らないなら false、不明なら null",
+  "application_url": "申請ページの URL（https・公式ドメイン）または null",
+  "deadline": "期限 YYYY-MM-DD または null"
+ },
+ "incidents": [
+  {
+   "service_id": null,
+   "company": "株式会社エグザンプル",
+   "service_name": "エグザンプル通販",
+   "domain": "example.co.jp",
+   "official_url": "https://www.example.co.jp/news/owabi.html",
+   "title": "不正アクセスによる個人情報漏えいに関するお詫び",
+   "announced_at": "2026-11-20",
+   "affected_count": 120000,
+   "leaked_items": ["氏名", "住所", "電話番号"],
+   "who_is_affected": "2026年10月1日時点で会員登録されていたお客様",
+   "compensation": {"status": "あり", "amount_yen": 500, "form": "QUOカード500円分"},
+   "application_required": true,
+   "application_url": "https://www.example.co.jp/owabi/apply",
+   "deadline": "2027-01-31"
+  }
+ ]
+}

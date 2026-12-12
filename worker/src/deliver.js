@@ -39,8 +39,10 @@ export async function deliver(req, env) {
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
       "answer_text = COALESCE(NULLIF(excluded.answer_text, ''), incidents.answer_text), flashed_at = COALESCE(incidents.flashed_at, excluded.flashed_at)"
     ).bind(incident_id, service_id, record.official_url || "", record.deadline || null, free_text || paid_text, paid_text || free_text, kind, nowIso(),
-      record.compensation_status || null, b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" ? nowIso() : null).run();
+      record.compensation_status || null, b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" && !b.silent ? nowIso() : null).run();
   }
+  // 初期データの取り込み（⑧）：事案を「受付中」で見られるようにするだけで、だれにも送らない
+  if (b.silent) return json({ saved: true, paid: 0, free: 0 });
   if (!liveDelivery(env)) {
     await recordDryRun(env, { incident_id, service_id, kind });
     return json({ paid: 0, free: 0, dry_run: true });

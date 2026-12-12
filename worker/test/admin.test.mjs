@@ -74,3 +74,22 @@ test("月次レポート：毎月1日だけ、要点5行を運営者に送る", 
   assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 1);
   assert.equal(monthlySummary({ month: "2026-12", profit: null }).includes("未入力"), true);
 });
+
+test("ダッシュボード：手がかり→確認済み→速報の件数、自動で追加した会社、見舞金の事案の登録者数、使っているの件数、AI 費用", async () => {
+  const { env } = setup();
+  const month = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+  const put = (name, body) => env.DB.prepare("INSERT OR REPLACE INTO pipeline_state (name, body, updated_at) VALUES (?, ?, 'x')").bind(name, JSON.stringify(body)).run();
+  await put("metrics.json", { months: { [month]: { leads: 42, confirmed: 5, flashed: 3, auto_added: 1, ai_tokens: 123456, ai_usd: 1.5 } } });
+  await put("services_auto.json", { "auto-mihon-co-jp": { name: "見本商事", added_at: "2026-12-12", evidence_url: "https://www.mihon.co.jp/a", auto_added: true } });
+  await env.DB.prepare("INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status) VALUES ('c1', 'auto-mihon-co-jp', 'https://www.mihon.co.jp/a', '2027-01-31', 'f', 'p', 'flash', 'x', 'あり')").run();
+  await env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES ('u1', 'auto-mihon-co-jp'), ('u2', 'auto-mihon-co-jp')").run();
+  await env.DB.prepare("INSERT INTO flash_answers (user_id, incident_id, answer, at) VALUES ('u1', 'c1', 'using', 'x'), ('u3', 'c1', 'not_using', 'x')").run();
+  const d = await loadDashboard(env);
+  assert.deepEqual([d.tracking.leads, d.tracking.confirmed, d.tracking.flashed], [42, 5, 3]);
+  assert.equal(d.tracking.ai.yen, Math.round(1.5 * 155));
+  assert.equal(d.tracking.ai.per_incident_yen, Math.round((1.5 * 155) / 5));
+  assert.deepEqual(d.tracking.comp.map((r) => [r.service_id, r.registered]), [["auto-mihon-co-jp", 2]]);
+  assert.deepEqual(d.tracking.answers.map((r) => [r.using_n, r.not_n]), [[1, 1]]);
+  const html = renderDashboard(d, "q");
+  for (const w of ["事案の追跡", "42 → 5 → 3", "今月の AI 費用", "事案1件あたりの AI 費用", "見本商事", "使っていない"]) assert.ok(html.includes(w), w);
+});

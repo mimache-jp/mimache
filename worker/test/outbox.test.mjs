@@ -233,3 +233,15 @@ test("毎月20日だけ計算して運営者に知らせ、ダッシュボード
   const html = renderDashboard(await loadDashboard(env), "q");
   for (const w of ["LINE の配信", "取り置き", "1通あたりの費用", "LINE の費用 ÷ MRR", "来月の勧め", "無料・漏えい速報"]) assert.ok(html.includes(w), w);
 });
+
+test("初期データの取り込み（silent）は事案を保存するだけで、だれにも送らない", async () => {
+  const { env, sent } = setup();
+  await users(env, [["p", "paid"], ["f", "free"]]);
+  const r = await (await deliver(env, "alert", "imp1", { silent: true, record: { official_url: "https://x", compensation_status: "あり", deadline: "2099-01-01" } })).json();
+  assert.equal(r.saved, true);
+  assert.equal(multicasts(sent).length, 0);
+  const row = await env.DB.prepare("SELECT comp_status, flashed_at FROM incidents WHERE id = 'imp1'").first();
+  assert.deepEqual([row.comp_status, row.flashed_at], ["あり", null]);
+  const menu = await answerMenu(env, "p", "受付中");
+  assert.ok(menu.messages.some((m) => m.text === "paid-alert-imp1"));
+});
