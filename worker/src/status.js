@@ -27,7 +27,7 @@ export async function ongoingFor(env, serviceIds, { exclude = null, limit = 3, n
 
 // ---- 「あなたの状況」（追加 B の1） ----
 export const STATUS_NOTE = "※各社が公表している1人あたりの額です。対象になるかどうかは各社の案内で確認でき、全額を受け取れるとは限りません。";
-export const NO_COMP_TEXT = "いま公表されている見舞金はありません。補償はあとから発表されることがあります（例：タイムズカーは発覚から約1か月後に発表）";
+export const NO_COMP_TEXT = "いま公表されている見舞金はありません。補償はあとから発表されることがあります（例：タイムズカーは発覚から約1か月後に発表）。";
 const EXTRA = /最大|追加|特別|上乗せ|別途|条件により|場合は/;
 const CASHLIKE = /ポイント|クーポン|券|カード|ギフト|相当|電子マネー|割引/;
 

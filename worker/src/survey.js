@@ -149,7 +149,7 @@ export async function answerPostback(env, uid, params) {
     await env.DB.prepare("UPDATE survey_answers SET status = 'skipped', stage = 3 WHERE user_id = ? AND survey_version = ? AND question = ?")
       .bind(uid, survey.version, q.key).run();
     await logEvent(env, uid, "survey_skip", { q: q.key, stage });
-    return "スキップしました。この質問はもう聞きません。";
+    return "スキップしました。この質問はもうお聞きしません。";
   }
   const opt = q.options[Number(a)];
   if (opt === undefined) return null;

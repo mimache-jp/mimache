@@ -50,7 +50,7 @@ export async function affiliateMenu(env, uid) {
       `紹介による登録 ${s.signups}件・申込み ${s.paid}件・確定した報酬の合計 ${s.confirmed.toLocaleString("ja-JP")}円\n\n${GUIDE}\n\n規約：${termsUrl()}`),
     text("投稿の文例（そのまま使えます）\n\n" + SAMPLE_POSTS.map((p, i) => `${i + 1}. ${p}`).join("\n\n"))];
   }
-  if (a) return [text("紹介プログラムへの参加は停止しています。お問い合わせは規約に書いた連絡先までお願いします。")];
+  if (a) return [text("紹介プログラムへの参加は停止しています。お問い合わせは、規約に記載の連絡先までお願いします。")];
   return [text(
     "みまチェ 紹介プログラム\n紹介用のリンクから登録した方が、90日以内にみまもりプランを申し込むと、規約に定める報酬をお支払いします（月払い：1回目の支払いで300円・6回目で700円、年払い：30日後に1,500円・2年目の更新で300円）。\n" +
     `18歳以上の方が参加できます。参加の前に規約をお読みください：${termsUrl()}\n\n${GUIDE}\n\n参加する：${liffUrl()}/affiliate.html`)];

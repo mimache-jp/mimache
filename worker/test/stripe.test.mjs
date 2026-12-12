@@ -131,7 +131,7 @@ test("解約の手続き済み・未払いのときの「プラン」の返事",
   await handleStripeEvent(env, { id: "evt_u", type: "customer.subscription.updated", livemode: false,
     data: { object: subObj("sub_1", "active", { cancel_at_period_end: true }), previous_attributes: { cancel_at_period_end: false } } });
   let r = await answerMenu(env, "U1", "プラン");
-  assert.match(r.messages[0].text, /解約の手続き済みです。2027年1月15日まで使え/);
+  assert.match(r.messages[0].text, /解約の手続きが済んでいます。2027年1月15日までお使いいただけ/);
   await handleStripeEvent(env, { id: "evt_u2", type: "customer.subscription.updated", livemode: false,
     data: { object: subObj("sub_1", "past_due") } });
   r = await answerMenu(env, "U1", "プラン");

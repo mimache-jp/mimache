@@ -9,9 +9,10 @@ import html
 
 from .common import CONFIG, DOCS
 
-CSS = """body{font-family:system-ui,'Noto Sans JP',sans-serif;max-width:720px;margin:0 auto;padding:24px;color:#16302a;line-height:1.7}
-a{color:#1f6f5c}.note{font-size:13px;color:#4d615c}.cta{display:inline-block;background:#1f6f5c;color:#fff;padding:10px 18px;border-radius:22px;text-decoration:none}
-li{margin:6px 0}"""
+# 共通のデザイン（docs/assets/ui.css と同じ色・端末の標準フォント・本文18px）。フォントは外部から読み込まない
+CSS = """body{font-family:"BIZ UDPGothic","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:18px;max-width:720px;margin:0 auto;padding:24px 18px 48px;color:#12343b;background:#edf4f8;line-height:1.75}
+a{color:#0e6a6f}.note{font-size:15px;color:#4a6268}.cta{display:inline-block;background:#06c755;color:#fff;padding:14px 24px;min-height:48px;border-radius:24px;text-decoration:none;font-weight:700}
+li{margin:10px 0}"""
 
 
 def _page(title: str, body: str) -> str:

@@ -18,11 +18,12 @@ OUT = ROOT / "docs" / "legal"
 PAGES = [("terms", "利用規約"), ("privacy", "プライバシーポリシー"), ("tokushoho", "特定商取引法に基づく表記"), ("affiliate", "紹介プログラム規約")]
 KEYS = ("business_name", "owner_name", "email", "service_name", "effective_date")
 
-CSS = ("body{margin:0;font-family:system-ui,'Noto Sans JP',sans-serif;background:#fff;color:#16302a;line-height:1.8}"
-       "main{max-width:720px;margin:0 auto;padding:24px 18px 60px}h1{font-size:22px}h2{font-size:16px;margin-top:1.8em}"
-       "ol,ul{padding-left:1.6em}table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}"
-       "th,td{border:1px solid #d9e1df;padding:8px;text-align:left;vertical-align:top}"
-       "th{background:#f3f6f5}tbody th{width:30%}nav a{margin-right:12px;font-size:14px;color:#1f6f5c}")
+CSS = ("body{margin:0;font-family:'BIZ UDPGothic','Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo',system-ui,sans-serif;font-size:18px;background:#fff;color:#12343b;line-height:1.8}"
+       "main{max-width:720px;margin:0 auto;padding:24px 18px 60px}h1{font-size:24px}h2{font-size:19px;margin-top:1.8em}"
+       "ol,ul{padding-left:1.6em}table{width:100%;border-collapse:collapse;font-size:16px;margin:8px 0}"
+       "th,td{border:1px solid #c7d8de;padding:8px;text-align:left;vertical-align:top}"
+       "th{background:#dff0f0}tbody th{width:30%}nav{display:flex;flex-wrap:wrap;gap:0 16px}"
+       "nav a{display:inline-flex;align-items:center;min-height:44px;font-size:16px;color:#0e6a6f}")
 
 
 class LegalError(Exception):

@@ -56,7 +56,7 @@ test("段階3：スキップした質問・答えなかった質問は二度と�
   await webhook(env, [say("U1", "受付中")]);
   assert.equal(asked(lastReply(sent)), "experience");
   await webhook(env, [tap("U1", "sv=v1&q=experience&a=skip")]);
-  assert.match(lastReply(sent)[0].text, /もう聞きません/);
+  assert.match(lastReply(sent)[0].text, /もうお聞きしません/);
   await newDay(env, "U1");
   await webhook(env, [say("U1", "受付中")]);
   assert.equal(asked(lastReply(sent)), "measures");      // 答えずに放置

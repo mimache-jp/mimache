@@ -137,7 +137,7 @@ export async function answerMenu(env, uid, raw) {
   }
   if (t === "データ削除") {
     const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();
-    if (u && u.plan === "paid") return one(`先にみまもりプランを解約してください：${portal}\n解約後にもう一度「データ削除」と送ると削除します。`);
+    if (u && u.plan === "paid") return one(`先に、みまもりプランの解約をお願いします：${portal}\n解約後にもう一度「データ削除」と送ると削除します。`);
     await env.DB.batch(deleteUserStatements(env, uid));
     await logEvent(env, null, "data_deleted");
     return one("登録していたサービスやアンケートの回答などの情報を削除しました。通知も届かなくなります。");
@@ -225,7 +225,7 @@ export function planStatusText(u, portal) {
   const end = u.period_end ? jpDate(u.period_end) : null;
   const lines = [`みまもりプラン（${kind}）をご利用中です。`];
   if (u.cancel_at_period_end) {
-    lines.push(end ? `解約の手続き済みです。${end}まで使え、その後は無料版に戻ります（料金はかかりません）。` : "解約の手続き済みです。期間の終わりまで使えます。");
+    lines.push(end ? `解約の手続きが済んでいます。${end}までお使いいただけ、その後は無料版に戻ります（料金はかかりません）。` : "解約の手続きが済んでいます。期間の終わりまでお使いいただけます。");
   } else if (u.sub_status === "trialing") {
     lines.push(end ? `無料期間中です。${end}に無料期間が終わり、${price}の請求が始まります。` : "無料期間中です。");
   } else if (u.sub_status === "past_due") {
