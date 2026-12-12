@@ -163,3 +163,23 @@ test("D の8：登録された会社の一覧を条件つき GET で見て、新
   assert.deepEqual(r.dispatch, { ok: true });                               // :30 → 30分ごとの起動
   assert.deepEqual(titlesOf("<rss><item><title><![CDATA[個人情報漏えいのお詫び]]></title></item></rss>"), ["個人情報漏えいのお詫び"]);
 });
+
+test("本番での試験：夜間でも30分ごとに再通知、巡回の報告では消えず、解除で「復旧しました」", async () => {
+  const { env, sent } = setup({ env: { OPERATOR_USER_ID: "Uop" } });
+  const { postStops, notifyStops } = await import("../src/stops.js");
+  const at = (h, m) => new Date(Date.UTC(2026, 11, 12, h - 9 + (h < 9 ? 24 : 0), m) - (h < 9 ? 86400e3 : 0));   // JST の時刻
+  const post = (body, now) => postStops(new Request("https://w/api/stops", { method: "POST", body: JSON.stringify(body) }), env, now);
+  await post({ active: [], drill: "start" }, at(2, 0));                      // 夜間（2時）
+  assert.equal(sent.filter((s) => /試験/.test(JSON.stringify(s))).length, 1);
+  await post({ active: [] }, at(2, 10));                                     // 巡回の報告では消えない
+  assert.equal(sent.filter((s) => /復旧しました/.test(JSON.stringify(s))).length, 0);
+  await notifyStops(env, at(2, 20));
+  await notifyStops(env, at(2, 30));
+  assert.equal(sent.filter((s) => /【みまチェ】止まっています/.test(JSON.stringify(s))).length, 2);   // 30分で再通知
+  await post({ active: [], drill: "clear" }, at(2, 35));
+  assert.equal(sent.filter((s) => /復旧しました/.test(JSON.stringify(s))).length, 1);
+  await notifyStops(env, at(3, 10));
+  assert.equal(sent.filter((s) => /【みまチェ】止まっています/.test(JSON.stringify(s))).length, 2);   // 止まった
+  const log = JSON.parse(await env.DB.prepare("SELECT value FROM settings WHERE key = 'stop_drill_log'").first("value"));
+  assert.deepEqual(log.map((x) => x.kind), ["first", "repeat", "resolved"]);
+});

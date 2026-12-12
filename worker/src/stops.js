@@ -10,6 +10,14 @@ import costs from "../../config/costs.json" with { type: "json" };
 
 export const STOP_CONFIG = { repeat_minutes: 30, quiet_start: 0, quiet_end: 7, stale_minutes: 60, ...(costs.stop_alert || {}) };
 const PIPELINE_KEYS = new Set(["budget", "api_credit", "transient"]);
+// 本番での試験（運営者だけに届く）。巡回の報告では消えず、試験の「解除」でだけ直る。夜間の設定に関わらず30分ごとに送る
+export const DRILL_KEY = "drill";
+
+async function drillLog(env, kind, ok, now) {
+  const prev = await env.DB.prepare("SELECT value FROM settings WHERE key = 'stop_drill_log'").first("value");
+  const list = [...(prev ? JSON.parse(prev) : []), { at: now.toISOString(), kind, ok }].slice(-20);
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('stop_drill_log', ?, ?)").bind(JSON.stringify(list), nowIso()).run();
+}
 
 const jstHour = (d) => new Date(d.getTime() + 9 * 3600e3).getUTCHours();
 export const isQuiet = (d, c = STOP_CONFIG) =>
@@ -43,7 +51,10 @@ async function resolve(env, row, now) {
     env.DB.prepare("INSERT INTO stop_history (key, label, since, resolved_at, notices) VALUES (?, ?, ?, ?, ?)")
       .bind(row.key, row.label, row.since, now.toISOString(), row.notices || 0),
   ]);
-  if (row.notices) await operatorPush(env, resolvedText(row, now));      // 知らせたものだけ「復旧しました」を送る
+  if (row.notices) {                                                     // 知らせたものだけ「復旧しました」を送る
+    const ok = await operatorPush(env, resolvedText(row, now));
+    if (row.key === DRILL_KEY) await drillLog(env, "resolved", ok, now);
+  }
 }
 
 // pipeline から：いま止まっているものの一覧（空なら全部直った）
@@ -51,6 +62,14 @@ export async function postStops(req, env, now = new Date()) {
   const b = await req.json().catch(() => ({}));
   const items = (Array.isArray(b.active) ? b.active : []).filter((s) => s && PIPELINE_KEYS.has(s.key) && !Number.isNaN(Date.parse(s.since)));
   for (const s of items) await setStop(env, s);
+  if (b.drill === "start") {
+    await setStop(env, { key: DRILL_KEY, since: now.toISOString(), label: "【試験】止まっていますの通知の試験です",
+      fix: "試験のため対応は不要です（運営者だけに届いています）", detail: "本番での通知の試験（利用者には届きません）" });
+  }
+  if (b.drill === "clear") {
+    const d = await env.DB.prepare("SELECT * FROM stops WHERE key = ?").bind(DRILL_KEY).first();
+    if (d) await resolve(env, d, now);
+  }
   const keys = new Set(items.map((s) => s.key));
   const rows = (await env.DB.prepare("SELECT * FROM stops").all()).results;
   for (const r of rows) if (PIPELINE_KEYS.has(r.key) && !keys.has(r.key)) await resolve(env, r, now);
@@ -92,11 +111,13 @@ export async function notifyStops(env, now = new Date()) {
   const rows = (await env.DB.prepare("SELECT * FROM stops ORDER BY since").all()).results;
   const sent = [];
   for (const r of rows) {
+    const quiet = r.key === DRILL_KEY ? false : isQuiet(now);
     const due = !r.notified_at
       ? true
-      : !isQuiet(now) && now.getTime() - Date.parse(r.notified_at) >= STOP_CONFIG.repeat_minutes * 60000 - 30000;
+      : !quiet && now.getTime() - Date.parse(r.notified_at) >= STOP_CONFIG.repeat_minutes * 60000 - 30000;
     if (!due) continue;
-    await operatorPush(env, stopText(r, now));
+    const ok = await operatorPush(env, stopText(r, now));
+    if (r.key === DRILL_KEY) await drillLog(env, r.notices ? "repeat" : "first", ok, now);
     await env.DB.prepare("UPDATE stops SET notified_at = ?, notices = notices + 1 WHERE key = ?").bind(now.toISOString(), r.key).run();
     sent.push(r.key);
   }
@@ -107,4 +128,11 @@ export async function stopsForDashboard(env) {
   const active = (await env.DB.prepare("SELECT * FROM stops ORDER BY since").all()).results;
   const history = (await env.DB.prepare("SELECT * FROM stop_history ORDER BY resolved_at DESC LIMIT 20").all()).results;
   return { active, history };
+}
+
+// 試験の様子（運営者の確認用。個人の情報は含まない）
+export async function getStops(env) {
+  const log = await env.DB.prepare("SELECT value FROM settings WHERE key = 'stop_drill_log'").first("value");
+  const active = (await env.DB.prepare("SELECT key, since, notified_at, notices FROM stops ORDER BY since").all()).results;
+  return json({ active, drill_log: log ? JSON.parse(log) : [] });
 }

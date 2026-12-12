@@ -1,0 +1,46 @@
+name: stop-drill
+# 「止まっています」の通知を本番で試す（運営者の LINE にだけ届く。利用者には届かない）。
+# 試験を始める → すぐ1回届く → 30分後に再通知（夜間の設定に関わらず）→ 解除で「復旧しました」が届いて止まる、を確かめる。
+# 途中で失敗しても、最後に必ず解除する。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stop-drill
+  cancel-in-progress: false
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: start
+        run: |
+          W=$(python3 -c 'import json;print(json.load(open("config/public.json"))["worker_url"])')
+          echo "W=$W" >> "$GITHUB_ENV"
+          curl -fsS -X POST "$W/api/stops" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" \
+            -d '{"active":[],"drill":"start"}' > /dev/null
+          echo "試験を始めました"
+      - name: wait for first and repeat notice
+        run: |
+          # 10分ごとの見張り（cron）が30分たったところで再通知する。最長45分待つ
+          for i in $(seq 1 90); do
+            S=$(curl -fsS "$W/api/stops" -H "authorization: Bearer $DELIVER_TOKEN")
+            echo "$S" | python3 -c 'import json,sys;d=json.load(sys.stdin);print([ (x["kind"],x["at"][11:16],x["ok"]) for x in d["drill_log"] ][-4:])'
+            if echo "$S" | python3 -c 'import json,sys;d=json.load(sys.stdin);l=d["drill_log"];s=[x for x in l if x["kind"]=="first"];sys.exit(0 if s and any(x["kind"]=="repeat" and x["at"]>s[-1]["at"] for x in l) else 1)'; then
+              echo "再通知を確認しました"; exit 0
+            fi
+            sleep 30
+          done
+          echo "45分待っても再通知がありませんでした"; exit 1
+      - name: clear
+        if: always()
+        run: |
+          curl -fsS -X POST "$W/api/stops" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" \
+            -d '{"active":[],"drill":"clear"}' > /dev/null
+          S=$(curl -fsS "$W/api/stops" -H "authorization: Bearer $DELIVER_TOKEN")
+          echo "$S" | python3 -c 'import json,sys;d=json.load(sys.stdin);print("記録：", [(x["kind"],x["at"][11:16],x["ok"]) for x in d["drill_log"]][-6:]);print("止まっているもの：", [x["key"] for x in d["active"]])'
+          echo "$S" | python3 -c 'import json,sys;d=json.load(sys.stdin);l=d["drill_log"];assert l and l[-1]["kind"]=="resolved" and l[-1]["ok"], "復旧しました を確認できない";assert all(x["key"]!="drill" for x in d["active"]);print("解除と「復旧しました」を確認しました")'
