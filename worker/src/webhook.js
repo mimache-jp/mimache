@@ -3,6 +3,7 @@ import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { reply, text } from "./line.js";
 import { answerPostback, editQuestion, maybeAsk, settingsMenu, survey } from "./survey.js";
 import { deleteUserStatements } from "./retention.js";
+import { trialUsed } from "./checkout.js";
 import { config, portalUrl } from "./config.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 
@@ -106,14 +107,18 @@ export async function answerMenu(env, uid, raw) {
   }
   if (t.includes("プラン")) {
     await menu("plan");
-    const u = await env.DB.prepare("SELECT age_band FROM users WHERE user_id = ?").bind(uid).first();
+    const u = await env.DB.prepare("SELECT age_band, plan, cycle, sub_status, period_end, cancel_at_period_end FROM users WHERE user_id = ?").bind(uid).first();
+    if (u && u.plan === "paid") return one(planStatusText(u, portal), true);
     if (u && (u.age_band === survey.minor || u.age_band === survey.underage)) {
       // 16〜17歳には申込リンクを出さない
       return one("みまもりプランは18歳以上の方が対象です。無料版のお知らせは、このままお使いいただけます。", true);
     }
+    const trial = !(await trialUsed(env, uid));
     return one(
       "みまもりプラン：受け取りガイド・期限前のお知らせ・受け取りの記録・集団訴訟の募集のお知らせ\n" +
-      "年払い 3,000円・月払い 300円（税込）。最初の14日間は無料で、いつでもメニューから解約できます。18歳以上の方が対象です。\n" +
+      "年払い 3,000円・月払い 300円（税込）。" +
+      (trial ? "初めてお申し込みの方は、最初の14日間が無料です。" : "以前に無料期間を使ったため、お申し込みの日から料金がかかります。") +
+      "いつでもメニューから解約できます。18歳以上の方が対象です。\n" +
       `料金・解約などの内容を確認して申し込む：${liffUrl()}/plan.html`, true);
   }
   if (t.includes("解約")) {
@@ -134,4 +139,27 @@ export async function answerMenu(env, uid, raw) {
   return one(
     "当アカウントは公式発表の案内をしています。個別の状況に応じた判断や助言はできません。" +
     "お困りの場合は、消費者ホットライン（188）や弁護士にご相談ください。");
+}
+
+// 「プラン」：契約中の人には、いまの状態（D1 の users。Stripe の通知で更新）を返す
+const jpDate = (iso) => {
+  const d = new Date(Date.parse(iso) + 9 * 3600e3);
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
+};
+export function planStatusText(u, portal) {
+  const price = u.cycle === "annual" ? "年3,000円（税込）" : "月300円（税込）";
+  const kind = u.cycle === "annual" ? "年払い" : "月払い";
+  const end = u.period_end ? jpDate(u.period_end) : null;
+  const lines = [`みまもりプラン（${kind}）をご利用中です。`];
+  if (u.cancel_at_period_end) {
+    lines.push(end ? `解約の手続き済みです。${end}まで使え、その後は無料版に戻ります（料金はかかりません）。` : "解約の手続き済みです。期間の終わりまで使えます。");
+  } else if (u.sub_status === "trialing") {
+    lines.push(end ? `無料期間中です。${end}に無料期間が終わり、${price}の請求が始まります。` : "無料期間中です。");
+  } else if (u.sub_status === "past_due") {
+    lines.push("お支払いが確認できていません。下のページでお支払い方法をご確認ください。");
+  } else if (end) {
+    lines.push(`次の更新日は${end}です（${price}）。`);
+  }
+  lines.push(`お支払い方法の変更・解約はこちらから：${portal}`);
+  return lines.join("\n");
 }

@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
   sub_status TEXT,                        -- Stripe のサブスクリプションの状態（trialing / active / past_due / canceled など）
   period_end TEXT,                        -- 支払い済み期間（または無料期間）の終わり
   paid_started_at TEXT,                   -- 有料（無料期間を含む）を始めた日時
-  canceled_at TEXT                        -- 有料をやめた日時
+  canceled_at TEXT,                       -- 有料をやめた日時
+  stripe_subscription TEXT,               -- いまの（最後の）サブスクリプションID。前の契約の知らせで上書きしないため
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0  -- 解約の手続き済み（期間の終わりで終了）
 );
 CREATE TABLE IF NOT EXISTS user_services (
   user_id TEXT NOT NULL,
@@ -193,4 +195,11 @@ CREATE TABLE IF NOT EXISTS trial_uses (
   mode TEXT NOT NULL,                     -- test / live
   used_at TEXT NOT NULL,
   PRIMARY KEY (user_id, mode)
+);
+
+-- Stripe の通知のうち、回数・金額を足すもの（invoice.paid、charge.refunded）を処理済みにした記録。再送で二重に数えない
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  at TEXT NOT NULL
 );

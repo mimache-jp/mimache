@@ -12,3 +12,5 @@ ALTER TABLE users ADD COLUMN sub_status TEXT;
 ALTER TABLE users ADD COLUMN period_end TEXT;
 ALTER TABLE users ADD COLUMN paid_started_at TEXT;
 ALTER TABLE users ADD COLUMN canceled_at TEXT;
+ALTER TABLE users ADD COLUMN stripe_subscription TEXT;
+ALTER TABLE users ADD COLUMN cancel_at_period_end INTEGER NOT NULL DEFAULT 0;

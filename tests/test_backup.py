@@ -13,7 +13,7 @@ from tests.test_schema import tables
 ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN = re.compile(r"mail|phone|tel$|address|addr|birth|password|passwd|card|bank|account_no|real_name|full_name|kana|zip|postal|ip_addr")
 # 利用者を指すIDとして持ってよい列（名前・メール・カードは Stripe 側にだけある）
-ID_COLUMNS = {"user_id", "stripe_customer", "ref_code"}
+ID_COLUMNS = {"user_id", "stripe_customer", "stripe_subscription", "ref_code"}
 
 
 class BackupContentTest(unittest.TestCase):
