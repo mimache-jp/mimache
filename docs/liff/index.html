@@ -25,6 +25,7 @@ button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44p
 </head>
 <body>
 <main>
+  <p id="preview" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:8px 10px;font-size:13px">プレビュー表示です（ダミーの利用者。登録やアンケートは送信しません）</p>
   <form id="f">
     <h1>使ったことのあるサービスを選ぶ</h1>
     <p class="note">退会したサービスも選べます。名前・メールアドレス・会員番号・口座・パスワードは一切お聞きしません。</p>
@@ -52,9 +53,17 @@ button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44p
 <script>
 // 設定は /config.json（元は config/public.json）。フォームと API は同じ Worker から配信される
 const $ = (id) => document.getElementById(id);
-const post = (path, body) => fetch(path, {
-  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-});
+
+// ?preview=1 … LIFF を初期化せず、ダミーの利用者で画面だけ表示する（何も送信しない）。ブラウザで見た目を確かめる用
+const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
+const FAKE = {
+  "/api/me": { registered: false, stage1_done: false, minor: false, plan: "free", services: [] },
+  "/api/register": { ok: true, open: [], ask_stage2: true },
+  "/api/survey": { ok: true },
+};
+const post = (path, body) => PREVIEW
+  ? Promise.resolve(new Response(JSON.stringify(FAKE[path] || {}), { status: 200 }))
+  : fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 function selectQuestion(q) {
   const label = document.createElement("label");
@@ -86,9 +95,14 @@ function choiceQuestion(q) {
 (async () => {
   const ref = new URLSearchParams(location.search).get("ref") || "";
   const config = await (await fetch("/config.json")).json();
-  await liff.init({ liffId: config.liff_id });
-  if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-  const idToken = liff.getIDToken();
+  let idToken = "preview";
+  if (PREVIEW) {
+    $("preview").hidden = false;
+  } else {
+    await liff.init({ liffId: config.liff_id });
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    idToken = liff.getIDToken();
+  }
   let services = [], survey, mine;
   try {
     const [r1, r2, r3] = await Promise.all([
