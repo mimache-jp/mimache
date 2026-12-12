@@ -79,9 +79,9 @@ export async function handleStripeEvent(env, ev) {
     if (!known) { console.error("checkout for unknown user"); return; }
     const subId = typeof o.subscription === "string" ? o.subscription : o.subscription.id;
     const sub = await stripeGet(env, ev.livemode, `/subscriptions/${encodeURIComponent(subId)}`);
-    await setPlan(env, uid, o.customer, sub);
+    const applied = await setPlan(env, uid, o.customer, sub);
     // 申し込み直しのときに同じ Stripe 顧客を使う（顧客を増やさない）。モードごとに別の顧客なので、作ったモードも残す
-    if (o.customer) await env.DB.prepare("UPDATE users SET stripe_customer = ?, stripe_customer_mode = ? WHERE user_id = ?").bind(typeof o.customer === "string" ? o.customer : o.customer.id, ev.livemode ? "live" : "test", uid).run();
+    if (applied && o.customer) await env.DB.prepare("UPDATE users SET stripe_customer = ?, stripe_customer_mode = ? WHERE user_id = ?").bind(typeof o.customer === "string" ? o.customer : o.customer.id, ev.livemode ? "live" : "test", uid).run();
     // 無料期間を使った記録（2回目以降の申込みには付けない。checkout.js）
     if (sub.status === "trialing" || sub.trial_end) await recordTrial(env, uid, ev.livemode ? "live" : "test");
   } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
