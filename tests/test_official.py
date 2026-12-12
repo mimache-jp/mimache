@@ -95,8 +95,9 @@ class RulesTest(Base):
             return {"content": [{"type": "web_search_tool_result", "content": [
                 {"type": "web_search_result", "url": f"https://www.{d}/{i}", "title": t} for i, (d, t) in enumerate(titles)]}]}
         two = res([("tameshi.co.jp", "株式会社ためし｜会社概要"), ("tameshi.co.jp", "ためし お知らせ"), ("prtimes.jp", "ためし")])
-        self.assertEqual(official.resolve_domains("株式会社ためし", [], {}, search=lambda c: two, top_ok=lambda d: True)[:2], (["tameshi.co.jp"], "search"))
         self.assertEqual(official.resolve_domains("株式会社ためし", [], {}, search=lambda c: two, top_ok=lambda d: False)[:2], ([], None))   # トップページに会社名がない（比較サイトなど）
+        self.assertEqual(official.resolve_domains("株式会社ためし", [], {}, search=lambda c: two, top_ok=lambda d: True)[:2], (["tameshi.co.jp"], "search"))
+        self.assertEqual(official.resolve_domains("ためし", [], {})[:2], (["tameshi.co.jp"], "past"))      # 記録して次回から使う
         one = res([("tameshi.co.jp", "株式会社ためし"), ("other.co.jp", "別の会社")])
         self.assertEqual(official.resolve_domains("株式会社ためし2", [], {}, search=lambda c: one)[:2], ([], None))   # 確信が低い
         home = {"content": [{"type": "web_search_tool_result", "content": [
@@ -208,6 +209,17 @@ class PendingTest(Base):
         self.assertEqual(incidents[added[0]]["status"], "pending")
         self.assertEqual(incidents[added[0]]["verified_by"], verify.METHOD_DIRECT)
         self.assertEqual(official.unconfirmed_list(T + timedelta(days=1)), [])
+
+    def test_unverified_imports_move_to_pending_once_unless_already_an_incident(self):
+        common.save_json(common.STATE / "unverified.json", {
+            "a": {"company": "マネックス証券株式会社", "aliases": ["マネックス証券"], "url": "https://info.monex.co.jp/x.pdf", "imported": "2026-12-12"},
+            "b": {"company": "株式会社アンドエスティHD", "url": None, "imported": "2026-12-12"},
+            "c": {"company": "アフラック生命保険株式会社", "url": "https://www.aflac.co.jp/x", "imported": "2026-12-12"}})
+        incidents = {"x": {"record": {"company": "アフラック生命保険株式会社"}}}
+        self.assertEqual(official.adopt_unverified(incidents, T), 2)
+        self.assertEqual(official.adopt_unverified(incidents, T), 0)
+        rows = {r["company"]: r["reason"] for r in official.unconfirmed_list(T)}
+        self.assertEqual(rows, {"マネックス証券株式会社": "検索結果に公式ページの本文が出ない", "株式会社アンドエスティHD": "報道だけで、公式発表がまだない"})
 
     def test_gives_up_after_90_days(self):
         official.add_pending("見本の会社", first_seen=T.isoformat(), t=T, checks=len(official.check_offsets()) - 1)

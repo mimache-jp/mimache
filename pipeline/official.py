@@ -207,6 +207,8 @@ def resolve_domains(company: str, aliases: list[str], services: dict, incidents:
         return [], None, None
     found = domains_from_search(company, res or {}, aliases, top_ok)
     if found:
+        for d in found:                     # 決まったものは記録して次回から使う
+            remember_domain(company, f"https://{d}/", "search")
         return found, "search", None
     return [], None, None
 
@@ -540,6 +542,7 @@ def process_pending(polite, services: dict, incidents: dict, t: datetime | None 
     """決まった時刻になった「確認中」の事案を確かめ直す。公式で確かめられたら事案にする（読み取りと金額の確かめは
     run.process_new が、ほかの事案と同じ手順で行う）。足した事案の id を返す。"""
     t = t or now()
+    adopt_unverified(incidents, t)
     store = load_json(spath(PENDING), {})
     added, done = [], 0
     for key, case in sorted(store.items(), key=lambda x: x[1].get("next_check") or ""):
@@ -665,3 +668,22 @@ def resolve_pending(company: str, incident_id: str) -> None:
     if key in store and store[key].get("status") == "pending":
         store[key].update(status="confirmed", incident=incident_id, confirmed_at=now().isoformat(), method="import")
         save_json(spath(PENDING), store)
+
+
+def adopt_unverified(incidents: dict, t: datetime | None = None) -> int:
+    """取り込みで確かめられなかった事案（state/unverified.json）を「公式発表を確認中」に移す（まだなければ）。
+    同じ会社の事案がすでにあれば移さない。移した数を返す。"""
+    from .confirm import core_name
+    t = t or now()
+    store = load_json(spath(PENDING), {})
+    have = {core_name((i.get("record") or {}).get("company") or "") for i in incidents.values()}
+    n = 0
+    for u in load_json(common.STATE / "unverified.json", {}).values():
+        company = u.get("company") or ""
+        if not company or case_key(company) in store or core_name(company) in have:
+            continue
+        first = (u.get("imported") or t.date().isoformat()) + "T09:00:00+09:00"
+        add_pending(company, aliases=u.get("aliases") or [], reason="search_none" if u.get("url") else "press_only",
+                    first_seen=first, t=t)
+        n += 1
+    return n

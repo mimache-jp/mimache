@@ -191,7 +191,8 @@ def flash_facts(rec: dict) -> str:
         parts.append(f"公表件数：{c}")
     items = rec.get("leaked_items") or []
     if items:
-        parts.append("漏えいした情報：" + "・".join(items[:3]) + ("など" if len(items) > 3 else ""))
+        word = "流出" if rec.get("leak_word") == "流出" else "漏えい"
+        parts.append(f"{word}した情報：" + "・".join(items[:3]) + ("など" if len(items) > 3 else ""))
     return f"（{'／'.join(parts)}）" if parts else ""
 
 
