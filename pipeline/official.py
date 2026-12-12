@@ -206,14 +206,8 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
     tools = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 1}]
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}\n検索語（このまま1回だけ検索してください）：{company} 公式サイト"
-    try:
-        # 検索を必ず1回使わせる（effort が low だと検索を省くことがある）
-        res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools,
-                   effort="medium", tool_choice={"type": "any"})
-    except RuntimeError as e:
-        if "tool_choice" not in str(e):
-            raise
-        res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools, effort="medium")
+    # effort が low だと検索を省くことがある。検索を強制する指定（tool_choice）を付けると、Haiku が検索語を誤った形で送った（2026-12-13 の診断）
+    res = call(ai.SMALL, DOMAIN_SEARCH_SYSTEM, user, purpose="search", max_tokens=300, tools=tools, effort="medium")
     LAST["domain_results"] = len(verify.search_result_urls(res))
     LAST["domain_query"] = [json.dumps(b.get("input"), ensure_ascii=False)[:80] for b in res.get("content") or [] if b.get("type") == "server_tool_use"]
     LAST["domain_debug"] = [b.get("type") + (":" + str((b.get("content") or {}).get("error_code")) if isinstance(b.get("content"), dict) else "")
