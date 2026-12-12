@@ -1,13 +1,13 @@
 // 巡回（GitHub Actions の pipeline）を止めないための仕組み（A14）
 // - 公開リポジトリは60日コミットがないと schedule が止まるので、30分ごとに Worker の Cron から workflow_dispatch で起動する
-// - 巡回の状態（state/incidents.json・state/log.jsonl）は公開リポジトリに置かず、D1 に預ける（集計の数字を公開しないため）
+// - 巡回の状態（state/incidents.json・state/log.jsonl・state/seen.json）は公開リポジトリに置かず、D1 に預ける（集計の数字を公開しないため）
 // - 速報アーカイブ（/incidents/）のページも D1 に置き、Worker が配信する
 // - 巡回が6時間以上成功していなければ、運営者に LINE で知らせる
 import { json, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { config } from "./config.js";
 
-export const STATE_NAMES = new Set(["incidents.json", "log.jsonl"]);
+export const STATE_NAMES = new Set(["incidents.json", "log.jsonl", "seen.json"]);
 export const MAX_BYTES = 1_500_000;
 export const ALERT_HOURS = 6;
 const PAGE = /^[A-Za-z0-9_-]{1,120}\.html$/;

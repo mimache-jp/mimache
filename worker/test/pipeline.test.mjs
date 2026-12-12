@@ -14,6 +14,7 @@ test("巡回の状態は鍵つきで預けて取り出せる。知らない名�
   assert.equal((await route(req("GET", "/api/state/incidents.json", undefined, auth), env)).status, 404);
   assert.equal((await route(req("PUT", "/api/state/incidents.json", '{"a":1}', auth), env)).status, 200);
   assert.equal(await (await route(req("GET", "/api/state/incidents.json", undefined, auth), env)).text(), '{"a":1}');
+  assert.equal((await route(req("PUT", "/api/state/seen.json", "{}", auth), env)).status, 200);   // 既読の記事・巡回先を最後に読んだ時刻
   assert.equal((await route(req("PUT", "/api/state/secret.txt", "x", auth), env)).status, 404);
   assert.equal((await route(req("PUT", "/api/state/log.jsonl", "x".repeat(1_600_000), auth), env)).status, 413);
 });

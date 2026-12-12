@@ -8,6 +8,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+import zlib
 from datetime import datetime, timezone, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
@@ -58,15 +59,32 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def http_get(url: str, timeout: int = 20) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read(3_000_000)
-        charset = r.headers.get_content_charset() or "utf-8"
+# 日本の会社のサイトに多い Shift_JIS の別名を、Python の cp932 に寄せる
+CHARSET_ALIASES = {"windows-31j": "cp932", "shift_jis": "cp932", "shift-jis": "cp932", "x-sjis": "cp932",
+                   "sjis": "cp932", "ms932": "cp932"}
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset=["']?([A-Za-z0-9_-]+)""", re.I)
+
+
+def decode_body(raw: bytes, charset: str | None) -> str:
+    if not charset:
+        m = _META_CHARSET.search(raw[:4096])
+        charset = m.group(1).decode("ascii") if m else "utf-8"
+    charset = CHARSET_ALIASES.get(charset.lower(), charset)
     try:
         return raw.decode(charset, errors="replace")
     except LookupError:
         return raw.decode("utf-8", errors="replace")
+
+
+def http_get(url: str, timeout: int = 20, max_bytes: int = 3_000_000) -> str:
+    """GET。gzip で受け取り（相手の転送量を減らす）、max_bytes より先は読まない。"""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read(max_bytes)
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            raw = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw, max_bytes)
+        charset = r.headers.get_content_charset()
+    return decode_body(raw, charset)
 
 
 def http_post_json(url: str, body: dict, headers: dict | None = None, timeout: int = 60) -> dict:

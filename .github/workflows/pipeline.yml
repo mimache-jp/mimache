@@ -11,6 +11,10 @@ on:
         type: choice
         options: [run, report]
         default: run
+      all:
+        description: "巡回の間隔を無視して、全社の巡回先を1回ずつ読む（巡回先の確認用）"
+        type: boolean
+        default: false
   schedule:
     - cron: "41 */3 * * *"
 permissions:
@@ -31,6 +35,7 @@ jobs:
       X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
       X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
       TASK: ${{ inputs.task || 'run' }}
+      CRAWL_ALL: ${{ inputs.all && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -10,7 +10,8 @@
    "amazon.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "Amazon.co.jp の利用規約がロボット等によるデータ収集を認めていないため巡回しない（公式ドメインにニュース一覧もない）"
  },
  "rakuten-ichiba": {
   "name": "楽天市場・楽天会員",
@@ -22,7 +23,10 @@
    "rakuten.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://corp.rakuten.co.jp/news/press/",
+   "https://corp.rakuten.co.jp/news/update/"
+  ]
  },
  "yahoo": {
   "name": "Yahoo! JAPAN・LINEヤフー",
@@ -37,7 +41,10 @@
    "lycorp.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.lycorp.co.jp/ja/news/",
+   "https://www.lycorp.co.jp/ja/news/announcements/"
+  ]
  },
  "mercari": {
   "name": "メルカリ",
@@ -49,7 +56,9 @@
    "mercari.com"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://about.mercari.com/press/news/"
+  ]
  },
  "zozotown": {
   "name": "ZOZOTOWN",
@@ -62,7 +71,9 @@
    "zozo.com"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://corp.zozo.com/news-top/"
+  ]
  },
  "uniqlo": {
   "name": "ユニクロ",
@@ -76,7 +87,9 @@
    "fastretailing.com"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.fastretailing.com/jp/about/news/"
+  ]
  },
  "nitori": {
   "name": "ニトリ",
@@ -89,7 +102,8 @@
    "nitorihd.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "巡回用のアクセスに応答がない（タイムアウト）ため入れていない"
  },
  "yodobashi": {
   "name": "ヨドバシカメラ",
@@ -102,7 +116,8 @@
    "yodobashi.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "サイトへの接続が切られるため入れていない"
  },
  "biccamera": {
   "name": "ビックカメラ",
@@ -115,7 +130,8 @@
    "biccamera.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "サイトへの接続ができない（タイムアウト）ため入れていない"
  },
  "line": {
   "name": "LINE",
@@ -129,7 +145,10 @@
    "lycorp.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.lycorp.co.jp/ja/news/",
+   "https://www.lycorp.co.jp/ja/news/announcements/"
+  ]
  },
  "paypay": {
   "name": "PayPay",
@@ -140,8 +159,12 @@
   "domains": [
    "paypay.ne.jp"
   ],
-  "rss": [],
-  "news_pages": []
+  "rss": [
+   "https://about.paypay.ne.jp/feed/"
+  ],
+  "news_pages": [
+   "https://paypay.ne.jp/notice/"
+  ]
  },
  "smbc-card": {
   "name": "三井住友カード",
@@ -153,7 +176,9 @@
    "smbc-card.com"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.smbc-card.com/company/news/index.jsp"
+  ]
  },
  "rakuten-card": {
   "name": "楽天カード",
@@ -165,7 +190,10 @@
    "rakuten-card.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.rakuten-card.co.jp/info/news/",
+   "https://www.rakuten-card.co.jp/corporate/press_release/"
+  ]
  },
  "jcb": {
   "name": "JCBカード",
@@ -177,7 +205,9 @@
    "jcb.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.jcb.co.jp/release/"
+  ]
  },
  "mufg-bank": {
   "name": "三菱UFJ銀行",
@@ -189,7 +219,10 @@
    "mufg.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.bk.mufg.jp/news/index.html",
+   "https://www.bk.mufg.jp/info/sonota.html"
+  ]
  },
  "yucho": {
   "name": "ゆうちょ銀行",
@@ -201,7 +234,9 @@
    "japanpost.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.jp-bank.japanpost.jp/"
+  ]
  },
  "sbi-sec": {
   "name": "SBI証券",
@@ -213,7 +248,9 @@
    "sbisec.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.sbisec.co.jp/ETGate"
+  ]
  },
  "rakuten-sec": {
   "name": "楽天証券",
@@ -225,7 +262,9 @@
    "rakuten-sec.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.rakuten-sec.co.jp/web/info/"
+  ]
  },
  "docomo": {
   "name": "NTTドコモ",
@@ -237,8 +276,12 @@
   "domains": [
    "docomo.ne.jp"
   ],
-  "rss": [],
-  "news_pages": []
+  "rss": [
+   "https://www.docomo.ne.jp/info/rss/news_release.rdf"
+  ],
+  "news_pages": [
+   "https://www.docomo.ne.jp/info/"
+  ]
  },
  "au": {
   "name": "au（KDDI）",
@@ -251,8 +294,12 @@
    "kddi.com",
    "au.com"
   ],
-  "rss": [],
-  "news_pages": []
+  "rss": [
+   "https://newsroom.kddi.com/news/newsrelease.xml"
+  ],
+  "news_pages": [
+   "https://www.au.com/information/"
+  ]
  },
  "softbank": {
   "name": "ソフトバンク",
@@ -264,7 +311,10 @@
    "softbank.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.softbank.jp/corp/news/press/all/",
+   "https://www.softbank.jp/corp/news/info/"
+  ]
  },
  "rakuten-mobile": {
   "name": "楽天モバイル",
@@ -276,7 +326,9 @@
    "rakuten.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://corp.mobile.rakuten.co.jp/news/"
+  ]
  },
  "tepco": {
   "name": "東京電力",
@@ -288,7 +340,8 @@
    "tepco.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "巡回用のアクセスを HTTP 403 で断られるため入れていない"
  },
  "tokyo-gas": {
   "name": "東京ガス",
@@ -300,7 +353,9 @@
    "tokyo-gas.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.tokyo-gas.co.jp/"
+  ]
  },
  "seven-eleven": {
   "name": "セブン-イレブン",
@@ -313,8 +368,13 @@
    "sej.co.jp",
    "7andi.com"
   ],
-  "rss": [],
-  "news_pages": []
+  "rss": [
+   "https://www.sej.co.jp/rss/news_release.xml",
+   "https://www.7andi.com/rss/news.xml"
+  ],
+  "news_pages": [
+   "https://www.sej.co.jp/company/important/"
+  ]
  },
  "familymart": {
   "name": "ファミリーマート",
@@ -326,7 +386,9 @@
    "family.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.family.co.jp/company/news_releases.html"
+  ]
  },
  "lawson": {
   "name": "ローソン",
@@ -338,7 +400,9 @@
    "lawson.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.lawson.co.jp/company/news/"
+  ]
  },
  "aeon": {
   "name": "イオン",
@@ -351,7 +415,8 @@
    "aeon.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "aeon.co.jp は巡回用のアクセスを HTTP 403 で断られる。イオンのお知らせは aeon.info にあるが、公式ドメインに入っていないため入れていない"
  },
  "mcdonalds": {
   "name": "マクドナルド",
@@ -363,7 +428,10 @@
    "mcdonalds.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.mcdonalds.co.jp/",
+   "https://www.mcdonalds.co.jp/company/news/"
+  ]
  },
  "jal": {
   "name": "JAL（日本航空）",
@@ -377,7 +445,8 @@
    "jal.com"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "巡回用のアクセスを HTTP 403 で断られるため入れていない"
  },
  "ana": {
   "name": "ANA（全日空）",
@@ -390,7 +459,8 @@
    "ana.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [],
+  "crawl_note": "巡回用のアクセスに応答がない（タイムアウト）ため入れていない"
  },
  "jalan": {
   "name": "じゃらん（リクルート）",
@@ -404,7 +474,9 @@
    "recruit.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.recruit.co.jp/newsroom/"
+  ]
  },
  "times": {
   "name": "タイムズ（パーク24）",
@@ -418,7 +490,9 @@
    "timescar.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.park24.co.jp/news/"
+  ]
  },
  "yamato": {
   "name": "ヤマト運輸",
@@ -431,7 +505,10 @@
    "yamato-hd.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www.yamato-hd.co.jp/news/",
+   "https://www.kuronekoyamato.co.jp/ytc/info/"
+  ]
  },
  "sagawa": {
   "name": "佐川急便",
@@ -443,7 +520,9 @@
    "sagawa-exp.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://www2.sagawa-exp.co.jp/information/list/"
+  ]
  },
  "benesse": {
   "name": "ベネッセ（進研ゼミなど）",
@@ -456,7 +535,10 @@
    "benesse-hd.co.jp"
   ],
   "rss": [],
-  "news_pages": []
+  "news_pages": [
+   "https://company.benesse.co.jp/newsrelease/",
+   "https://company.benesse.co.jp/notice/"
+  ]
  },
  "unext": {
   "name": "U-NEXT",
@@ -467,7 +549,9 @@
   "domains": [
    "unext.co.jp"
   ],
-  "rss": [],
+  "rss": [
+   "https://www.unext.co.jp/feed/rss"
+  ],
   "news_pages": []
  }
 }
