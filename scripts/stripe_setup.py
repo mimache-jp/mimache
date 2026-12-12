@@ -93,6 +93,19 @@ def find(items: list[dict], kind: str) -> dict | None:
     return next((x for x in items if (x.get("metadata") or {}).get(TAG) == kind), None)
 
 
+def link_consent(mode: str) -> dict:
+    """支払いリンクで利用規約への同意を求める設定。
+
+    live では必ず付ける。test（サンドボックス）は Stripe の公開情報に利用規約URLを
+    入れられず、付けると作成が失敗するので付けない。plan.html の同意欄はどちらでも残る。
+    """
+    if mode == "live":
+        return {"consent_collection": {"terms_of_service": "required"}}
+    if mode == "test":
+        return {}
+    raise SetupError(f"不明なモードです：{mode}")
+
+
 def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = False) -> dict:
     created = []
     # 商品
@@ -122,11 +135,11 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
                                        "hosted_confirmation": {"custom_message": "お申し込みありがとうございます。LINEに戻ってお使いください。"}}}
         link = find(links, plan)
         if not link:
-            link = call("POST", "/payment_links", {
-                "line_items": [{"price": price_ids[plan], "quantity": 1}],
-                "subscription_data": {"trial_period_days": 14},
-                "consent_collection": {"terms_of_service": "required"},
-                "metadata": {TAG: plan}, **common})
+            params = {"line_items": [{"price": price_ids[plan], "quantity": 1}],
+                      "subscription_data": {"trial_period_days": 14},
+                      "metadata": {TAG: plan}, **common}
+            params.update(link_consent(mode))
+            link = call("POST", "/payment_links", params)
             created.append(f"link_{plan}")
         else:
             call("POST", f"/payment_links/{link['id']}", common)  # 説明文を最新にそろえる

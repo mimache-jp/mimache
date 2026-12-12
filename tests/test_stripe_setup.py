@@ -56,7 +56,7 @@ class StripeSetupTest(unittest.TestCase):
         links = f.objs["/payment_links"]
         for l in links:
             self.assertEqual(l["subscription_data"], {"trial_period_days": 14})
-            self.assertEqual(l["consent_collection"], {"terms_of_service": "required"})
+            self.assertNotIn("consent_collection", l)  # test（サンドボックス）では付けない
         monthly = next(l for l in links if l["metadata"]["mimache"] == "monthly")
         self.assertEqual(monthly["custom_text"]["submit"]["message"], s.CUSTOM_TEXT["monthly"])
         self.assertIn("月300円（税込）", s.CUSTOM_TEXT["monthly"])
@@ -69,6 +69,21 @@ class StripeSetupTest(unittest.TestCase):
         hook = f.objs["/webhook_endpoints"][0]
         self.assertEqual(hook["url"], "https://w.example/stripe/webhook")
         self.assertEqual(set(hook["enabled_events"]), set(s.EVENTS))
+
+    def test_live_links_require_terms_consent(self):
+        f = FakeStripe()
+        s.setup(f, "live", "https://w.example", "https://w.example")
+        links = f.objs["/payment_links"]
+        self.assertEqual(len(links), 2)
+        for l in links:
+            self.assertEqual(l["consent_collection"], {"terms_of_service": "required"})
+            self.assertEqual(l["subscription_data"], {"trial_period_days": 14})
+
+    def test_link_consent_by_mode(self):
+        self.assertEqual(s.link_consent("live"), {"consent_collection": {"terms_of_service": "required"}})
+        self.assertEqual(s.link_consent("test"), {})
+        with self.assertRaises(s.SetupError):
+            s.link_consent("prod")
 
     def test_recreate_webhook(self):
         f = FakeStripe()
