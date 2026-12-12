@@ -40,7 +40,8 @@ def write_incident(inc: dict, service_name: str) -> str:
 def write_index(incidents: dict, services: dict) -> None:
     rows = []
     for inc in sorted(incidents.values(), key=lambda i: i["published"], reverse=True):
-        if inc.get("status") not in ("sent", "corrected"):
+        has_comp = (inc.get("record") or {}).get("has_compensation")
+        if not (inc.get("status") in ("sent", "corrected") or (inc.get("status") == "tracking" and has_comp)):
             continue
         name = services.get(inc["service_id"], {}).get("name", inc["service_id"])
         rows.append(f"<li>{html.escape(inc['published'])} <a href='{inc['id']}.html'>{html.escape(name)}の見舞金の発表</a></li>")

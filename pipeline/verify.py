@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 BANNED_WORDS = ["必ず", "確実", "絶対", "誰でも", "もれなく", "代行", "代わりに申請", "保証します"]
 
 # 2つの読み取りで一致していなければならない項目
-KEY_FIELDS = ["service_id", "has_compensation", "amount_yen", "deadline", "application_required"]
+KEY_FIELDS = ["service_id", "has_compensation", "compensation_status", "amount_yen", "deadline", "application_required"]
 
 # 原文に根拠（引用）が必要な項目
 QUOTED_FIELDS = ["amount_text", "deadline", "eligibility"]
@@ -134,3 +134,88 @@ def decide(a: dict, b: dict, source_text: str, allowed: list[str], published: da
         if not pc and ((not same(arbiter, a) and not pa) or (not same(arbiter, b) and not pb)):
             return {"action": "send", "record": arbiter}
     return {"action": "safe_notice", "reason": {"a": pa, "b": pb, "diff": diff}}
+
+
+# ---- ③ 読み取りの根拠の確かめ（tracking-design.md 3.） ----
+
+# 根拠（evidence）が要る項目。根拠がページに実在しなければ、その項目を空（不明）にする
+EVIDENCED = ["company", "service_names", "announced_at", "report_no", "affected_count", "leaked_items",
+             "who_is_affected", "compensation", "application_required", "application_url", "deadline",
+             "how_notified", "scam_warning", "steps", "needed"]
+EMPTY = {"service_names": [], "leaked_items": [], "steps": [], "needed": [],
+         "compensation": {"status": "不明", "amount_yen": None, "form": None}}
+
+
+def _empty(v) -> bool:
+    if isinstance(v, dict):
+        return v.get("status") in (None, "不明") and not v.get("amount_yen") and not v.get("form")
+    return v in (None, "", [])
+
+
+def number_in(text: str, n: int) -> bool:
+    """数字（件数など）が引用の中に書かれているか。「約3万件」「12,345件」などの書き方も見る。"""
+    t = normalize(text)
+    forms = {str(n)}
+    if n >= 10000:
+        man, rest = divmod(n, 10000)
+        forms.add(f"{man}万" + (str(rest) if rest else ""))
+        if rest and rest % 1000 == 0:
+            forms.add(f"{man}万{rest // 1000}千")
+        if n % 1000 == 0:
+            forms.add(f"{n / 10000:g}万")
+    return any(f in t for f in forms)
+
+
+def _date_in(text: str, iso: str) -> bool:
+    try:
+        d = date.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return False
+    t = normalize(text)
+    return (f"{d.month}月{d.day}日" in t or f"{d.month}/{d.day}" in t or f"{d.month:02d}/{d.day:02d}" in t
+            or f"{d.month}.{d.day}" in t or d.isoformat() in t)
+
+
+def strip_unsupported(raw: dict, source_text: str) -> tuple[dict, list[str]]:
+    """根拠の引用がページにない項目・値と引用が合わない項目を空にする。返り値は (直した記録, 空にした項目)。"""
+    rec = dict(raw)
+    ev = dict(rec.get("evidence") or {})
+    src = normalize(source_text)
+    emptied = []
+    for f in EVIDENCED:
+        v = rec.get(f)
+        if _empty(v):
+            ev[f] = None
+            continue
+        q = ev.get(f)
+        ok = bool(q) and normalize(q) in src
+        if ok and f == "affected_count":
+            ok = number_in(q, int(v))
+        if ok and f in ("deadline", "announced_at"):
+            ok = _date_in(q, v)
+        if ok and f == "compensation" and v.get("amount_yen"):
+            ok = str(int(v["amount_yen"])) in normalize(q) or number_in(q, int(v["amount_yen"]))
+        if ok and f == "application_url":
+            ok = normalize(v) in src
+        if not ok:
+            rec[f] = EMPTY.get(f, None)
+            ev[f] = None
+            emptied.append(f)
+    rec["evidence"] = ev
+    return rec, emptied
+
+
+def finalize(raw: dict, source_text: str, service_id: str, official_url: str) -> dict:
+    """読み取り結果を、根拠を確かめたうえで配信に使う形にする（以前の項目名も合わせて持つ）。"""
+    rec, emptied = strip_unsupported(raw, source_text)
+    comp = rec.get("compensation") or EMPTY["compensation"]
+    ev = rec["evidence"]
+    rec.update(service_id=service_id, official_url=official_url, unknown=emptied,
+               compensation_status=comp.get("status") or "不明",
+               has_compensation=comp.get("status") == "あり",
+               amount_yen=comp.get("amount_yen"),
+               amount_text=comp.get("form"),
+               eligibility=rec.get("who_is_affected"),
+               quotes={"amount_text": ev.get("compensation") if comp.get("form") else None,
+                       "deadline": ev.get("deadline"), "eligibility": ev.get("who_is_affected")})
+    return rec

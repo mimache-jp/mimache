@@ -19,7 +19,8 @@ def dry_run() -> bool:
 # ---- LINE（Worker経由。利用者IDはWorkerのデータベースにだけある）----
 
 def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
-            kind: str = "alert", record: dict | None = None) -> dict:
+            kind: str = "alert", record: dict | None = None, **extra) -> dict:
+    """extra：速報の big（登録していない人にも送る大きな事案か）・ask_text（使っているかを聞く文）・answer_text（答えへの返事）"""
     url = worker_url()
     token = env("DELIVER_TOKEN")
     if not url or not token:
@@ -30,7 +31,7 @@ def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
         return {"dry_run": True}
     res = http_post_json(url + "/api/deliver", {
         "incident_id": incident_id, "service_id": service_id, "kind": kind,
-        "free_text": free_text, "paid_text": paid_text, "record": record or {},
+        "free_text": free_text, "paid_text": paid_text, "record": record or {}, **extra,
     }, headers={"Authorization": f"Bearer {token}"})
     log_event("delivered", incident=incident_id, service_id=service_id, kind=kind,
               free=res.get("free", 0), paid=res.get("paid", 0))
