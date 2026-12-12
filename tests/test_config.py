@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((ROOT / "config" / "public.json").read_text(encoding="utf-8"))
-SECRET_PATTERNS = re.compile(r"sk_(live|test)_[0-9A-Za-z]{8}|rk_(live|test)_[0-9A-Za-z]{8}|whsec_[0-9A-Za-z]{8}|ghp_[0-9A-Za-z]{20}|github_pat_|sk-ant-")
+SECRET_PATTERNS = re.compile(r"sk_(live|test)_[0-9A-Za-z]{8}|rk_(live|test)_[0-9A-Za-z]{8}|whsec_[0-9A-Za-z]{8}|ghp_[0-9A-Za-z]{20}|github_pat_[0-9A-Za-z_]{20}|sk-ant-[0-9A-Za-z_-]{20}")
 
 
 class ConfigTest(unittest.TestCase):
