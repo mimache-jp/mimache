@@ -1,0 +1,27 @@
+name: test
+# 作業ブランチへの push と、ほかのワークフローからの呼び出しでテストを動かす。
+# main には、ここが緑になったコミットだけを入れる。
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: python tests
+        run: python -m unittest discover -q -s tests -t .
+      - name: worker tests
+        run: node --test "worker/test/*.test.mjs"
