@@ -5,6 +5,7 @@ import { hmac, jstDate, jstMonth, timingSafeEqual } from "./util.js";
 import { summarizeMonth, prevMonth } from "./kpi.js";
 import { D1_LIMITS } from "./usage.js";
 import { config } from "./config.js";
+import { publicServices } from "./public.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
 export const LINK_MINUTES = 10;
@@ -69,7 +70,7 @@ function tile(label, value, sub = "") {
 // 1系列の折れ線（凡例なし・最後の値だけ直接表示・各点にホバーの説明）
 export function lineChart(points, { title, format = num, height = 150 }) {
   if (points.length < 2) return `<section><h2>${esc(title)}</h2><p class="empty">データがたまると表示されます</p></section>`;
-  const W = 640, H = height, L = 8, R = 64, T = 12, B = 22;
+  const W = 640, H = height, L = 8, R = 110, T = 14, B = 30;
   const ys = points.map((p) => p.y || 0);
   const max = Math.max(...ys, 1), min = Math.min(0, ...ys);
   const x = (i) => L + (i * (W - L - R)) / (points.length - 1);
@@ -108,7 +109,7 @@ function cohortTable(cohorts) {
       const c = row[i];
       if (!c) return "<td></td>";
       const r = c.size ? Math.round((c.active / c.size) * 100) : 0;
-      return `<td style="--a:${(r / 100).toFixed(2)}" title="${esc(k)}：${i}か月後 ${c.active}/${c.size}人が継続、有料 ${c.paid}人">${r}%</td>`;
+      return `<td style="--a:${(r / 100).toFixed(2)}"${r >= 50 ? ' class="dark"' : ""} title="${esc(k)}：${i}か月後 ${c.active}/${c.size}人が継続、有料 ${c.paid}人">${r}%</td>`;
     }).join("");
     return `<tr><th>${esc(k)}</th><td>${size}</td>${cells}</tr>`;
   }).join("");
@@ -129,6 +130,7 @@ function exitLine(monthly, cur) {
 
 export function renderDashboard(d, qs) {
   const { cur, prev, monthly, daily, latest } = d;
+  const names = Object.fromEntries(publicServices().map((s) => [s.id, s.name]));
   const plan = linePlans.plans.find((p) => p.id === linePlans.current) || { quota: 0, name: "?" };
   const rates = parse((monthly.at(-1) || {}).survey_rates, {});
   const stageRate = (s) => pct(((rates.by_stage || {})[s] || {}).rate ?? null);
@@ -160,11 +162,11 @@ main{max-width:760px;margin:0 auto;padding:12px}h1{font-size:18px;margin:6px 0 1
 .good{color:var(--good)}.bad{color:var(--bad)}.flat{color:var(--muted)}
 svg{width:100%;height:auto;display:block}.line{fill:none;stroke:var(--line);stroke-width:2;stroke-linejoin:round}
 .dot{fill:var(--line);stroke:var(--card);stroke-width:2}.grid{stroke:var(--grid)}.axis{stroke:var(--muted);stroke-width:1}
-.tick,.end{font-size:11px;fill:var(--muted)}.end{fill:var(--ink);font-weight:700}.hit{fill:transparent}.hit:hover{fill:var(--line);fill-opacity:.25}
+.tick,.end{font-size:20px;fill:var(--muted)}.end{fill:var(--ink);font-weight:700}.hit{fill:transparent}.hit:hover{fill:var(--line);fill-opacity:.25}
 table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:left;font-weight:400;width:38%;padding:3px 6px 3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
 .bars td{padding:3px 0}.bar{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--line)}.n{text-align:right;width:3.5em;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}.cohort th,.cohort td{padding:4px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grid)}
-.cohort td[style]{background:rgb(31 111 92 / var(--a))}.empty{font-size:12px;color:var(--muted)}
+.cohort td[style]{background:rgb(31 111 92 / var(--a))}.cohort td.dark{color:#fff}.empty{font-size:12px;color:var(--muted)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two section{margin-top:0}@media (max-width:560px){.two{grid-template-columns:1fr}}
 .foot{font-size:11px;color:var(--muted);margin:12px 0}a{color:var(--line)}
 </style></head><body><main>
@@ -176,7 +178,7 @@ ${lineChart(series("mrr"), { title: "MRR の推移", format: yen })}
 ${barList("獲得経路別の人数", breakdown.source)}
 <div class="two">${barList("年代", breakdown.age)}${barList("性別", breakdown.gender)}</div>
 ${cohortTable(d.cohorts)}
-${barList("よく登録されるサービス 上位20", breakdown.services, 20)}
+${barList("よく登録されるサービス 上位20", Object.fromEntries(Object.entries(breakdown.services || {}).map(([k, v]) => [names[k] || k, v])), 20)}
 <p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a><br>
 D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割で LINE に通知）<br>
 このページのURLは発行から${LINK_MINUTES}分で使えなくなります。LINE で「ダッシュボード」と送ると新しいURLが届きます。</p>
