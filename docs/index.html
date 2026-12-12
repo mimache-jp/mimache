@@ -21,6 +21,11 @@ footer a{color:#666;margin-right:16px}
 </head>
 <body>
 <main>
+<p id="moved" hidden style="background:#fff7d6;border:1px solid #e8d48a;border-radius:8px;padding:10px 12px">みまチェのページは新しいアドレスに移りました：<a id="moved-link" href="https://mimache-worker.mimache-support.workers.dev/">https://mimache-worker.mimache-support.workers.dev/</a></p>
+<script>
+// GitHub Pages（旧アドレス）で開かれたときだけ、新しいアドレスを案内する
+if (location.hostname.endsWith("github.io")) document.getElementById("moved").hidden = false;
+</script>
 <h1>みまチェ｜見舞金チェッカー</h1>
 <p class="lead">ふだん使っているサービスを登録しておくと、個人情報の漏えいや、見舞金・補償・集団訴訟について<b>企業や公的機関の公式発表</b>があったときに、LINEでお知らせします。</p>
 <a class="btn" href="https://lin.ee/pvOxOCq">LINEで友だち追加</a>

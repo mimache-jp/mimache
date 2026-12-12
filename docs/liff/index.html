@@ -50,12 +50,9 @@ button.sub{background:#fff;color:#1f6f5c;border:1px solid #9fb4ae;min-height:44p
   </section>
 </main>
 <script>
-// 設定：LIFF ID と Worker のURL（README参照）
-const LIFF_ID = "2013111353-Urd0mmKs";
-const WORKER_URL = "https://mimache-worker.mimache-support.workers.dev";
-
+// 設定は /config.json（元は config/public.json）。フォームと API は同じ Worker から配信される
 const $ = (id) => document.getElementById(id);
-const post = (path, body) => fetch(WORKER_URL + path, {
+const post = (path, body) => fetch(path, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 });
 
@@ -88,14 +85,15 @@ function choiceQuestion(q) {
 
 (async () => {
   const ref = new URLSearchParams(location.search).get("ref") || "";
-  await liff.init({ liffId: LIFF_ID });
+  const config = await (await fetch("/config.json")).json();
+  await liff.init({ liffId: config.liff_id });
   if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
   const idToken = liff.getIDToken();
   let services = [], survey, mine;
   try {
     const [r1, r2, r3] = await Promise.all([
-      fetch("../services.json", { cache: "no-store" }),
-      fetch(WORKER_URL + "/survey.json"),
+      fetch("/services.json", { cache: "no-store" }),
+      fetch("/survey.json"),
       post("/api/me", { idToken }),
     ]);
     if (!r1.ok || !r2.ok || !r3.ok) throw new Error("load");
