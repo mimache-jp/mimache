@@ -337,6 +337,26 @@ def attach_parent(inc: dict, incidents: dict, today: date) -> None:
             return
 
 
+def print_summary(incidents: dict, services: dict, t: datetime) -> None:
+    """Actions のログに出す一覧（公式発表の事実だけ。利用者の情報や人数は出さない）。"""
+    since = (t.date() - timedelta(days=30)).isoformat()
+    recent = [i for i in incidents.values() if i.get("published", "") >= since]
+    print(f"== 追跡中の事案（30日以内に見つけたもの {len(recent)}件） ==")
+    for i in sorted(recent, key=lambda x: x.get("published", ""), reverse=True)[:40]:
+        rec = i.get("record") or {}
+        name = services.get(i["service_id"], {}).get("name", i["service_id"])
+        facts = [f"見舞金：{rec.get('compensation_status', '未読')}"]
+        if rec.get("affected_count"):
+            facts.append(f"件数：{rec['affected_count']:,}")
+        if rec.get("deadline"):
+            facts.append(f"期限：{rec['deadline']}")
+        print(f"- {name}［{i.get('status')}・{i.get('tier') or tier(i, t.date()) if rec else '-'}］{'・'.join(facts)} {i['url']}")
+    autos = load_json(STATE / "services_auto.json", {})
+    print(f"== 自動で追加した会社 {len(autos)}社 ==")
+    for sid, s in autos.items():
+        print(f"- {s.get('name')}（{'・'.join(s.get('domains', []))}・{s.get('added_at')}） 根拠：{s.get('evidence_url')}")
+
+
 def main() -> int:
     services = common.load_services()
     incidents = load_json(STATE / "incidents.json", {})
@@ -392,6 +412,7 @@ def main() -> int:
                 outbound.notify_operator(f"自動処理で3回続けて失敗した事案があります：{inc['id']}（自動で再試行を続けます）")
     save_json(STATE / "incidents.json", incidents)
     archive.write_index(incidents, services)
+    print_summary(incidents, services, t)
     s = ai.month_summary()
     print(f"== AI の使用量（今月） == {s['tokens']:,} トークン・約 {s['usd']:.2f} ドル（約 {s['yen']:,} 円） {s['by_purpose']}")
     return 0
