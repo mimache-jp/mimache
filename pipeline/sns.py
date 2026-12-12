@@ -267,6 +267,10 @@ def main() -> int:
             print(f"預けない：{it['title']}：" + "・".join(problems))
             continue
         png = render_image(it["title"], it["heading"], it["rows"], src["today"])
+        import os, pathlib
+        out = pathlib.Path("sns-out")
+        out.mkdir(exist_ok=True)
+        (out / f"{it['kind']}-{len(list(out.iterdir())) + 1}.png").write_bytes(png)   # 確認用（Actions の成果物に3日だけ残す）
         print(f"素材：{it['title']}（画像 {len(png) // 1024}KB）")
         if a.dry:
             print(json.dumps(it["texts"], ensure_ascii=False, indent=1))

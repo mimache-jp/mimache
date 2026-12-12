@@ -41,3 +41,11 @@ jobs:
       - name: make
         if: steps.check.outputs.need == '1'
         run: python -m pipeline.sns --mode "$MODE"
+      - name: keep a copy for checking
+        if: steps.check.outputs.need == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sns-images
+          path: sns-out/
+          retention-days: 3
+          if-no-files-found: ignore
