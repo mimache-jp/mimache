@@ -1,6 +1,7 @@
 // 配信（GitHub Actions の pipeline から）。登録サービスとプランで出し分ける
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
+import { deliveryGate, shutdownState } from "./shutdown.js";
 
 export async function deliver(req, env) {
   const { incident_id, service_id, kind, free_text, paid_text, record = {} } = await req.json();
@@ -15,6 +16,8 @@ export async function deliver(req, env) {
     await recordDelivery(env, { incident_id, service_id, kind, dry_run: 1 });
     return json({ paid: 0, free: 0, dry_run: true });
   }
+  const gate = deliveryGate(await shutdownState(env));
+  if (!gate.all) return json({ paid: 0, free: 0, ended: true });
   const base = "SELECT u.user_id, u.plan, u.free_leak_month FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE s.service_id = ? AND u.blocked = 0";
   const notDone = " AND NOT EXISTS (SELECT 1 FROM statuses t WHERE t.user_id = u.user_id AND t.incident_id = ? AND t.status IN ('applied','not_eligible'))";
   const q = kind === "reminder" ? env.DB.prepare(base + " AND u.plan = 'paid'" + notDone).bind(service_id, incident_id)
@@ -29,7 +32,7 @@ export async function deliver(req, env) {
   const paid = kind === "reminder_free" ? [] : rows.filter((r) => r.plan === "paid").map((r) => r.user_id);
   // 無料版の漏えいのお知らせは1人につき月1通まで（通数を抑える）
   const month = jstMonth();
-  let freeRows = kind === "reminder" ? [] : rows.filter((r) => r.plan !== "paid");
+  let freeRows = kind === "reminder" || !gate.free ? [] : rows.filter((r) => r.plan !== "paid");
   if (kind === "leak") freeRows = freeRows.filter((r) => r.free_leak_month !== month);
   const free = freeRows.map((r) => r.user_id);
   if (kind === "leak") {
@@ -67,14 +70,18 @@ export async function notifyOperator(req, env) {
 export async function broadcast(req, env) {
   const { text: body, audience = "all", once_key: onceKey, kind = "notice" } = await req.json();
   if (!body || typeof body !== "string") return json({ error: "text required" }, 400);
+  return json(await broadcastText(env, { text: body, audience, onceKey, kind }));
+}
+
+export async function broadcastText(env, { text: body, audience = "all", onceKey, kind = "notice" }) {
   if (onceKey && (await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(`once:${onceKey}`).first())) {
-    return json({ skipped: "already_sent" });
+    return { skipped: "already_sent" };
   }
   const where = audience === "paid" ? " AND plan = 'paid'" : audience === "free" ? " AND plan != 'paid'" : "";
   const ids = (await env.DB.prepare(`SELECT user_id FROM users WHERE blocked = 0${where}`).all()).results.map((r) => r.user_id);
   if (!liveDelivery(env)) {
     await recordDelivery(env, { kind, dry_run: 1, free_users: ids.length });
-    return json({ dry_run: true, users: ids.length });
+    return { dry_run: true, users: ids.length };
   }
   for (let i = 0; i < ids.length; i += 500) {
     await lineCall(env, "/message/multicast", { to: ids.slice(i, i + 500), messages: [text(body.slice(0, 4900))], customAggregationUnits: [kind] });
@@ -83,5 +90,5 @@ export async function broadcast(req, env) {
   if (onceKey) {
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)").bind(`once:${onceKey}`, String(ids.length), nowIso()).run();
   }
-  return json({ users: ids.length });
+  return { users: ids.length };
 }

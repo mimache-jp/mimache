@@ -1,0 +1,37 @@
+name: shutdown
+# サービス終了。まず execute をオフで実行して、終了日・人数・返金額・お知らせの文面を確認する。
+# よければ execute をオンにしてもう一度実行する。README の「サービスを終了するとき」も読むこと
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "wind-down（原則：期間の終わりまで続けて終了）／ refund（続けられない場合だけ：返金してすぐ終了）"
+        type: choice
+        options: [wind-down, refund]
+        default: wind-down
+      execute:
+        description: "本当に実行する（オフなら確認だけ）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: shutdown
+  cancel-in-progress: false
+jobs:
+  shutdown:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+        run: |
+          args=(--mode "${{ inputs.mode }}")
+          if [ "${{ inputs.execute }}" = "true" ]; then args+=(--execute); fi
+          python -m scripts.shutdown "${args[@]}"

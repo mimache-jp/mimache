@@ -13,6 +13,7 @@ import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
 import { health } from "./health.js";
 import { admin } from "./admin.js";
+import { publicNotice, setShutdown } from "./shutdown.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
 
@@ -35,10 +36,12 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/survey") return stage2(req, env);
   if (req.method === "POST" && p === "/api/event") return pageEvent(req, env);
   if (req.method === "GET" && p === "/survey.json") return json(survey, 200, { "cache-control": "max-age=300" });
+  if (req.method === "GET" && p === "/notice.json") return publicNotice(env);
   if (p.startsWith("/api/") && !authorized(req, env)) return json({ error: "unauthorized" }, 401);
   if (req.method === "POST" && p === "/api/deliver") return deliver(req, env);
   if (req.method === "POST" && p === "/api/notify-operator") return notifyOperator(req, env);
   if (req.method === "POST" && p === "/api/broadcast") return broadcast(req, env);
+  if (req.method === "POST" && p === "/api/shutdown") return setShutdown(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);
   return json({ error: "not found" }, 404);
 }

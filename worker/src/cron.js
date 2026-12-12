@@ -5,6 +5,7 @@ import { operatorPush } from "./line.js";
 import { cohortsFor, kpiDaily, kpiMonthly, KAIGYO_LINE, lineDemographic, lineStats, prevMonth, pruneEvents, yearlyProfitEstimate } from "./kpi.js";
 import { overLimit } from "./usage.js";
 import { monthlySummary } from "./admin.js";
+import { shutdownEve } from "./shutdown.js";
 
 export async function getSetting(env, key) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
@@ -48,7 +49,11 @@ export async function checkUsage(env, day) {
 
 export async function scheduled(event, env) {
   if (event.cron === "0 15 * * *") return nightly(env, new Date(event.scheduledTime));
-  if (event.cron === "0 23 * * *") return monthlyReport(env, new Date(event.scheduledTime));
+  if (event.cron === "0 23 * * *") {
+    const now = new Date(event.scheduledTime);
+    await shutdownEve(env, now);
+    return monthlyReport(env, now);
+  }
 }
 
 // 開業届と青色申告の検討を知らせる（1回だけ）

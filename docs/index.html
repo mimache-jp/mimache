@@ -26,6 +26,17 @@ footer a{color:#666;margin-right:16px}
 // GitHub Pages（旧アドレス）で開かれたときだけ、新しいアドレスを案内する
 if (location.hostname.endsWith("github.io")) document.getElementById("moved").hidden = false;
 </script>
+<p id="shutdown" hidden style="background:#fdecea;border:1px solid #e3a59f;border-radius:8px;padding:10px 12px"></p>
+<script>
+// サービス終了が決まったときだけ、終了日を表示する（終了日は Worker の /notice.json から）
+fetch("/notice.json").then((r) => r.json()).then((n) => {
+  if (!n.shutdown) return;
+  const el = document.getElementById("shutdown");
+  const d = n.shutdown.end_date.split("-").map(Number);
+  el.textContent = `みまチェは ${d[0]}年${d[1]}月${d[2]}日 をもってサービスを終了します。新しいお申し込みと有料プランの自動更新は停止しています。お申し込み中の有料プランは、お支払い済みの期間の終わりまでご利用いただけます。`;
+  el.hidden = false;
+}).catch(() => {});
+</script>
 <h1>みまチェ｜見舞金チェッカー</h1>
 <p class="lead">ふだん使っているサービスを登録しておくと、個人情報の漏えいや、見舞金・補償・集団訴訟について<b>企業や公的機関の公式発表</b>があったときに、LINEでお知らせします。</p>
 <a class="btn" href="https://lin.ee/pvOxOCq">LINEで友だち追加</a>

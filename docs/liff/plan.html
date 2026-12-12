@@ -87,11 +87,18 @@ const track = (type, plan) => {
 };
 
 (async () => {
-  let uid = "", links = {};
+  let uid = "", links = {}, closed = false;
   try {
     const config = await (await fetch("/config.json")).json();
     const s = config.stripe[config.stripe.active] || {};
     links = { monthly: s.payment_link_monthly, annual: s.payment_link_annual };
+    // サービス終了が決まったら、新しいお申し込みを受け付けない
+    const notice = await fetch("/notice.json").then((r) => r.json()).catch(() => ({}));
+    if (notice.shutdown) {
+      closed = true;
+      go.disabled = true;
+      document.getElementById("msg").textContent = "サービスの終了が決まったため、新しいお申し込みは受け付けていません。";
+    }
     if (PREVIEW) {
       document.getElementById("preview").hidden = false;
       go.addEventListener("click", () => {
@@ -105,6 +112,7 @@ const track = (type, plan) => {
     track("plan");
   } catch (e) { /* 下のボタンで案内する */ }
   go.addEventListener("click", () => {
+    if (closed) return;
     if (!uid) { document.getElementById("msg").textContent = "LINEの中で開いてください（メニューの「プラン」から開けます）。"; return; }
     const plan = radios.find((r) => r.checked).value;
     track("checkout", plan);
