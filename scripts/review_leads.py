@@ -49,7 +49,8 @@ def main() -> int:
     ap.add_argument("--state", default=str(ROOT / "state"))
     ap.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
-    leads = json.loads((Path(a.state) / "leads.json").read_text(encoding="utf-8")) if (Path(a.state) / "leads.json").exists() else {}
+    data = json.loads((Path(a.state) / "leads.json").read_text(encoding="utf-8")) if (Path(a.state) / "leads.json").exists() else {}
+    leads = data.get("leads", data)
     since = (datetime.now(timezone.utc) - timedelta(days=a.days)).isoformat()
     items = [l for l in leads.values() if isinstance(l, dict) and l.get("first_seen", "") >= since]
     print(f"== 過去{a.days}日の手がかり：{len(items)}件 ==")
