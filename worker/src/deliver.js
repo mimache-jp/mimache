@@ -61,3 +61,27 @@ export async function notifyOperator(req, env) {
   await operatorPush(env, t);
   return json({ ok: true });
 }
+
+// 全員（または有料・無料だけ）へのお知らせ（運営者の変更・サービス終了など）。
+// 文面は pipeline/templates.py で作ったものだけを受け取る。once_key があれば1回だけ送る
+export async function broadcast(req, env) {
+  const { text: body, audience = "all", once_key: onceKey, kind = "notice" } = await req.json();
+  if (!body || typeof body !== "string") return json({ error: "text required" }, 400);
+  if (onceKey && (await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(`once:${onceKey}`).first())) {
+    return json({ skipped: "already_sent" });
+  }
+  const where = audience === "paid" ? " AND plan = 'paid'" : audience === "free" ? " AND plan != 'paid'" : "";
+  const ids = (await env.DB.prepare(`SELECT user_id FROM users WHERE blocked = 0${where}`).all()).results.map((r) => r.user_id);
+  if (!liveDelivery(env)) {
+    await recordDelivery(env, { kind, dry_run: 1, free_users: ids.length });
+    return json({ dry_run: true, users: ids.length });
+  }
+  for (let i = 0; i < ids.length; i += 500) {
+    await lineCall(env, "/message/multicast", { to: ids.slice(i, i + 500), messages: [text(body.slice(0, 4900))], customAggregationUnits: [kind] });
+  }
+  await recordDelivery(env, { kind, free_users: ids.length, messages: ids.length });
+  if (onceKey) {
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)").bind(`once:${onceKey}`, String(ids.length), nowIso()).run();
+  }
+  return json({ users: ids.length });
+}

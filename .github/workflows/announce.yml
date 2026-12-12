@@ -1,0 +1,34 @@
+name: announce
+# 全員へのお知らせ（運営者の変更）。まず execute をオフで実行して文面を確認し、よければオンで実行する
+on:
+  workflow_dispatch:
+    inputs:
+      new_operator:
+        description: "新しい運営者の名前（例：合同会社みまチェ）"
+        required: true
+      date:
+        description: "変わる日（例：2027年4月1日）"
+        required: true
+      execute:
+        description: "本当に送る（オフなら文面の確認だけ）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+          NEW_OPERATOR: ${{ inputs.new_operator }}
+          WHEN: ${{ inputs.date }}
+        run: |
+          args=(--template operator_change --new-operator "$NEW_OPERATOR" --date "$WHEN")
+          if [ "${{ inputs.execute }}" = "true" ]; then args+=(--execute); fi
+          python -m scripts.announce "${args[@]}"

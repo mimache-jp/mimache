@@ -102,3 +102,14 @@ def lint(*texts: str) -> list[str]:
     """配信前の最終点検。禁止語があれば配信しない（決まった注意書きの文は除いて調べる）。"""
     cleaned = [t.replace(NO_JUDGE, "").replace(NOT_GUARANTEED, "") for t in texts]
     return verify.banned_words_in(*cleaned)
+
+
+# ---- 全員へのお知らせ（運営者の変更・サービス終了）。scripts/ から使う ----
+
+def operator_change(new_operator: str, date: str, contact: str) -> str:
+    """法人化・事業の引き継ぎのときに1回だけ送るお知らせ。"""
+    return (f"【大切なお知らせ】{date}から、みまチェの運営者が「{new_operator}」に変わります。\n"
+            "お知らせの内容・料金・お申し込み中のプランは、そのまま引き継がれます。"
+            "登録いただいた情報は、これまでと同じ目的の範囲でだけ使います。\n"
+            "引き継ぎを望まない場合は、メニューの「解約」からいつでも解約でき、「データ削除」と送ると登録の情報を削除します。\n"
+            f"お問い合わせ：{contact}")

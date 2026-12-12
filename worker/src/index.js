@@ -7,7 +7,7 @@ import { json, timingSafeEqual } from "./util.js";
 import { lineWebhook } from "./webhook.js";
 import { me, pageEvent, register, stage2 } from "./register.js";
 import { stripeWebhook } from "./stripe.js";
-import { deliver, notifyOperator } from "./deliver.js";
+import { broadcast, deliver, notifyOperator } from "./deliver.js";
 import { stats } from "./stats.js";
 import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
@@ -36,6 +36,7 @@ export async function route(req, env, ctx) {
   if (p.startsWith("/api/") && !authorized(req, env)) return json({ error: "unauthorized" }, 401);
   if (req.method === "POST" && p === "/api/deliver") return deliver(req, env);
   if (req.method === "POST" && p === "/api/notify-operator") return notifyOperator(req, env);
+  if (req.method === "POST" && p === "/api/broadcast") return broadcast(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);
   return json({ error: "not found" }, 404);
 }

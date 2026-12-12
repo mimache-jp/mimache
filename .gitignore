@@ -1,0 +1,13 @@
+# このリポジトリは公開。利用者データ・集計の数字・売上の記録・鍵は入れない
+exports/
+backups/
+*.csv
+*.sql.gz
+*.sqlite
+.env
+.env.*
+.dev.vars
+.wrangler/
+node_modules/
+__pycache__/
+*.pyc

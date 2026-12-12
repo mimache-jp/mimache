@@ -157,3 +157,11 @@ export async function pruneEvents(env, today = jstDate()) {
 }
 
 export { config };
+
+// 開業の目安：直近3か月の利益 × 4 が20万円を超えたら、運営者に1回だけ知らせる
+export const KAIGYO_LINE = 200000;
+export function yearlyProfitEstimate(months) {
+  const last3 = months.slice(-3);
+  if (last3.length < 3) return null;
+  return last3.reduce((a, m) => a + (m.revenue || 0) - (m.refunds || 0) - (m.costs || 0), 0) * 4;
+}

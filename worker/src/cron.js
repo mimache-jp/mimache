@@ -2,7 +2,7 @@
 //  "0 15 * * *"  … 毎日 0:00（JST）：前日の集計、LINE の配信統計、使用量の見張り。月曜は友だち属性、1日は月次
 import { jstDate, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
-import { cohortsFor, kpiDaily, kpiMonthly, lineDemographic, lineStats, prevMonth, pruneEvents } from "./kpi.js";
+import { cohortsFor, kpiDaily, kpiMonthly, KAIGYO_LINE, lineDemographic, lineStats, prevMonth, pruneEvents, yearlyProfitEstimate } from "./kpi.js";
 import { overLimit } from "./usage.js";
 
 export async function getSetting(env, key) {
@@ -25,6 +25,7 @@ export async function nightly(env, now = new Date()) {
   if (today.endsWith("-01")) {
     const month = prevMonth(today.slice(0, 7));
     await kpiMonthly(env, month); done.push("kpi_monthly");
+    if (await checkKaigyo(env)) done.push("kaigyo_notice");
     await cohortsFor(env, month); done.push("cohorts");
     await pruneEvents(env, today); done.push("prune");
   }
@@ -46,4 +47,15 @@ export async function checkUsage(env, day) {
 
 export async function scheduled(event, env) {
   if (event.cron === "0 15 * * *") return nightly(env, new Date(event.scheduledTime));
+}
+
+// 開業届と青色申告の検討を知らせる（1回だけ）
+export async function checkKaigyo(env) {
+  if (await getSetting(env, "kaigyo_notified")) return false;
+  const months = (await env.DB.prepare("SELECT month, revenue, refunds, costs FROM kpi_monthly ORDER BY month DESC LIMIT 3").all()).results.reverse();
+  const est = yearlyProfitEstimate(months);
+  if (est === null || est <= KAIGYO_LINE) return false;
+  await operatorPush(env, `【みまチェ】年間の利益の見込み（直近3か月×4）が ${est.toLocaleString("ja-JP")}円 になり、20万円を超えました。開業届と青色申告の検討をおすすめします（売上・費用・返金の記録は Actions の export-kpi で CSV にできます）。`);
+  await setSetting(env, "kaigyo_notified", est);
+  return true;
 }

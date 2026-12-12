@@ -1,0 +1,38 @@
+name: export-kpi
+# 月次の数字・コホート表・売上の記録を、個人が分からない CSV にして実行結果の添付ファイル（7日で消える）にする。
+# 公開リポジトリにはコミットしない。
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: read from D1
+        run: |
+          echo "CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)" >> "$GITHUB_ENV"
+          D1=$(jq -r .d1_name config/public.json)
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          q() { npx --yes wrangler@4 d1 execute "$D1" --remote --json --command "$1" > "$RUNNER_TEMP/$2.json"; }
+          cd worker
+          q "SELECT * FROM kpi_monthly ORDER BY month" monthly
+          q "SELECT * FROM cohorts ORDER BY cohort, month" cohorts
+          q "SELECT day, revenue, refunds, mrr, deferred, paid, paid_monthly, paid_annual FROM kpi_daily ORDER BY day" daily
+      - name: make csv
+        run: python -m scripts.export_kpi --monthly "$RUNNER_TEMP/monthly.json" --cohorts "$RUNNER_TEMP/cohorts.json" --daily "$RUNNER_TEMP/daily.json" --out exports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kpi-export
+          path: exports/
+          retention-days: 7
