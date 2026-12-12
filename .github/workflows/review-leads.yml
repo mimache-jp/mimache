@@ -1,0 +1,22 @@
+name: review-leads
+# 判定の見直し：過去30日の手がかりを結果ごとに並べ、絞り込みの調整前後で誤って拾った件数・取りこぼした件数を数える。状態は読むだけ
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pipeline.state_sync pull
+      - run: python scripts/review_leads.py
