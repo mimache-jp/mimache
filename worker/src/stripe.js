@@ -115,7 +115,8 @@ export async function handleStripeEvent(env, ev) {
     // amount_refunded はそれまでの合計なので、前回からの差だけを記録する
     const prev = ((ev.data.previous_attributes || {}).amount_refunded) || 0;
     const uid = await resolveUser(env, ev.livemode, o.customer, null);
-    await logEvent(env, uid, "refund", { amount: Math.max(0, (o.amount_refunded || 0) - prev), livemode: !!ev.livemode });
+    // test モードで Worker が知らない顧客（Stripe のテストクロックでの確認など）の返金は記録しない（KPI に混ぜない）
+    if (uid || ev.livemode) await logEvent(env, uid, "refund", { amount: Math.max(0, (o.amount_refunded || 0) - prev), livemode: !!ev.livemode });
     await onRefund(env, uid, o.id);
     await markSeen(env, ev);
   } else if (ev.type === "charge.dispute.created") {
@@ -124,7 +125,7 @@ export async function handleStripeEvent(env, ev) {
     const chargeId = typeof o.charge === "string" ? o.charge : o.charge && o.charge.id;
     const ch = chargeId ? await stripeGet(env, ev.livemode, `/charges/${encodeURIComponent(chargeId)}`) : null;
     const uid = ch ? await resolveUser(env, ev.livemode, ch.customer, null) : null;
-    await logEvent(env, uid, "dispute", { amount: o.amount || 0, livemode: !!ev.livemode });
+    if (uid || ev.livemode) await logEvent(env, uid, "dispute", { amount: o.amount || 0, livemode: !!ev.livemode });
     await onRefund(env, uid, o.id);
     await markSeen(env, ev);
   }

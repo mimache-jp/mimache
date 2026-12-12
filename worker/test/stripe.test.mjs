@@ -157,3 +157,13 @@ test("請求書のサブスクリプションIDは、API の版が違っても�
   assert.equal(invoiceSubscription({ lines: { data: [{ parent: { subscription_item_details: { subscription: "sub_c" } } }] } }), "sub_c");
   assert.equal(invoiceSubscription({}), null);
 });
+
+test("test モードで知らない顧客の返金・チャージバックは記録しない（テストクロックでの確認が KPI に混ざらない）", async () => {
+  const { setup } = await import("./helpers.mjs");
+  const { handleStripeEvent } = await import("../src/stripe.js");
+  const { env } = setup();
+  await handleStripeEvent(env, { id: "evt_r1", type: "charge.refunded", livemode: false, data: { object: { id: "ch_x", customer: "cus_unknown", amount_refunded: 300 } } });
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE type = 'refund'").first("n"), 0);
+  await handleStripeEvent(env, { id: "evt_r2", type: "charge.refunded", livemode: true, data: { object: { id: "ch_y", customer: "cus_unknown", amount_refunded: 300 } } });
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE type = 'refund'").first("n"), 1);   // 本番（live）の返金は記録する
+});

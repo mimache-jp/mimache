@@ -1,0 +1,23 @@
+name: stripe-clock-check
+# お金の流れの確認（Stripe の test モードとテストクロックだけ。live には触れない）。
+# 無料期間→支払い→紹介報酬、6回目のボーナス、年払い、無料期間中の解約、返金・チャージバック、2回目の申込み、解約後の無料版を確かめ、
+# 作ったテストクロック（顧客・サブスクリプションごと）を最後に消す
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stripe-clock-check
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: check money flows on Stripe test mode
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: node scripts/stripe_clock_check.mjs
