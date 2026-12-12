@@ -1,5 +1,5 @@
 name: stripe-setup
-# Stripe の商品・価格・支払いリンク・ポータル・Webhook を作る（すでにあれば作らない）
+# Stripe の商品・価格・ポータル・Webhook を作る（すでにあれば作らない）。以前の支払いリンクは無効にする
 on:
   workflow_dispatch:
     inputs:
@@ -52,7 +52,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add config/public.json
-          git commit -m "Stripe の支払いリンク・ポータルのURLを更新（${{ inputs.mode }}）"
+          git commit -m "Stripe の価格ID・ポータルのURLを更新（${{ inputs.mode }}）"
           git push
       - name: start deploy
         env:

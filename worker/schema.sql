@@ -186,3 +186,11 @@ CREATE TABLE IF NOT EXISTS archive_pages (
   html TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- 無料期間を使った記録（利用規約 第4条2項：無料期間は初めての申込みだけ）。契約の記録なので「データ削除」では消さず、7年で消す
+CREATE TABLE IF NOT EXISTS trial_uses (
+  user_id TEXT NOT NULL,
+  mode TEXT NOT NULL,                     -- test / live
+  used_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, mode)
+);

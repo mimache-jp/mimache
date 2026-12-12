@@ -23,13 +23,13 @@
  "stripe": {
   "active": "test",
   "test": {
-   "payment_link_monthly": "https://buy.stripe.com/test_14AaEQdjraEY5iv3sUcQU00",
-   "payment_link_annual": "https://buy.stripe.com/test_bJe4gsgvD7sM9yL2oQcQU01",
+   "price_monthly": "",
+   "price_annual": "",
    "portal_url": "https://billing.stripe.com/p/login/test_14AaEQdjraEY5iv3sUcQU00"
   },
   "live": {
-   "payment_link_monthly": "",
-   "payment_link_annual": "",
+   "price_monthly": "",
+   "price_annual": "",
    "portal_url": ""
   }
  }

@@ -21,6 +21,10 @@ export async function pruneBlocked(env, today) {
     "SELECT user_id FROM users WHERE blocked = 1 AND blocked_at IS NOT NULL AND blocked_at < ? AND (plan IS NULL OR plan != 'paid')"
   ).bind(cut.toISOString()).all()).results;
   for (const r of rows) await env.DB.batch(deleteUserStatements(env, r.user_id));
+  // 無料期間を使った記録（契約の記録）は7年で消す
+  const old = new Date(Date.parse(`${today}T00:00:00+09:00`));
+  old.setUTCFullYear(old.getUTCFullYear() - 7);
+  await env.DB.prepare("DELETE FROM trial_uses WHERE used_at < ?").bind(old.toISOString()).run();
   if (rows.length) await logEvent(env, null, "retention_deleted", { n: rows.length });
   return rows.length;
 }

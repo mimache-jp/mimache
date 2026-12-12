@@ -1,6 +1,7 @@
 // Stripe の通知（プランの切り替え・紹介報酬の確定）
 import { hmac, json, logEvent, nowIso, timingSafeEqual } from "./util.js";
 import { config } from "./config.js";
+import { recordTrial } from "./checkout.js";
 
 export async function stripeWebhook(req, env) {
   const body = await req.text();
@@ -24,6 +25,8 @@ export async function handleStripeEvent(env, ev) {
       headers: { authorization: `Bearer ${stripeKey(env, ev.livemode)}` },
     })).json();
     await setPlan(env, o.customer, sub, o.client_reference_id);
+    // 無料期間を使った記録（2回目以降の申込みには付けない。checkout.js）
+    if (sub.status === "trialing" || sub.trial_end) await recordTrial(env, o.client_reference_id, ev.livemode ? "live" : "test");
   } else if (ev.type === "customer.subscription.updated" || ev.type === "customer.subscription.deleted") {
     await setPlan(env, o.customer, o);
     await recordCancel(env, ev, o);

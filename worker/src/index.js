@@ -7,6 +7,7 @@ import { json, timingSafeEqual } from "./util.js";
 import { lineWebhook } from "./webhook.js";
 import { me, pageEvent, register, stage2 } from "./register.js";
 import { stripeWebhook } from "./stripe.js";
+import { createCheckout, planStatus } from "./checkout.js";
 import { broadcast, deliver, notifyOperator } from "./deliver.js";
 import { stats } from "./stats.js";
 import { survey } from "./survey.js";
@@ -36,6 +37,8 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/register") return register(req, env);
   if (req.method === "POST" && p === "/api/survey") return stage2(req, env);
   if (req.method === "POST" && p === "/api/event") return pageEvent(req, env);
+  if (req.method === "POST" && p === "/api/plan") return planStatus(req, env);
+  if (req.method === "POST" && p === "/api/checkout") return createCheckout(req, env);
   if (req.method === "GET" && p === "/survey.json") return json(survey, 200, { "cache-control": "max-age=300" });
   if (req.method === "GET" && p === "/notice.json") return publicNotice(env);
   if (req.method === "GET" && (p === "/incidents" || p.startsWith("/incidents/"))) {

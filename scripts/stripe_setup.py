@@ -2,10 +2,10 @@
 
 すでにあるものは作らない（何回実行しても同じ結果になる）。テストと本番で同じものを作れる。
   - 商品「みまもりプラン」と、価格 300円/月・3,000円/年（税込）
-  - 支払いリンク2つ（14日無料・利用規約への同意必須・支払いボタン下の説明文。client_reference_id はURLで受け取る）
+  - 以前の支払いリンクは無効にする（申込みは Worker が Checkout Session を作る。worker/src/checkout.js）
   - カスタマーポータル（解約を許可・解約理由を聞く）
   - Webhook（worker の /stripe/webhook）
-支払いリンクとポータルのURLは config/public.json に書く。Webhook の署名シークレットは画面に出さず、
+価格IDとポータルのURLは config/public.json に書く。Webhook の署名シークレットは画面に出さず、
 --secret-out のファイルにだけ書く（ワークフローがそれを GitHub Secrets に入れて消す）。
 
 使い方: python -m scripts.stripe_setup --mode test [--recreate-webhook] [--secret-out PATH]
@@ -30,12 +30,6 @@ EVENTS = ["checkout.session.completed", "customer.subscription.updated", "custom
           "invoice.paid", "charge.refunded"]
 CANCEL_REASONS = ["too_expensive", "missing_features", "switched_service", "unused", "customer_service",
                   "too_complex", "low_quality", "other"]
-CUSTOM_TEXT = {
-    "monthly": "14日間の無料期間のあと、月300円（税込）を毎月自動で請求します。無料期間中に解約すれば料金はかかりません。"
-               "解約はLINEのメニューからいつでもでき、日割りの返金はなく、支払い済みの期間の終わりまで使えます。18歳以上の方が対象です。",
-    "annual": "14日間の無料期間のあと、年3,000円（税込）を毎年自動で請求します。無料期間中に解約すれば料金はかかりません。"
-              "解約はLINEのメニューからいつでもでき、日割りの返金はなく、支払い済みの期間の終わりまで使えます。18歳以上の方が対象です。",
-}
 PLANS = {"monthly": ("month", "price_monthly"), "annual": ("year", "price_annual")}
 
 
@@ -93,19 +87,6 @@ def find(items: list[dict], kind: str) -> dict | None:
     return next((x for x in items if (x.get("metadata") or {}).get(TAG) == kind), None)
 
 
-def link_consent(mode: str) -> dict:
-    """支払いリンクで利用規約への同意を求める設定。
-
-    live では必ず付ける。test（サンドボックス）は Stripe の公開情報に利用規約URLを
-    入れられず、付けると作成が失敗するので付けない。plan.html の同意欄はどちらでも残る。
-    """
-    if mode == "live":
-        return {"consent_collection": {"terms_of_service": "required"}}
-    if mode == "test":
-        return {}
-    raise SetupError(f"不明なモードです：{mode}")
-
-
 def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = False) -> dict:
     created = []
     # 商品
@@ -126,24 +107,12 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
                                          "metadata": {TAG: plan}})
             created.append(f"price_{plan}")
         price_ids[plan] = p["id"]
-    # 支払いリンク
-    links = call("GET", "/payment_links", {"active": True, "limit": 100})["data"]
-    urls = {}
-    for plan in PLANS:
-        common = {"custom_text": {"submit": {"message": CUSTOM_TEXT[plan]}},
-                  "after_completion": {"type": "hosted_confirmation",
-                                       "hosted_confirmation": {"custom_message": "お申し込みありがとうございます。LINEに戻ってお使いください。"}}}
-        link = find(links, plan)
-        if not link:
-            params = {"line_items": [{"price": price_ids[plan], "quantity": 1}],
-                      "subscription_data": {"trial_period_days": 14},
-                      "metadata": {TAG: plan}, **common}
-            params.update(link_consent(mode))
-            link = call("POST", "/payment_links", params)
-            created.append(f"link_{plan}")
-        else:
-            call("POST", f"/payment_links/{link['id']}", common)  # 説明文を最新にそろえる
-        urls[plan] = link["url"]
+    # 支払いリンクは使わない（申込みは Worker が Checkout Session を作る）。以前に作ったものは無効にする
+    deactivated = []
+    for link in call("GET", "/payment_links", {"active": True, "limit": 100})["data"]:
+        if (link.get("metadata") or {}).get(TAG) in PLANS:
+            call("POST", f"/payment_links/{link['id']}", {"active": False})
+            deactivated.append(link["id"])
     # カスタマーポータル（解約を許可し、解約理由を聞く）
     portal_params = {
         "business_profile": {"privacy_policy_url": f"{site}/legal/privacy.html", "terms_of_service_url": f"{site}/legal/terms.html"},
@@ -176,14 +145,14 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
         created.append("webhook")
     else:
         call("POST", f"/webhook_endpoints/{hooks[0]['id']}", {"enabled_events": EVENTS})
-    return {"created": created, "payment_link_monthly": urls["monthly"], "payment_link_annual": urls["annual"],
+    return {"created": created, "deactivated": deactivated, "price_monthly": price_ids["monthly"], "price_annual": price_ids["annual"],
             "portal_url": (portal.get("login_page") or {}).get("url") or "", "webhook_secret": secret}
 
 
 def write_config(mode: str, result: dict, path: Path | None = None) -> bool:
     path = path or CONFIG_PATH
     conf = json.loads(path.read_text(encoding="utf-8"))
-    new = {k: result[k] for k in ("payment_link_monthly", "payment_link_annual", "portal_url")}
+    new = {k: result[k] for k in ("price_monthly", "price_annual", "portal_url")}
     changed = conf["stripe"].get(mode) != new or conf["stripe"]["active"] != mode
     conf["stripe"][mode] = new
     conf["stripe"]["active"] = mode
@@ -212,8 +181,9 @@ def main(argv=None) -> int:
     changed = write_config(a.mode, r)
     print(f"モード：{a.mode}")
     print("新しく作ったもの：" + ("、".join(r["created"]) or "なし（すべて作成済み）"))
-    print(f"月払いのリンク：{r['payment_link_monthly']}")
-    print(f"年払いのリンク：{r['payment_link_annual']}")
+    print("無効にした支払いリンク：" + (f"{len(r['deactivated'])}件" if r["deactivated"] else "なし"))
+    print(f"月払いの価格ID：{r['price_monthly']}")
+    print(f"年払いの価格ID：{r['price_annual']}")
     print(f"ポータル：{r['portal_url']}")
     print("Webhook の署名シークレット：" + ("新しく作成（GitHub Secrets に保存します）" if r["webhook_secret"] else "作成済みのものを使う"))
     print("config/public.json：" + ("更新" if changed else "変更なし"))

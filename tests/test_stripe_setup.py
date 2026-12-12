@@ -47,43 +47,34 @@ class StripeSetupTest(unittest.TestCase):
     def test_idempotent_and_complete(self):
         f = FakeStripe()
         r1 = s.setup(f, "test", "https://w.example", "https://w.example")
-        self.assertEqual(set(r1["created"]), {"product", "price_monthly", "price_annual", "link_monthly", "link_annual", "portal", "webhook"})
+        self.assertEqual(set(r1["created"]), {"product", "price_monthly", "price_annual", "portal", "webhook"})
         self.assertTrue(r1["webhook_secret"].startswith("whsec_"))
         r2 = s.setup(f, "test", "https://w.example", "https://w.example")
         self.assertEqual(r2["created"], [])          # 2回目は何も作らない
         self.assertIsNone(r2["webhook_secret"])
-        self.assertEqual(r1["payment_link_monthly"], r2["payment_link_monthly"])
-        links = f.objs["/payment_links"]
-        for l in links:
-            self.assertEqual(l["subscription_data"], {"trial_period_days": 14})
-            self.assertNotIn("consent_collection", l)  # test（サンドボックス）では付けない
-        monthly = next(l for l in links if l["metadata"]["mimache"] == "monthly")
-        self.assertEqual(monthly["custom_text"]["submit"]["message"], s.CUSTOM_TEXT["monthly"])
-        self.assertIn("月300円（税込）", s.CUSTOM_TEXT["monthly"])
-        self.assertIn("年3,000円（税込）", s.CUSTOM_TEXT["annual"])
+        self.assertEqual(r1["price_monthly"], r2["price_monthly"])
+        self.assertEqual(f.objs["/payment_links"], [])  # 支払いリンクは作らない
         prices = f.objs["/prices"]
         self.assertEqual(sorted(p["unit_amount"] for p in prices), [300, 3000])
         self.assertTrue(all(p["tax_behavior"] == "inclusive" and p["currency"] == "jpy" for p in prices))
+        monthly = next(p for p in prices if p["metadata"]["mimache"] == "monthly")
+        self.assertEqual(r1["price_monthly"], monthly["id"])
         portal = f.objs["/billing_portal/configurations"][0]
         self.assertTrue(portal["features"]["subscription_cancel"]["cancellation_reason"]["enabled"])
         hook = f.objs["/webhook_endpoints"][0]
         self.assertEqual(hook["url"], "https://w.example/stripe/webhook")
         self.assertEqual(set(hook["enabled_events"]), set(s.EVENTS))
+        self.assertIn("checkout.session.completed", s.EVENTS)
 
-    def test_live_links_require_terms_consent(self):
+    def test_old_payment_links_are_deactivated(self):
         f = FakeStripe()
-        s.setup(f, "live", "https://w.example", "https://w.example")
-        links = f.objs["/payment_links"]
-        self.assertEqual(len(links), 2)
-        for l in links:
-            self.assertEqual(l["consent_collection"], {"terms_of_service": "required"})
-            self.assertEqual(l["subscription_data"], {"trial_period_days": 14})
-
-    def test_link_consent_by_mode(self):
-        self.assertEqual(s.link_consent("live"), {"consent_collection": {"terms_of_service": "required"}})
-        self.assertEqual(s.link_consent("test"), {})
-        with self.assertRaises(s.SetupError):
-            s.link_consent("prod")
+        f.objs["/payment_links"] = [{"id": "plink_m", "active": True, "metadata": {"mimache": "monthly"}},
+                                    {"id": "plink_a", "active": True, "metadata": {"mimache": "annual"}},
+                                    {"id": "plink_other", "active": True, "metadata": {}}]
+        r = s.setup(f, "live", "https://w.example", "https://w.example")
+        self.assertEqual(sorted(r["deactivated"]), ["plink_a", "plink_m"])
+        self.assertIn(("/payment_links/plink_m", {"active": False}), f.posts)
+        self.assertNotIn("/payment_links/plink_other", [p for p, _ in f.posts])
 
     def test_recreate_webhook(self):
         f = FakeStripe()
@@ -117,7 +108,8 @@ class StripeSetupTest(unittest.TestCase):
             self.assertTrue((Path(d) / "whsec").read_text().startswith("whsec_"))
             c = json.loads(conf.read_text(encoding="utf-8"))
             self.assertEqual(c["stripe"]["active"], "test")
-            self.assertTrue(c["stripe"]["test"]["payment_link_annual"].startswith("https://buy.stripe.com/"))
+            self.assertTrue(c["stripe"]["test"]["price_annual"].startswith("id"))
+            self.assertNotIn("payment_link_annual", c["stripe"]["test"])
             self.assertTrue(c["stripe"]["test"]["portal_url"].startswith("https://billing.stripe.com/"))
 
 
