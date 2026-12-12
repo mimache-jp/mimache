@@ -134,3 +134,21 @@ test("B の7：ダッシュボードに状況を見た人数・合計の分布�
   assert.ok((p.shows.status_first || 0) + (p.shows.apply_needed || 0) >= 1);
   assert.match(planFunnelSection(p), /無料版で5件に達した人/);
 });
+
+test("追加 C の取り込み後：楽天証券とタイムズカーを登録した人の「あなたの状況」（タイムズは公式ページで確かめられず未取り込み）", async () => {
+  const { env } = setup();
+  // pipeline/importer.py が 2026-12-12 の取り込みで送った形（楽天証券 第4報）。タイムズ（第6報）は公式ページが 403 で unverified
+  await route(post("/api/deliver", { incident_id: "rakuten-sec-imp", service_id: "rakuten-sec", kind: "alert", silent: true,
+    free_text: "x", paid_text: "x", published: "2026-12-11", announced_at: "2026-12-11",
+    record: { compensation_status: "あり", has_compensation: true, amount_yen: 2000, amount_text: "お一人あたり2,000円の現金相当",
+      eligibility: "個人情報に加え、商品別資産情報・申告した年収情報・申告した資産情報のいずれか1つ以上が漏えいしたお客様",
+      application_required: false, official_url: "https://www.rakuten-sec.co.jp/web/company/newsrelease/pdf/press2026121101.pdf" } }, auth), env);
+  await user(env, "t"); await reg(env, "t", "rakuten-sec"); await reg(env, "t", "times");
+  const d = await statusData(env, "t", { names: { "rakuten-sec": "楽天証券", times: "タイムズカー" }, now: new Date("2026-12-12T03:00:00Z") });
+  assert.equal(statusText(d), [
+    "あなたが登録したサービスで", "公表されている見舞金・お詫び", "",
+    "楽天証券　2,000円相当　対象条件あり・個別に案内",
+    "─────────", "公表額の合計　2,000円", STATUS_NOTE, "",
+    "過去12か月に公表された漏えい：1件",
+  ].join("\n"));
+});
