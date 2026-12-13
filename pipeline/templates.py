@@ -354,3 +354,84 @@ def press_reported(company: str, url: str) -> str:
     """運営者の確認が24時間ない「金額あり」の事案に、1回だけ送る金額なしの案内（金額・手続きは書かない）。"""
     return (f"{company}が見舞金・補償について発表したと報じられています。金額や手続きは公式サイトでご確認ください。\n"
             f"公式サイト：{url}")
+
+
+# ---- SNS（X・スレッズ）の自動投稿。pipeline/sns_post.py が使う。AI は使わず、照合を通った項目を差し込むだけ ----
+# X は本文に URL を入れない（URL 付きの投稿は料金が高い）。代わりにプロフィールの LINE へ案内する。スレッズは出典の URL を付ける
+SNS_X_FOOTER = "くわしくはプロフィールのLINEから"
+SNS_X_LIMIT = 280            # X の数え方（全角は2、URL は23）での上限
+SNS_THREADS_LIMIT = 500
+
+
+def x_weight(text: str) -> int:
+    """X の文字数の数え方（全角は2、URL は23）。280 以下で投稿できる。"""
+    n = 0
+    for part in text.replace("\n", " \n ").split(" "):
+        if part.startswith("https://") or part.startswith("http://"):
+            n += 23
+        else:
+            n += sum(1 if ord(c) < 0x1100 else 2 for c in part)
+        n += 1
+    return n - 1
+
+
+def _sns_pair(body_variants: list[str], url: str | None) -> dict:
+    """X 用（URL なし・プロフィールへの案内つき）とスレッズ用（出典の URL つき）。X に収まらないときは短い言い方を順に試す。"""
+    x = ""
+    for b in body_variants:
+        for t in (f"{b}\n{SNS_X_FOOTER}", b):
+            if x_weight(t) <= SNS_X_LIMIT:
+                x = t
+                break
+        if x:
+            break
+    threads = f"{body_variants[0]}\n公式発表：{url}" if url else body_variants[0]
+    return {"x": x, "threads": threads[:SNS_THREADS_LIMIT]}
+
+
+def sns_leak(company: str, rec: dict, cause: str = "") -> dict:
+    """漏えいの速報（公式発表の言い方のまま：件数・漏えいした情報・「可能性」の段階）。X に収まらなければ原因、次に件数などを省く。"""
+    full = f"【漏えいの公式発表】{company}が、{announced(rec, cause)}。"
+    no_cause = f"【漏えいの公式発表】{company}が、{announced({**rec, 'via_vendor': ''}, '')}。"
+    word = "流出" if rec.get("leak_word") == "流出" else "漏えい"
+    stage = "した" if rec.get("leak_certainty") == "漏えい" else "した可能性がある"
+    short = f"【漏えいの公式発表】{company}が、個人情報が{word}{stage}と発表しました。"
+    return _sns_pair([full, no_cause, short], rec.get("official_url"))
+
+
+def sns_money(company: str, rec: dict) -> dict | None:
+    """見舞金の公表（額が確かめられたときだけ。1事案1回）。額は会社が公表した言い方のまま。"""
+    a = public_amount(rec)
+    if not a or rec.get("money_pending"):
+        return None
+    what = f"見舞金{a}を公表しました" if a.endswith("円") else f"見舞金（{a}）を公表しました"
+    body = f"【見舞金の公式発表】{company}が、{what}。対象かどうかや手続きは、{company}の公式の案内で確認できます。"
+    return _sns_pair([body, f"【見舞金の公式発表】{company}が、{what}。"], rec.get("official_url"))
+
+
+def sns_tip(text: str, source_name: str, source_url: str) -> dict:
+    """漏えい対策のコツ（data/sns_tips.json の文例。出典の機関名を添える。X には URL を付けない）。"""
+    body = f"【漏えい対策のコツ】{text}"
+    x = f"{body}（出典：{source_name}）"
+    if x_weight(x) > SNS_X_LIMIT:
+        x = body if x_weight(body) <= SNS_X_LIMIT else ""
+    return {"x": x, "threads": f"{body}\n出典：{source_name} {source_url}"[:SNS_THREADS_LIMIT]}
+
+
+def sns_weekly(week_label: str, leaks: int, money: int) -> dict:
+    """週のまとめ（日曜の夜）。件数だけ（会社の名前・評価・順位は書かない）。"""
+    body = f"【今週の公式発表】{week_label}に公表された個人情報の漏えいは{leaks}件、見舞金の発表は{money}件でした。"
+    return _sns_pair([body], None)
+
+
+def sns_check(texts: dict) -> list[str]:
+    """投稿の前の点検：禁止語・X の文字数・X に URL がないこと。"""
+    problems = [f"禁止語：{w}" for w in lint(*texts.values())]
+    x = texts.get("x") or ""
+    if x and x_weight(x) > SNS_X_LIMIT:
+        problems.append("X の文字数")
+    if "http" in x:
+        problems.append("X に URL")
+    if len(texts.get("threads") or "") > SNS_THREADS_LIMIT:
+        problems.append("スレッズの文字数")
+    return problems
