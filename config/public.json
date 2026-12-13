@@ -20,9 +20,16 @@
  },
  "free_service_limit": 5,
  "features": {
-  "note": "公開前の点検（6）：status_total を false にすると「あなたの状況」の公表額の合計（と注意書き）を出さない。upsell を false にすると有料の案内を出さない",
+  "note": "公開前の点検（6）：status_total を false にすると「あなたの状況」の公表額の合計（と注意書き）を出さない。upsell を false にすると有料の案内を出さない。sns_x・sns_threads を false にすると、その SNS には投稿しない（試運転の文面も送らない）",
   "status_total": true,
-  "upsell": true
+  "upsell": true,
+  "sns_x": true,
+  "sns_threads": true
+ },
+ "sns": {
+  "note": "SNS の自動投稿（pipeline/sns_post.py）。x_monthly_limit：X の1か月の投稿の上限（費用のため）。8割で運営者の LINE に知らせ、上限で X だけ止める。daily_news_limit：漏えいの速報と見舞金の公表の1日の上限",
+  "x_monthly_limit": 90,
+  "daily_news_limit": 3
  },
  "reward_monthly": 600,
  "reward_annual": 1500,

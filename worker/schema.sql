@@ -403,3 +403,18 @@ CREATE TABLE IF NOT EXISTS incident_recipients (
   PRIMARY KEY (incident_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_incident_recipients_user ON incident_recipients(user_id);
+
+-- SNS（X・スレッズ）の自動投稿の記録（worker/src/snspost.js）。同じもの（種類と ref）は2回投稿しない
+CREATE TABLE IF NOT EXISTS sns_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  kind TEXT NOT NULL,                     -- leak（漏えいの速報）/ money（見舞金の公表）/ tip（漏えい対策のコツ）/ weekly（週のまとめ）
+  ref TEXT NOT NULL,                      -- 事案ID（leak・money）、日付（tip）、週の月曜（weekly）
+  texts TEXT NOT NULL,                    -- {"x": ..., "threads": ...}
+  status TEXT NOT NULL DEFAULT 'queued',  -- queued / posted / dry（試運転：運営者の LINE に送っただけ）/ failed / skipped
+  x_id TEXT, x_status TEXT,               -- 投稿ID と結果（posted / dry / failed / off / cap / lint / none）
+  threads_id TEXT, threads_status TEXT,
+  posted_at TEXT,
+  day TEXT,                               -- 投稿した日（JST）
+  UNIQUE (kind, ref)
+);

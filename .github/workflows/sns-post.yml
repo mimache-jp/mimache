@@ -1,0 +1,61 @@
+name: sns-post
+# SNS（X・スレッズ）への自動投稿（pipeline/sns_post.py）。1時間ごとに、Worker が決めた「いま投稿するもの」を投稿する。
+# 鍵（X_API_KEY・X_API_SECRET・X_ACCESS_TOKEN・X_ACCESS_SECRET・THREADS_ACCESS_TOKEN・THREADS_USER_ID）がそろい、
+# DRY_RUN が "0" のときだけ本当に投稿する。それまでは試運転：投稿する予定の文面を運営者の LINE に送る（ログには文面を出さない）。
+# 月曜の朝（JST 4時台）に、スレッズの鍵（60日で切れる）を延長して GitHub Secrets に入れ直す（GH_DISPATCH_TOKEN を使う）。
+on:
+  schedule:
+    - cron: "5 * * * *"
+    - cron: "35 19 * * 0"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto（いつもどおり）／preview（見本を運営者の LINE に送るだけ）／refresh（スレッズの鍵を延長）"
+        type: choice
+        options: [auto, preview, refresh]
+        default: auto
+permissions:
+  contents: read
+concurrency:
+  group: sns-post
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+      X_API_KEY: ${{ secrets.X_API_KEY }}
+      X_API_SECRET: ${{ secrets.X_API_SECRET }}
+      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+      X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+      THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+      THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+      MODE: ${{ github.event.schedule == '35 19 * * 0' && 'refresh' || inputs.mode || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: state for the preview
+        if: env.MODE == 'preview'
+        run: python -m pipeline.state_sync pull
+      - name: post
+        if: env.MODE != 'refresh'
+        run: |
+          if [ "$MODE" = "preview" ]; then python -m pipeline.sns_post --preview; else python -m pipeline.sns_post; fi
+      - name: refresh the threads token
+        if: env.MODE == 'refresh'
+        env:
+          GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+        run: |
+          out="$RUNNER_TEMP/threads-token"
+          python -m pipeline.sns_post --refresh-threads "$out"
+          if [ -s "$out" ]; then
+            if gh secret set THREADS_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" < "$out"; then echo "新しい鍵を GitHub Secrets に入れました"; else
+              python -c "from pipeline.sns_post import _worker_post; _worker_post('/api/sns/alert', {'text': 'スレッズの鍵は延長できましたが、GitHub Secrets に入れ直せませんでした（GH_DISPATCH_TOKEN の Secrets の権限）。scripts/secrets.ps1 で入れ直してください。'})"
+              rm -f "$out"; exit 1
+            fi
+          fi
+          rm -f "$out"

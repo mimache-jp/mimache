@@ -32,10 +32,12 @@ $secrets = [ordered]@{
   "STRIPE_TEST_SECRET_KEY"  = @($false, "任意。本番キーと別にテスト用キーも置くとき（sk_test_）")
   "STRIPE_WEBHOOK_SECRET"   = @($false, "ふつうは入れなくてよい。Actions の stripe-setup が自動で入れる")
   "ANTHROPIC_API_KEY"       = @($true,  "console.anthropic.com → API Keys（公式発表の読み取りに使う）")
-  "X_API_KEY"               = @($false, "X の投稿を使うとき。developer.x.com → アプリ → Keys and tokens")
-  "X_API_SECRET"            = @($false, "同上")
-  "X_ACCESS_TOKEN"          = @($false, "同上（Read and write で作る）")
-  "X_ACCESS_SECRET"         = @($false, "同上")
+  "X_API_KEY"               = @($false, "SNS の自動投稿（sns-post）で X に投稿するとき。developer.x.com → アプリ → Keys and tokens → API Key")
+  "X_API_SECRET"            = @($false, "同上の API Key Secret")
+  "X_ACCESS_TOKEN"          = @($false, "同上の Access Token（User authentication settings を Read and write にしてから作る）")
+  "X_ACCESS_SECRET"         = @($false, "同上の Access Token Secret")
+  "THREADS_ACCESS_TOKEN"    = @($false, "SNS の自動投稿でスレッズに投稿するとき。Meta for Developers → アプリ → Threads API の長期アクセストークン（60日。毎週自動で延長します）")
+  "THREADS_USER_ID"         = @($false, "同上のスレッズのユーザーID（数字）")
 }
 
 function Show-Help($name) {

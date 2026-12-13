@@ -46,6 +46,25 @@ def notify_operator(text: str) -> None:
                        headers={"Authorization": f"Bearer {token}"})
 
 
+# ---- SNS（X・スレッズ）の自動投稿：照合を通って配信した事案を Worker に預ける。投稿は sns-post（pipeline/sns_post.py）が行う ----
+
+def queue_sns(kind: str, incident_id: str, texts: dict | None) -> None:
+    """kind：leak（漏えいの速報）/ money（見舞金の公表）。試運転（DRY_RUN が 0 でない）や禁止語があるときは預けない。
+    Worker は公開（launched_at）より前のものや、公開前に確かめた事案の速報を受け付けない。"""
+    from . import templates
+    url, token = worker_url(), env("DELIVER_TOKEN")
+    if not texts or not url or not token or dry_run():
+        log_event("sns_queue_skipped", incident=incident_id, sns_kind=kind)
+        return
+    problems = templates.sns_check(texts)
+    if problems:
+        log_event("sns_queue_blocked", incident=incident_id, sns_kind=kind, problems=problems)
+        return
+    res = http_post_json(url + "/api/sns/queue", {"kind": kind, "incident_id": incident_id, "texts": texts},
+                         headers={"Authorization": f"Bearer {token}"})
+    log_event("sns_queued", incident=incident_id, sns_kind=kind, queued=bool(res.get("queued")), reason=res.get("reason", ""))
+
+
 # ---- X（URLなしの投稿だけ。1投稿約0.015ドル）----
 
 def _oauth1_header(method: str, url: str, keys: dict) -> str:

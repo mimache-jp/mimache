@@ -530,6 +530,7 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime, by: str 
         return "sent"                                  # 送ったあとで止まった：2回は送らない
     run.deliver(inc, "followup_compensation", free, paid, inc["record"], review_pending=False, service_ids=sids)
     inc["review_sent"] = r["id"]
+    run.queue_sns(inc, inc["record"], r["company"])     # 見舞金の額が確かめられたら SNS に1回（額がない・未定のときは投稿しない）
     log_event("review_sent", review=r["id"], incident=inc["id"], edited=r["status"] == "edit")
     return "sent"
 

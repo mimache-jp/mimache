@@ -23,6 +23,7 @@ import { publicNotice, setShutdown } from "./shutdown.js";
 import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipeline.js";
 import { getStops, postStops } from "./stops.js";
 import { openCount, postSns, snsSource } from "./sns.js";
+import { queueSns, snsAlertRoute, snsPlan, snsResult } from "./snspost.js";
 import { candidateResult, candidatesList } from "./candidates.js";
 import { doneReview, listReviews, putReview, reviewEdit } from "./reviews.js";
 import { countingDB, flushUsage } from "./usage.js";
@@ -81,6 +82,10 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/api/stops") return getStops(env);
   if (req.method === "GET" && p === "/api/sns/source") return snsSource(env);
   if (req.method === "POST" && p === "/api/sns") return postSns(req, env);
+  if (req.method === "POST" && p === "/api/sns/queue") return queueSns(req, env);
+  if (req.method === "GET" && p === "/api/sns/plan") return snsPlan(env);
+  if (req.method === "POST" && p === "/api/sns/result") return snsResult(req, env);
+  if (req.method === "POST" && p === "/api/sns/alert") return snsAlertRoute(req, env);
   if (req.method === "GET" && p === "/api/candidates") return candidatesList(env);
   if (req.method === "POST" && p === "/api/candidates") return candidateResult(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);

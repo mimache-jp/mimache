@@ -212,11 +212,7 @@ def send_flash(inc: dict, rec: dict, services: dict, source_text: str) -> None:
             answer_text=templates.answer_using(company, rec), unsure_text=templates.answer_unsure(company, rec))
     common.bump_metric("flashed", 1)
     inc["flashed_at"] = now().isoformat()
-    if rec.get("has_compensation"):
-        try:
-            outbound.post_x(templates.x_post(service["name"], rec))
-        except Exception as e:
-            log_event("x_error", error=str(e)[:200])
+    queue_sns(inc, rec, company, cause, leak=True)
 
 
 def send_follow_up(inc: dict, rec: dict, services: dict, condition: str) -> None:
@@ -229,9 +225,22 @@ def send_follow_up(inc: dict, rec: dict, services: dict, condition: str) -> None
     kind = {"confirmed": "followup_compensation" if rec.get("has_compensation") else "followup_eligibility",
             "retraction": "followup_correction", "action": "followup_application"}.get(condition, f"followup_{condition}")
     deliver(inc, kind, free, paid, rec)
+    if kind != "followup_correction":
+        queue_sns(inc, rec, company)
 
 
-def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
+def queue_sns(inc: dict, rec: dict, company: str, cause: str = "", leak: bool = False) -> None:
+    """SNS の自動投稿に預ける（照合を通って配信したものだけ）。速報は1回、見舞金は額が確かめられたときに1回（Worker が同じものを断る）。"""
+    try:
+        if leak:
+            outbound.queue_sns("leak", inc["id"], templates.sns_leak(company, rec, cause))
+        if rec.get("has_compensation") and not rec.get("money_pending"):
+            outbound.queue_sns("money", inc["id"], templates.sns_money(company, rec))
+    except Exception as e:
+        log_event("sns_queue_error", incident=inc.get("id"), error=str(e)[:200])
+
+
+def follow_up_conditions)(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
     """前回の読み取りと比べて、続報を送る条件を返す（tracking-design.md 6. B・next-batch.md 追加 A の5・6）。"""
     conds = []
     if new.get("retracted") and not old.get("retracted"):

@@ -58,16 +58,7 @@ def domain(url: str) -> str:
     return urllib.parse.urlsplit(url).hostname or url
 
 
-def x_weight(text: str) -> int:
-    """X の文字数の数え方（全角は2、URL は23）。280 以下で投稿できる。"""
-    n = 0
-    for part in text.replace("\n", " \n ").split(" "):
-        if part.startswith("https://"):
-            n += 23
-        else:
-            n += sum(1 if ord(c) < 0x1100 else 2 for c in part)
-        n += 1
-    return n - 1
+x_weight = templates.x_weight   # 数え方は templates に1か所
 
 
 def weekly_texts(open_: list[dict], today: str) -> tuple[str, dict]:
