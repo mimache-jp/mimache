@@ -143,8 +143,8 @@ test("無料の人への「プラン」：無料期間を使ったかどうか�
   await reg(env, "U1");
   await reg(env, "U2");
   await env.DB.prepare("INSERT INTO trial_uses (user_id, mode, used_at) VALUES ('U2', 'test', '2026-12-01T00:00:00Z')").run();
-  const a = (await answerMenu(env, "U1", "プラン")).messages[0].text;
-  const b = (await answerMenu(env, "U2", "プラン")).messages[0].text;
+  const a = (await answerMenu(env, "U1", "プラン")).messages[0].altText;
+  const b = (await answerMenu(env, "U2", "プラン")).messages[0].altText;
   assert.match(a, /初めてお申し込みの方は、最初の14日間が無料です/);
   assert.doesNotMatch(b, /14日間が無料/);
   assert.match(b, /お申し込みの日から料金がかかります/);
