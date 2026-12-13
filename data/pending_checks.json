@@ -24,23 +24,6 @@
    "press_amount": null,
    "press_amounts": "",
    "press": []
-  },
-  {
-   "id": "monex-2783ecd51e3b88d8",
-   "company": "マネックス証券",
-   "official_url_candidate": "https://info.monex.co.jp/press/pdf/press2026_11_27_monex_pr.pdf",
-   "press_amount": null,
-   "press_amounts": "日本経済新聞 3,000円・Impress（INTERNET Watch など） 5,000円／2,000円／30,000円",
-   "press": [
-    {
-     "outlet": "日本経済新聞",
-     "url": "https://www.nikkei.com/article/DGXZQOUB2782S0X21C26A1000000/"
-    },
-    {
-     "outlet": "Impress（INTERNET Watch など）",
-     "url": "https://www.watch.impress.co.jp/docs/news/2160160.html"
-    }
-   ]
   }
  ]
 }
