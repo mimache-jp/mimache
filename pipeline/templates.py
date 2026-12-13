@@ -300,7 +300,8 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
     if condition in ("compensation", "application") and rec.get("has_compensation"):
         if rec.get("application_required") is False:
             amt = public_amount(rec)
-            return "\n".join([head] + ([f"公表額（1人あたり・会社の発表）：{amt}"] if amt else []) + [no_application(company), f"公式発表：{rec['official_url']}"])
+            who = [f"会社が発表した対象条件：{rec['eligibility']}"] if paid and rec.get("eligibility") else []
+            return "\n".join([head] + ([f"公表額（1人あたり・会社の発表）：{amt}"] if amt else []) + who + [no_application(company), f"公式発表：{rec['official_url']}"])
         return (paid_guide if paid else free_alert)(service_name, rec, today, title=head)
     lines = [head]
     if condition == "scam" and rec.get("scam_warning"):
