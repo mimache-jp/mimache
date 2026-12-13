@@ -106,7 +106,7 @@ test("金額がないときは「合っている」で送れない（合図も�
   assert.match(await reviewUrlPaste(env, "Uoperator", "https://evil.example.com/news/9"), /受け付けませんでした/);
   assert.match(await reviewUrlPaste(env, "Uoperator", "https://www.sample-shop.co.jp/news/9"), /受け付けました/);
   assert.equal((await env.DB.prepare("SELECT official_url FROM reviews").first()).official_url, "https://www.sample-shop.co.jp/news/9");
-  assert.equal(pushes(sent).length, 2);                                                // 新しいボタンで知らせ直し
+  assert.equal(pushes(sent).length, 3);                                                // 作る（短い知らせ）・カード・新しいボタンで知らせ直し
   assert.match(await reviewPostback(env, "Uoperator", dataOf(flexOf(sent), "合っている・送る").data), /金額が分からない/);
   assert.equal((await env.DB.prepare("SELECT status FROM reviews").first()).status, "open");
 });
