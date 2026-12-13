@@ -1,0 +1,11 @@
+{
+ "note": "運営者が公式サイトで確かめた公式ドメイン。Actions の official-recheck で記録済みドメイン（state/official_domains.json）に入れ、確認中の事案をすぐ確かめ直す",
+ "checked_on": "2026-12-13",
+ "entries": [
+  {"company": "マネックス証券株式会社", "aliases": ["マネックス証券"], "domains": ["monex.co.jp"]},
+  {"company": "株式会社良品計画", "aliases": ["無印良品", "MUJI"], "domains": ["ryohin-keikaku.jp", "muji.com"]},
+  {"company": "株式会社アンドエスティHD", "aliases": ["アンドエスティ", "and ST", "アダストリア"], "domains": ["andst-hd.co.jp"], "notice": "https://www.andst-hd.co.jp/news/notice/"},
+  {"company": "株式会社カプコン", "aliases": ["カプコン"], "domains": ["capcom.co.jp"]},
+  {"company": "佐川急便株式会社", "aliases": ["佐川急便"], "domains": ["sagawa-exp.co.jp"]}
+ ]
+}

@@ -551,31 +551,61 @@ def process_pending(polite, services: dict, incidents: dict, t: datetime | None 
         if done >= MAX_PENDING_PER_RUN:
             break
         done += 1
-        case["checks"] = case.get("checks", 0) + 1
-        case["last_check"] = t.isoformat()
-        try:
-            r = auto_confirm(polite, case, services, incidents, t, call)
-        except Exception as e:
-            log_event("pending_error", case=key, error=str(e)[:200])
-            r = {"ok": False, "reason": case.get("reason")}
-        if r["ok"]:
-            iid = make_incident(r, case, services, incidents, t)
-            if iid:
-                added.append(iid)
-            case.update(status="confirmed", incident=iid, confirmed_at=t.isoformat(), method=r["method"])
-            log_event("pending_confirmed", case=key, method=r["method"])
-            continue
-        case["reason"] = r.get("reason") or case.get("reason")
-        nxt = next_check(case["first_seen"], case["checks"])
-        if nxt is None:
-            case["status"] = "gave_up"            # 90日たっても公式発表が見つからない：利用者には一切出さない
-            log_event("pending_gave_up", case=key, reason=case["reason"])
-        else:
-            case["next_check"] = max(nxt, t.isoformat())
+        _, iid = check_case(polite, key, case, services, incidents, t, call)
+        if iid:
+            added.append(iid)
     for k in [k for k, c in store.items() if c.get("status") != "pending" and (c.get("last_check") or "") < (t - timedelta(days=120)).isoformat()]:
         del store[k]
     save_json(spath(PENDING), store)
     return added
+
+
+def check_case(polite, key: str, case: dict, services: dict, incidents: dict, t: datetime, call=None) -> tuple[dict, str | None]:
+    """「確認中」の1件を確かめ直す（case をその場で書き換える。保存は呼び出し側）。(auto_confirm の結果, 足した事案の id)。"""
+    case["checks"] = case.get("checks", 0) + 1
+    case["last_check"] = t.isoformat()
+    try:
+        r = auto_confirm(polite, case, services, incidents, t, call)
+    except Exception as e:
+        log_event("pending_error", case=key, error=str(e)[:200])
+        r = {"ok": False, "reason": case.get("reason"), "steps": [f"エラー：{str(e)[:120]}"]}
+    if r["ok"]:
+        iid = make_incident(r, case, services, incidents, t)
+        case.update(status="confirmed", incident=iid, confirmed_at=t.isoformat(), method=r["method"])
+        log_event("pending_confirmed", case=key, method=r["method"])
+        return r, iid
+    case["reason"] = r.get("reason") or case.get("reason")
+    nxt = next_check(case["first_seen"], case["checks"])
+    if nxt is None:
+        case["status"] = "gave_up"            # 90日たっても公式発表が見つからない：利用者には一切出さない
+        log_event("pending_gave_up", case=key, reason=case["reason"])
+    else:
+        case["next_check"] = max(nxt, t.isoformat())
+    return r, None
+
+
+def register_operator_domains(entries: list[dict], checked_on: str) -> list[str]:
+    """運営者が公式サイトで確かめた公式ドメインを記録する（会社名と別名の核ごと）。記録した会社名を返す。
+    ドメインの形でないもの・報道や SNS のドメインは入れない。"""
+    from .confirm import core_name, not_official
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", checked_on or ""):
+        raise ValueError("確認日（YYYY-MM-DD）がありません")
+    store = load_json(spath(DOMAINS), {})
+    done = []
+    for e in entries:
+        doms = [d.strip().lower() for d in e.get("domains") or []]
+        if not doms or any(not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", d) or not_official(f"https://{d}/") for d in doms):
+            raise ValueError(f"{e.get('company')}：公式ドメインの形ではありません：{doms}")
+        for n in [e["company"], *(e.get("aliases") or [])]:
+            key = core_name(n)
+            if len(key) < 2:
+                continue
+            cur = store.setdefault(key, {"domains": []})
+            cur["domains"] = list(dict.fromkeys(doms + cur["domains"]))[:4]
+            cur.update(by=verify.METHOD_OPERATOR, at=checked_on)
+        done.append(e["company"])
+    save_json(spath(DOMAINS), store)
+    return done
 
 
 def make_incident(r: dict, case: dict, services: dict, incidents: dict, t: datetime) -> str | None:

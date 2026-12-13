@@ -221,6 +221,33 @@ class PendingTest(Base):
         rows = {r["company"]: r["reason"] for r in official.unconfirmed_list(T)}
         self.assertEqual(rows, {"マネックス証券株式会社": "検索結果に公式ページの本文が出ない", "株式会社アンドエスティHD": "報道だけで、公式発表がまだない"})
 
+    def test_operator_domains_are_recorded_and_used_before_search(self):
+        done = official.register_operator_domains(
+            [{"company": "株式会社ためし計画", "aliases": ["ためし良品"], "domains": ["tameshi-keikaku.jp", "tameshi.com"]}], "2026-12-13")
+        self.assertEqual(done, ["株式会社ためし計画"])
+        store = common.load_json(official.spath(official.DOMAINS), {})
+        self.assertTrue(all(v["by"] == verify.METHOD_OPERATOR and v["at"] == "2026-12-13" for v in store.values()))
+        never = mock.Mock(side_effect=AssertionError("検索しない"))
+        self.assertEqual(official.resolve_domains("ためし良品", [], {}, search=never)[:2], (["tameshi-keikaku.jp", "tameshi.com"], "past"))
+        for bad in (["news.yahoo.co.jp"], ["https://x.jp/"], []):
+            with self.assertRaises(ValueError):
+                official.register_operator_domains([{"company": "株式会社ためし", "domains": bad}], "2026-12-13")
+        with self.assertRaises(ValueError):
+            official.register_operator_domains([{"company": "株式会社ためし", "domains": ["tameshi.jp"]}], "")
+
+    def test_check_case_rechecks_one_case_now_and_reports_the_steps(self):
+        official.add_pending("サンプル通販", first_seen=T.isoformat(), t=T)
+        store = common.load_json(official.spath(official.PENDING), {})
+        key = official.case_key("サンプル通販")
+        pages = Pages({"https://www.sample-shop.co.jp/news/": '<a href="/news/10">不正アクセスによる個人情報流出の可能性に関するお知らせ</a>',
+                       "https://www.sample-shop.co.jp/news/10": LEAK})
+        incidents = {}
+        r, iid = official.check_case(pages, key, store[key], SERVICES, incidents, T + timedelta(minutes=5), lambda *a, **k: {"content": []})
+        self.assertTrue(r["ok"])
+        self.assertTrue(r["steps"])
+        self.assertEqual((store[key]["status"], store[key]["incident"]), ("confirmed", iid))
+        self.assertEqual(incidents[iid]["status"], "pending")
+
     def test_gives_up_after_90_days(self):
         official.add_pending("見本の会社", first_seen=T.isoformat(), t=T, checks=len(official.check_offsets()) - 1)
         official.process_pending(Pages({}), {}, {}, T + timedelta(days=91), lambda *a, **k: {"content": []})
