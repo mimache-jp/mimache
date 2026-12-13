@@ -39,7 +39,8 @@ def features() -> dict:
 
 
 def x_keys() -> dict:
-    return {"ck": env("X_API_KEY"), "cs": env("X_API_SECRET"), "at": env("X_ACCESS_TOKEN"), "as": env("X_ACCESS_SECRET")}
+    # 貼り付けたときの前後の空白・改行で署名がずれないように取り除く
+    return {k: (env(n) or "").strip() for k, n in (("ck", "X_API_KEY"), ("cs", "X_API_SECRET"), ("at", "X_ACCESS_TOKEN"), ("as", "X_ACCESS_SECRET"))}
 
 
 def live(platform: str) -> bool:
