@@ -81,7 +81,7 @@ test("失敗は運営者へ。夜（0〜7時）は止めて、7時以降にま�
   assert.equal(pushes(sent).length, 0);
   await plan(env, "2026-12-12T22:05:00Z");                                   // JST 7時
   assert.equal(pushes(sent).length, 1);
-  assert.match(pushes(sent)[0], /X への投稿に失敗しました（漏えい対策のコツ・やり直しても失敗）：HTTP 503/);
+  assert.match(pushes(sent)[0], /Xへの投稿に失敗しました（漏えい対策のコツ・やり直しても失敗）：HTTP 503/);
   await plan(env, "2026-12-12T23:05:00Z");
   assert.equal(pushes(sent).length, 1);
   await snsResult(req(r("2026-12-14")), env, at("2026-12-14T03:10:00Z"));   // 昼はすぐ
