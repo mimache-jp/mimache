@@ -28,7 +28,7 @@
  },
  "sns": {
   "note": "SNS の自動投稿（pipeline/sns_post.py）。x_client_id：X の OAuth 2.0 の Client ID（秘密ではない。Client Secret は GitHub Secrets の X_CLIENT_SECRET）。x_monthly_limit：X の1か月の投稿の上限（費用のため）。8割で運営者の LINE に知らせ、上限で X だけ止める。daily_news_limit：漏えいの速報と見舞金の公表の1日の上限",
-  "x_client_id": "",
+  "x_client_id": "RkFkSFlSUEZMZXZNbnlTdHVGLUE6MTpjaQ",
   "x_monthly_limit": 90,
   "daily_news_limit": 3
  },
