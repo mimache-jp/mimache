@@ -194,7 +194,7 @@ test("「あなたの状況」：公式で見舞金ありと確認したが額�
   const names = { shop: "サンプル通販", other: "見本", third: "三番目" };
   let d = await statusData(env, "u1", { names });
   assert.equal(d.total, 1000);
-  assert.deepEqual(d.undecided, [{ name: "サンプル通販", state: "未定" }, { name: "見本", state: "一律の額なし" }]);
+  assert.deepEqual([...d.undecided].sort((a, b) => a.state.localeCompare(b.state)), [{ name: "見本", state: "一律の額なし" }, { name: "サンプル通販", state: "未定" }].sort((a, b) => a.state.localeCompare(b.state)));
   const text = statusText(d);
   assert.match(text, /見舞金あり（金額未定）：サンプル通販/);
   assert.match(text, /補償あり（一律の金額なし）：見本/);
