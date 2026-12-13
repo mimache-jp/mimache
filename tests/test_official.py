@@ -189,6 +189,51 @@ class AutoConfirmTest(Base):
         self.assertIn("https://www.sample-shop.co.jp/news/20", run.watch_urls(inc, SERVICES))
 
 
+class FreshnessTest(Base):
+    """2026-12-13 の誤り：古い事案のお知らせ（2023年の第三報・2020年の英語のIR）や問い合わせのページを、いまの事案として使った。"""
+
+    def test_dates_and_freshness(self):
+        from datetime import date
+        since = date(2026, 6, 15)
+        self.assertEqual(official.dates_in("2023.03.31 重要なお知らせ（第3報）"), [date(2023, 3, 31)])
+        self.assertEqual(official.dates_in("", "https://share.timescar.jp/news/2026/1125/1830.html"), [date(2026, 11, 25)])
+        self.assertEqual(official.dates_in("", "https://info.monex.co.jp/press/pdf/press2026_11_27_monex_pr.pdf"), [date(2026, 11, 27)])
+        self.assertEqual(official.dates_in("Tokyo, November 16, 2020 - Capcom"), [date(2020, 11, 16)])
+        self.assertEqual(official.freshness("2023年3月31日 不正アクセスに関する調査結果のご報告（第三報）", "https://x.jp/1", since), "old")
+        self.assertEqual(official.freshness("2026年11月4日 当社業務サーバーへの不正アクセスの発生について", "https://x.jp/2", since), "new")
+        self.assertEqual(official.freshness("2023年3月31日 第一報。2026年12月10日 第四報", "https://x.jp/3", since), "new")
+        self.assertIsNone(official.freshness("不正アクセスについて", "https://x.jp/4", since))
+
+    def test_list_skips_old_reports_and_puts_the_newest_first(self):
+        from datetime import date
+        page = ('<a href="/news/notice/entry-15787/">2023.03.31 重要なお知らせ 不正アクセスに関する調査結果のご報告（第三報）</a>'
+                '<a href="/news/notice/entry-17100/">2026.11.04 重要なお知らせ 当社業務サーバーへの不正アクセスの発生について</a>'
+                '<a href="/news/notice/entry-17258/">2026.12.10 重要なお知らせ 当社業務サーバーへの不正アクセスに関するお知らせ（第2報）</a>'
+                '<a href="/en/news/1/">2026.12.10 Notice of unauthorized access 不正アクセス</a>')
+        pages = Pages({"https://www.andst-hd.co.jp/news/notice/": page})
+        found, why = official.find_notices(pages, ["https://www.andst-hd.co.jp/news/notice/"], ["andst-hd.co.jp"], ["アンドエスティHD"], [], date(2026, 6, 15))
+        self.assertIsNone(why)
+        self.assertEqual([u for u, _ in found], ["https://www.andst-hd.co.jp/news/notice/entry-17258/", "https://www.andst-hd.co.jp/news/notice/entry-17100/"])
+
+    def test_contact_sites_and_information_paths(self):
+        from pipeline.confirm import notice_url
+        self.assertFalse(notice_url("https://contact.muji.com/jp/ja/"))
+        self.assertFalse(notice_url("https://support.example.co.jp/news/1"))
+        self.assertTrue(notice_url("https://www2.sagawa-exp.co.jp/information/detail/123/"))   # information は問い合わせのフォームではない
+        self.assertFalse(notice_url("https://www.example.co.jp/form/contact"))
+        self.assertTrue(notice_url("https://www.example.co.jp/research/1"))
+
+    def test_search_result_from_an_old_incident_or_english_page_is_not_used(self):
+        case = {"company": "サンプル通販", "first_seen": T.isoformat()}
+        old = lambda *a, **k: ("https://www.sample-shop.co.jp/ir/news/e201116.html", "Tokyo, November 16, 2020 - unauthorized access 不正アクセス", [{"url": "u", "text": "t"}])  # noqa: E731
+        en = lambda *a, **k: ("https://www.sample-shop.co.jp/en/news/1.html", "2026年12月1日 不正アクセス", [{"url": "u", "text": "t"}])  # noqa: E731
+        new = lambda *a, **k: ("https://www.sample-shop.co.jp/news/1.html", "2026年12月1日 不正アクセスによる流出", [{"url": "u", "text": "t"}])  # noqa: E731
+        pages = Pages({"https://www.sample-shop.co.jp/news/": forbidden()})
+        for fn, ok in ((old, False), (en, False), (new, True)):
+            r = official.auto_confirm(pages, dict(case), SERVICES, {}, T, search_fn=fn)
+            self.assertEqual(r["ok"], ok, r["steps"])
+
+
 class PendingTest(Base):
     def test_press_only_case_is_held_and_never_sent_then_confirmed_when_the_official_page_appears(self):
         case = official.add_pending("サンプル通販", title="通販サイトで情報流出か", press_urls=["https://www.security-next.com/1"],

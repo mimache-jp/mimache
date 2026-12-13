@@ -46,6 +46,7 @@ def describe(inc: dict) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
+    ap.add_argument("--reject", default="", help="自動の確認で誤って作った事案の id（カンマ区切り）。消して「確認中」に戻す")
     args = ap.parse_args()
     spec = json.loads(Path(args.file).read_text(encoding="utf-8"))
     done = official.register_operator_domains(spec["entries"], spec.get("checked_on") or "")
@@ -54,8 +55,24 @@ def main() -> int:
     services = common.load_services()
     incidents = load_json(common.STATE / "incidents.json", {})
     from pipeline.run import polite, process_new
+    from pipeline import verify
     p, t = polite(), common.now()
     store = load_json(official.spath(official.PENDING), {})
+    for iid in [x.strip() for x in args.reject.split(",") if x.strip()]:
+        inc = incidents.get(iid)
+        if not inc:
+            print(f"取り消し：{iid} はない")
+            continue
+        if inc.get("verified_by") not in (verify.METHOD_DIRECT, verify.METHOD_SEARCH) or inc.get("status") in ("sent", "corrected"):
+            print(f"取り消し：{iid} は自動の確認で作った未送信の事案ではないので消さない（{inc.get('verified_by')}・{inc.get('status')}）")
+            continue
+        del incidents[iid]
+        for c in store.values():
+            if c.get("incident") == iid:
+                c.update(status="pending", incident=None, next_check=t.isoformat(), reason="not_found")
+        print(f"取り消し：{iid}（{inc['url']}）を消して「確認中」に戻した")
+    save_json(official.spath(official.PENDING), store)
+    save_json(common.STATE / "incidents.json", incidents)
     summary = []
     for e in spec["entries"]:
         print(f"\n=== {e['company']}（{'・'.join(e['domains'])}）")

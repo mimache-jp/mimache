@@ -56,7 +56,39 @@ def spath(name: str):
 LEAK_WORDS = ("漏えい", "漏洩", "流出", "不正アクセス", "不正ログイン", "ランサム", "サイバー攻撃", "情報漏れ", "閲覧可能")
 REPORT_RE = re.compile(r"第\s*([0-9一二三四五六七八九十]+)\s*報|(最終報)")
 KANJI = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
-APOLOGY = ("お詫び", "おわび", "お知らせ", "ご報告", "ご案内")
+APOLOGY = ("お詫び", "おわび", "お知らせ", "ご報告", "ご案内", "について", "に関する", "の発生")
+FRESH_DAYS = 180                       # 確認中になった日より、これだけ前に出たお知らせまでを同じ事案として扱う
+DATE_RE = re.compile(r"(20\d\d)\s*[年./\-_]\s*(\d{1,2})\s*[月./\-_]\s*(\d{1,2})")
+URL_DATE_RE = re.compile(r"(20\d\d)/(\d{2})(\d{2})(?=[/._]|$)")               # /news/2026/1125/1830.html
+EN_DATE_RE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),\s*(20\d\d)\b")
+EN_MONTHS = {m: i + 1 for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])}
+FOREIGN_PATH = re.compile(r"/(en|english|eng|zh|cn|ko|kr)(/|$|-|_)", re.I)   # 日本語の利用者に送るので、外国語のページは使わない
+
+
+def dates_in(text: str, url: str = "") -> list:
+    """本文（と URL）に書かれた日付。"""
+    from datetime import date
+    t = nfkc(text or "")
+    raw = DATE_RE.findall(t) + DATE_RE.findall(url or "") + URL_DATE_RE.findall(url or "")
+    raw += [(y, EN_MONTHS[m], d) for m, d, y in EN_DATE_RE.findall(t)]
+    out = []
+    for y, m, d in raw:
+        try:
+            out.append(date(int(y), int(m), int(d)))
+        except ValueError:
+            pass
+    return out
+
+
+def freshness(text: str, url: str, since) -> str | None:
+    """"new"：since 以後の日付がある／"old"：日付はあるが、どれも since より前（別の古い事案）／None：日付が分からない。"""
+    ds = dates_in((text or "")[:4000], url)
+    if ds:
+        return "new" if max(ds) >= since else "old"
+    years = [int(y) for y in re.findall(r"(20\d\d)\s*年", nfkc((text or "")[:4000]))]
+    if years:
+        return "new" if max(years) >= since.year else "old"
+    return None
 LIST_PATHS = ["/news/", "/info/", "/information/", "/topics/", "/important/", "/notice/", "/notices/", "/ir/news/", "/ir/"]
 
 
@@ -313,8 +345,10 @@ def notice_score(title: str, url: str, names: list[str], learned: list[dict]) ->
     return 0
 
 
-def find_notices(polite, lists: list[str], domains: list[str], names: list[str], learned: list[dict]) -> tuple[list[tuple[str, str]], str | None]:
-    """一覧ページから、公式ドメインのお知らせ（URL, 題名）を良い順に。読めた一覧がなければ理由を返す。"""
+def find_notices(polite, lists: list[str], domains: list[str], names: list[str], learned: list[dict],
+                 since=None) -> tuple[list[tuple[str, str]], str | None]:
+    """一覧ページから、公式ドメインのお知らせ（URL, 題名）を良い順に（新しい日付のものから）。読めた一覧がなければ理由を返す。
+    since（日付）を渡すと、それより前の日付しかないお知らせ（別の古い事案）は除く。"""
     from .collect import parse_rss
     from .confirm import notice_url
     found, read_any, reason = [], False, None
@@ -333,14 +367,18 @@ def find_notices(polite, lists: list[str], domains: list[str], names: list[str],
             links = [(urllib.parse.urljoin(url, h), tx) for h, tx in raw if h and tx]
         for u, tx in links:
             u = u.split("#")[0]
-            if not verify.domain_ok(u, domains) or not notice_url(u):
+            if not verify.domain_ok(u, domains) or not notice_url(u) or FOREIGN_PATH.search(urllib.parse.urlsplit(u).path):
                 continue
             s = notice_score(tx, u, names, learned)
-            if s:
-                found.append((s, report_no(tx) or 0, u, tx.strip()[:120]))
-    found.sort(key=lambda x: (-x[0], -x[1]))
+            if not s:
+                continue
+            if since and freshness(tx, u, since) == "old":
+                continue
+            ds = dates_in(tx, u)
+            found.append((max(ds).toordinal() if ds else 0, s, report_no(tx) or 0, u, " ".join(tx.split())[:120]))
+    found.sort(key=lambda x: (-x[0], -x[1], -x[2]))
     seen, out = set(), []
-    for _, _, u, tx in found:
+    for _, _, _, u, tx in found:
         if u not in seen:
             seen.add(u)
             out.append((u, tx))
@@ -445,7 +483,12 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
             if verify.domain_ok(u, domains) and notice_url(u) and u not in {c[0] for c in candidates}:
                 candidates.append((u, case.get("title") or ""))
     lists = list_pages(domains, services.get(sid) if sid else None, learned)
-    notices, list_reason = find_notices(polite, lists, domains, names, learned)
+    since = (datetime.fromisoformat(case.get("first_seen") or t.isoformat()) - timedelta(days=FRESH_DAYS)).date()
+
+    def usable(u, text) -> bool:
+        """検索で見つかったページを使ってよいか：古い事案のお知らせ・外国語のページは使わない。"""
+        return bool(u) and not FOREIGN_PATH.search(urllib.parse.urlsplit(u).path) and freshness(text, u, since) != "old"
+    notices, list_reason = find_notices(polite, lists, domains, names, learned, since)
     steps.append(f"一覧 {len(lists)}か所：見つかったお知らせ {len(notices)}件" + (f"（一覧を読めない：{REASONS.get(list_reason, list_reason)}）" if list_reason else ""))
     candidates += [n for n in notices if n[0] not in {c[0] for c in candidates}]
     reason = None
@@ -454,6 +497,10 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
         steps.append(f"本文 {url}：{'直接読めた' if not why else REASONS.get(why, why)}")
         if not why:
             from .confirm import page_confirms
+            if freshness(text, url, since) == "old":
+                steps.append(f"  古いお知らせ（{since} より前の日付だけ）：別の事案として使わない")
+                reason = reason or "not_found"
+                continue
             if page_confirms(text, company) or any(w in nfkc(text)[:1500] for w in LEAK_WORDS):
                 return {**base, "ok": True, "url": url, "title": title, "text": text, "method": verify.METHOD_DIRECT, "cited": [], "reason": None}
             reason = reason or "not_found"
@@ -464,6 +511,9 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
             can_search = False
             u, text, cited = (search_fn or search_cited)(company, domains, title, url, call, aliases=case.get("aliases"))
             steps.append((f"検索結果の引用：{len(cited)}か所" if cited else "検索結果の引用：なし") + search_note())
+            if cited and not usable(u, text):
+                steps.append(f"  古いお知らせか外国語のページ：{u}")
+                cited = []
             if cited:
                 return {**base, "ok": True, "url": u, "title": title, "text": text, "method": verify.METHOD_SEARCH, "cited": cited, "reason": None}
             reason = "search_none" if why == reason else reason
@@ -472,6 +522,9 @@ def auto_confirm(polite, case: dict, services: dict, incidents: dict | None = No
         searched()
         u, text, cited = (search_fn or search_cited)(company, domains, case.get("title") or "", None, call, aliases=case.get("aliases"))
         steps.append(f"検索（公式ドメインだけ）：{'見つかった ' + u if u else '見つからない'}" + search_note())
+        if u and not usable(u, text):
+            steps.append("  古いお知らせか外国語のページなので使わない")
+            u = None
         if u:
             return {**base, "ok": True, "url": u, "title": case.get("title"), "text": text, "method": verify.METHOD_SEARCH, "cited": cited, "reason": None}
         # 公式ドメインの引用はあったが漏えいのお知らせではない：一覧から個別ページが見つからない。引用が1つもない：報道だけ

@@ -8,6 +8,10 @@ on:
         description: "公式ドメインのファイル（形は data/import/domains-2026-12-13.json）"
         type: string
         default: data/import/domains-2026-12-13.json
+      reject:
+        description: "自動の確認で誤って作った事案の id（カンマ区切り。消して「確認中」に戻す。空なら何もしない）"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -22,6 +26,7 @@ jobs:
       DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FILE: ${{ inputs.file }}
+      REJECT: ${{ inputs.reject }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,7 +41,7 @@ jobs:
           echo "SINCE=$(date +%s)" >> "$GITHUB_ENV"
           python -m pipeline.state_sync pull
       - name: recheck
-        run: python scripts/official_recheck.py "$FILE"
+        run: python scripts/official_recheck.py "$FILE" --reject "$REJECT"
       - name: push state
         if: always() && steps.pull.outcome == 'success'
         run: python -m pipeline.state_sync push --since "$SINCE"

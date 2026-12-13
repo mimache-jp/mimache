@@ -34,7 +34,7 @@ NOT_OFFICIAL = ["security-next.com", "netsecurity.ne.jp", "prtimes.jp", "atpress
                 "gov-online.go.jp", "wordpress.com", "ameblo.jp", "line.me", "bit.ly", "t.co",
                 "iid.co.jp", "newsnext.co.jp"]   # 手がかりの取得元（専門ニュース）の運営会社のサイト
 # お知らせではないページ（問い合わせ・個人情報の方針・ログインなど）
-NOT_NOTICE_PATH = re.compile(r"contact|inquiry|toiawase|privacy|policy|kiyaku|terms|form|login|signin|recruit|faq|sitemap|search", re.I)
+NOT_NOTICE_PATH = re.compile(r"contact|inquiry|toiawase|privacy|policy|kiyaku|terms|(?<![a-z])form|login|signin|recruit|faq|sitemap|(?<![a-z])search", re.I)   # information・research は除かない
 HEAD_CHARS = 1500   # 漏えいの語は、お知らせの冒頭にあるはず
 CORP_WORDS = ["株式会社", "(株)", "有限会社", "合同会社", "合資会社", "一般社団法人", "一般財団法人", "公益社団法人",
               "公益財団法人", "社会福祉法人", "医療法人", "学校法人", "グループ各社", "ホールディングス"]
@@ -105,7 +105,15 @@ def match_services(company: str, services: dict) -> list[str]:
 
 def notice_url(url: str) -> bool:
     """お知らせとして扱える URL か（報道・SNS・問い合わせや方針のページではない）。"""
-    return url.startswith("https://") and not not_official(url) and not NOT_NOTICE_PATH.search(urllib.parse.urlsplit(url).path + "?" + urllib.parse.urlsplit(url).query)
+    sp = urllib.parse.urlsplit(url)
+    # 問い合わせ・サポートのサイト（contact.muji.com など）は、パスが短くてもお知らせではない
+    host_head = (sp.hostname or "").split(".")[0]
+    return (url.startswith("https://") and not not_official(url) and not NOT_NOTICE_PATH.search(sp.path + "?" + sp.query)
+            and host_head not in NOT_NOTICE_HOSTS)
+
+
+NOT_NOTICE_HOSTS = {"contact", "contacts", "inquiry", "toiawase", "support", "help", "faq", "qa", "form", "forms", "login",
+                    "signin", "recruit", "search"}
 
 
 def page_confirms(text: str, company: str) -> bool:
