@@ -11,6 +11,7 @@ import { menuRows, ongoingFor, statusCard } from "./status.js";
 import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { affiliateMenu } from "./affiliate.js";
 import { limitText, planFlex, planPageUrl } from "./plans.js";
+import { reviewPostback, reviewUrlPaste } from "./reviews.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -51,6 +52,9 @@ async function handle(env, ev, uid, ctx) {
     return;
   }
   if (ev.type === "postback") {
+    // 運営者の確認待ちのボタン（運営者だけ・署名つき・1回だけ）
+    const rv = await reviewPostback(env, uid, ev.postback.data || "");
+    if (rv) return reply(env, ev.replyToken, [text(rv)]);
     const p = new URLSearchParams(ev.postback.data);
     const edit = editQuestion(p);
     if (edit) return reply(env, ev.replyToken, [edit]);
@@ -78,6 +82,9 @@ async function handle(env, ev, uid, ctx) {
     return;
   }
   if (ev.type === "message" && ev.message.type === "text") {
+    // 運営者が貼った公式URL（確認待ちに公式URLの候補がないとき）
+    const pasted = await reviewUrlPaste(env, uid, ev.message.text);
+    if (pasted) return reply(env, ev.replyToken, [text(pasted)]);
     const r = await answerMenu(env, uid, ev.message.text);
     const messages = r.button ? await maybeAsk(env, uid, r.messages) : r.messages;
     return reply(env, ev.replyToken, messages);

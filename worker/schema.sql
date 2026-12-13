@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS incidents (
   app_required INTEGER,                   -- 申請が必要か（1／0／不明は NULL）
   money_pending INTEGER NOT NULL DEFAULT 0, -- 金額・手続きを確認中
   ended INTEGER NOT NULL DEFAULT 0,       -- 受付終了・撤回
-  conditions INTEGER NOT NULL DEFAULT 0   -- 対象の条件がある（「あなたの状況」の「対象条件あり」）
+  conditions INTEGER NOT NULL DEFAULT 0,  -- 対象の条件がある（「あなたの状況」の「対象条件あり」）
+  review_pending INTEGER NOT NULL DEFAULT 0 -- 報道で金額が出ているが、運営者の確認待ち（「あなたの状況」で「報道あり・公式で確認中」。合計に入れない）
 );
 
 -- 1つの事案に関係するサービス（委託先経由・グループのブランド。next-batch.md 追加 A の1・2）
@@ -352,3 +353,43 @@ CREATE TABLE IF NOT EXISTS sns_materials (
   texts TEXT NOT NULL,                    -- JSON：instagram・threads・x・tiktok
   image TEXT                              -- PNG（base64）
 );
+
+-- 運営者の確認待ち（公式ページを自動で読めない「金額あり」の事案）。pipeline が作り、運営者が LINE のボタンで決める。
+-- 配信は pipeline が templates.py のひな形で行う（ここには決めた内容だけを置く）
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,                     -- press：確認中の事案で報道に金額／amount：公式で見舞金ありだが金額を読めない
+  incident_id TEXT,
+  company TEXT NOT NULL,
+  service_ids TEXT NOT NULL,              -- JSON の配列
+  proposal TEXT NOT NULL,                 -- JSON：報道の金額・対象・手続き・期限・公式URLの候補・報道のリンク・公式ドメイン
+  official_url TEXT,                      -- 確かめた公式ページ（候補か、運営者が貼ったもの。公式ドメインかをコードで確かめる）
+  status TEXT NOT NULL DEFAULT 'open',    -- open／ok（合っている・送る）／edit（直して送る）／reject（違う・送らない）／sent／canceled／test_done
+  decided TEXT,                           -- JSON：運営者が直した内容
+  test INTEGER NOT NULL DEFAULT 0,        -- 動作の確かめ用（利用者には決して送らない）
+  created_at TEXT NOT NULL,
+  notified_at TEXT,
+  notify_count INTEGER NOT NULL DEFAULT 0,
+  decided_at TEXT,
+  interim_at TEXT,                        -- 24時間たって金額なしの案内を送った日時
+  done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
+
+-- 運営者のボタン・LIFF の合図（1回だけ使える。期限は72時間）
+CREATE TABLE IF NOT EXISTS review_tokens (
+  token TEXT PRIMARY KEY,
+  review_id TEXT NOT NULL,
+  action TEXT NOT NULL,                   -- ok／edit／reject
+  exp INTEGER NOT NULL,                   -- UNIX 秒
+  used_at TEXT
+);
+
+-- お知らせを受け取った人（訂正を、前のお知らせを受け取った全員に送るため）。13か月で消す（プライバシーポリシー 5.）
+CREATE TABLE IF NOT EXISTS incident_recipients (
+  incident_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (incident_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_incident_recipients_user ON incident_recipients(user_id);

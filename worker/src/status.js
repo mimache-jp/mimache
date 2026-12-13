@@ -31,6 +31,9 @@ export const NO_COMP_TEXT = "いま公表されている見舞金はありませ
 const EXTRA = /最大|追加|特別|上乗せ|別途|条件により|場合は/;
 const CASHLIKE = /ポイント|クーポン|券|カード|ギフト|チケット|相当|電子マネー|割引/;
 
+export const REPORTED_LABEL = "報道あり・公式で確認中";
+const reportedLine = (d) => `${REPORTED_LABEL}：${d.reported.slice(0, 3).join("・")}（金額は公式で確かめてから合計に入れます）`;
+
 export const yenStr = (n) => `${Number(n).toLocaleString("ja-JP")}円`;
 
 // 1件の見舞金の書き方：「2,000円相当」と「対象条件あり・個別に案内」など
@@ -47,7 +50,7 @@ export function compLine(r) {
 // 利用者の状況。serviceIds を渡せば（LIFF の完了画面など）それで数える
 export async function statusData(env, uid, { now = new Date(), names = {}, serviceIds = null } = {}) {
   const ids = serviceIds || (await env.DB.prepare("SELECT service_id FROM user_services WHERE user_id = ?").bind(uid).all()).results.map((r) => r.service_id);
-  const empty = { items: [], total: 0, considering: [], leaks12: 0, services: ids.length, apply: [] };
+  const empty = { items: [], total: 0, considering: [], reported: [], leaks12: 0, services: ids.length, apply: [] };
   if (!ids.length) return empty;
   const today = jstDate(now);
   const year = jstDate(new Date(now.getTime() - 365 * 864e5));
@@ -57,10 +60,16 @@ export async function statusData(env, uid, { now = new Date(), names = {}, servi
   ).bind(...ids, ...ids, ...ids).all()).results;
   const name = (r) => names[r.mine || r.service_id] || r.mine || r.service_id;
   const seen = new Set();
-  const items = [], considering = [];
+  const items = [], considering = [], reported = [];
   for (const r of rows) {
     const key = r.mine || r.service_id;
     const open = !r.ended && (!r.deadline || r.deadline >= today);
+    // 報道に金額が出ているが運営者の確認待ち：「報道あり・公式で確認中」とだけ出し、合計に入れない
+    if (open && r.review_pending) {
+      if (!reported.includes(name(r))) reported.push(name(r));
+      seen.add(r.id);
+      continue;
+    }
     if (open && r.comp_status === "あり" && !r.money_pending && Number.isInteger(r.amount_yen) && r.amount_yen > 0 && !seen.has(r.id)) {
       seen.add(r.id);
       items.push({ id: r.id, service_id: key, name: name(r), yen: r.amount_yen, app_required: r.app_required, deadline: r.deadline, ...compLine(r) });
@@ -69,7 +78,7 @@ export async function statusData(env, uid, { now = new Date(), names = {}, servi
     }
   }
   const leaks12 = new Set(rows.filter((r) => (r.published || r.updated_at.slice(0, 10)) >= year && r.kind !== "followup_lawsuit").map((r) => r.id.replace(/-law-.*/, ""))).size;
-  return { items, total: items.reduce((a, b) => a + b.yen, 0), considering, leaks12, services: ids.length, apply: items.filter((i) => i.app_required === 1) };
+  return { items, total: items.reduce((a, b) => a + b.yen, 0), considering, reported, leaks12, services: ids.length, apply: items.filter((i) => i.app_required === 1) };
 }
 
 // 「受付中」で状況の下に並べる事案：登録したサービスの、受付中の見舞金・補償と30日以内の発表（続報で送らなかった変化もここで見られる）
@@ -104,6 +113,7 @@ export function statusText(d, { showTotal = true } = {}) {
   } else {
     lines.push(NO_COMP_TEXT);
   }
+  if ((d.reported || []).length) lines.push("", reportedLine(d));
   lines.push("");
   if (d.considering.length) lines.push(`補償を検討中と発表：${d.considering.length}件（${d.considering.slice(0, 3).join("・")}）`);
   lines.push(`過去12か月に公表された漏えい：${d.leaks12}件`);
@@ -131,6 +141,7 @@ export function statusFlex(d, { showTotal = true } = {}) {
   } else {
     body.push(t(NO_COMP_TEXT, { margin: "md" }));
   }
+  if ((d.reported || []).length) body.push(t(reportedLine(d), { margin: "lg", size: "sm" }));
   if (d.considering.length) body.push(t(`補償を検討中と発表：${d.considering.length}件（${d.considering.slice(0, 3).join("・")}）`, { margin: "lg", size: "sm" }));
   body.push(t(`過去12か月に公表された漏えい：${d.leaks12}件`, { margin: d.considering.length ? "sm" : "lg", size: "sm" }));
   return { type: "flex", altText: statusText(d, { showTotal }).slice(0, 380), contents: { type: "bubble", body: { type: "box", layout: "vertical", contents: body } } };

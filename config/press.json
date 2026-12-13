@@ -1,0 +1,26 @@
+{
+ "note": "「主要な報道機関」（運営者の確認待ちにする条件：金額を報じた報道機関が2社以上）。同じ配信元の転載（記事に（共同）（時事）とある、など）は配信元の1社と数える。ドメインは長いものから照合する",
+ "outlets": [
+  {"name": "NHK", "domains": ["nhk.or.jp"]},
+  {"name": "朝日新聞", "domains": ["asahi.com"]},
+  {"name": "読売新聞", "domains": ["yomiuri.co.jp"]},
+  {"name": "毎日新聞", "domains": ["mainichi.jp"]},
+  {"name": "日本経済新聞", "domains": ["nikkei.com"]},
+  {"name": "産経新聞", "domains": ["sankei.com"]},
+  {"name": "東京新聞", "domains": ["tokyo-np.co.jp"]},
+  {"name": "共同通信", "domains": ["kyodonews.jp", "47news.jp"]},
+  {"name": "時事通信", "domains": ["jiji.com"]},
+  {"name": "TBS", "domains": ["tbs.co.jp"]},
+  {"name": "日本テレビ", "domains": ["ntv.co.jp"]},
+  {"name": "テレビ朝日", "domains": ["tv-asahi.co.jp"]},
+  {"name": "フジテレビ", "domains": ["fnn.jp", "fujitv.co.jp"]},
+  {"name": "テレビ東京", "domains": ["tv-tokyo.co.jp"]},
+  {"name": "ITmedia", "domains": ["itmedia.co.jp"]},
+  {"name": "Impress Watch", "domains": ["impress.co.jp"]},
+  {"name": "日経クロステック", "domains": ["xtech.nikkei.com"]}
+ ],
+ "syndication": [
+  {"name": "共同通信", "marks": ["（共同）", "(共同)", "共同通信"]},
+  {"name": "時事通信", "marks": ["（時事）", "(時事)", "時事通信"]}
+ ]
+}

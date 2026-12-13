@@ -9,7 +9,7 @@ import sys
 import traceback
 from datetime import date, datetime, timedelta
 
-from . import ai, archive, candidates, common, coverage, extract, official, outbound, stops, templates, verify
+from . import ai, archive, candidates, common, coverage, extract, official, outbound, review, stops, templates, verify
 from .collect import Polite, collect
 from .common import STATE, html_to_text, load_json, log_event, now, save_json, sha
 from .confirm import confirm, core_name
@@ -115,6 +115,8 @@ def deliver(inc: dict, kind: str, free: str, paid: str, rec: dict | None = None,
     if rec is not None:
         extra.setdefault("evidence", evidence_of(inc, rec))
     extra.setdefault("service_ids", inc.get("service_ids") or [inc["service_id"]])
+    if kind in ("followup_correction", "correction") and inc.get("parent_id"):
+        extra.setdefault("prior_ids", [inc["parent_id"]])   # 訂正は、前の事案のお知らせを受け取った人にも送る
     if inc.get("published"):
         extra.setdefault("published", inc["published"])
     if inc.get("noticed_at"):
@@ -376,7 +378,7 @@ def recheck_money(inc: dict, services: dict, t: datetime, text: str | None = Non
         log_event("money_still_pending", incident=inc["id"], mismatch=d.get("mismatch"))
         return
     old = inc.get("record") or {}
-    new = d["record"]
+    new = keep_operator_money(inc, d["record"])
     inc.update(record=new, money_pending=False, money_retry=[])
     log_event("money_confirmed", incident=inc["id"])
     if new.get("compensation_status") in ("あり", "なし", "検討中") and (inc.get("sent_kinds") or inc.get("imported")):
@@ -459,8 +461,21 @@ def reread(inc: dict, text: str, new_lines: list[str], services: dict, kinds: li
         schedule_money_retry(inc, now())
 
 
+OPERATOR_MONEY = ("compensation_status", "has_compensation", "amount_yen", "amount_text", "deadline", "application_required", "eligibility", "user_action")
+
+
+def keep_operator_money(inc: dict, new: dict) -> dict:
+    """運営者が確かめた金額などは、読み直しで読めなかった（空・不明）ときに残す（読めないだけで「訂正」を送らない）。"""
+    if not inc.get("operator_checked"):
+        return new
+    old = inc.get("record") or {}
+    keep = {k: old[k] for k in OPERATOR_MONEY if old.get(k) not in (None, "", "不明") and new.get(k) in (None, "", "不明")}
+    return {**new, **keep}
+
+
 def apply_new_record(inc: dict, new: dict, services: dict, kinds: list[str] | None = None) -> None:
     old = inc.get("record") or {}
+    new = keep_operator_money(inc, new)
     conds = follow_up_conditions(old, new, kinds)
     inc["record"] = new
     if any(w in "".join(new.get("steps") or []) for w in ("受付を終了", "受付は終了")):
@@ -598,6 +613,10 @@ def main() -> int:
         log_event("error", stage="confirm", error=str(e)[:300])
         traceback.print_exc()
     try:
+        review.scan_cases(p, t)                       # 確認中の事案の報道を読む（金額・件数。検索の上限と確認待ちの条件に使う）
+    except Exception as e:
+        log_event("error", stage="review_scan", error=str(e)[:300])
+    try:
         for iid in official.process_pending(p, services, incidents, t):   # 公式発表を確認中の事案を、決まった時刻に確かめ直す
             attach_parent(incidents[iid], incidents, t.date())
     except Exception as e:
@@ -638,6 +657,12 @@ def main() -> int:
             traceback.print_exc()
             if inc["errors"] == 3:
                 outbound.notify_operator(f"自動処理で3回続けて失敗した事案があります：{inc['id']}（自動で再試行を続けます）")
+    try:
+        review.sync(services, incidents, t)            # 運営者が決めたものを送る・知らせ直し・24時間の案内
+        review.find_new(p, services, incidents, t)     # 新しい確認待ちを運営者に知らせる
+    except Exception as e:
+        log_event("error", stage="review", error=str(e)[:300])
+        traceback.print_exc()
     save_json(STATE / "incidents.json", incidents)
     archive.write_index(incidents, services)
     print_summary(incidents, services, t)

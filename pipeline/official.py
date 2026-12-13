@@ -42,6 +42,9 @@ REASONS = {
 FALLBACK = {"blocked", "timeout", "robots", "js", "pdf"}
 MIN_CHARS = 50
 SEARCHES_PER_CASE_PER_DAY = 2          # 公式ドメインを決める検索1回＋公式ページの引用を探す検索1回
+SEARCHES_BOOSTED = 4                   # 大きな事案（公表件数100万件以上・報道で見舞金）は、最初の7日間だけ1日4回まで
+BOOST_DAYS = 7
+BOOST_COUNT = 1_000_000
 MAX_PENDING_PER_RUN = 3
 MAX_LISTS = 6
 GIVE_UP_DAYS = 90
@@ -426,9 +429,17 @@ def search_cited(company: str, domains: list[str], title: str = "", url: str | N
     return None, "", []
 
 
+def search_cap(case: dict, t: datetime) -> int:
+    """1事案1日の検索の上限。公表件数100万件以上か、報道で見舞金が出ている事案は、最初の7日間だけ4回（月の上限は変えない）。"""
+    first = case.get("first_seen")
+    young = bool(first) and t - datetime.fromisoformat(first) < timedelta(days=BOOST_DAYS)
+    big = (case.get("affected_count") or 0) >= BOOST_COUNT or bool(case.get("press_money"))
+    return SEARCHES_BOOSTED if young and big else SEARCHES_PER_CASE_PER_DAY
+
+
 def search_allowed(case: dict, t: datetime) -> bool:
     day = t.date().isoformat()
-    return case.setdefault("searches", {}).get(day, 0) < SEARCHES_PER_CASE_PER_DAY
+    return case.setdefault("searches", {}).get(day, 0) < search_cap(case, t)
 
 
 def count_search(case: dict, t: datetime) -> None:

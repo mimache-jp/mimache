@@ -25,7 +25,20 @@ export const KINDS = {
   reminder_eve: { free: false, notDone: true, exempt: true },
   reminder_free: { free: true, paid: false, prio: 3, notDone: true },
   followup_lawsuit: { free: false },                     // 集団訴訟の原告募集（弁護団などの公式ページの事実だけ。有料の人へ）
+  press_notice: { free: true, prio: 2 },                 // 運営者の確認が24時間ない事案の、金額なしの案内（1回だけ。続報と同じ扱い）
 };
+// 訂正：無料・有料にかかわらず、前のお知らせを受け取った全員に送る（受け取った記録がない古い事案は、登録している人へ）
+export const CORRECTION_KINDS = new Set(["followup_correction", "correction"]);
+const ID_OK = /^[A-Za-z0-9_.:-]{1,120}$/;
+
+// 前のお知らせを受け取った人（ブロックした人を除く）
+export async function recipientsOf(env, incidentIds) {
+  const ids = [...new Set(incidentIds.filter((i) => ID_OK.test(i || "")))].slice(0, 10);
+  if (!ids.length) return [];
+  return (await env.DB.prepare(
+    `SELECT DISTINCT u.user_id, u.plan FROM incident_recipients r JOIN users u ON u.user_id = r.user_id WHERE u.blocked = 0 AND r.incident_id IN (${ids.map(() => "?").join(",")})`
+  ).bind(...ids).all()).results;
+}
 const STATUS_BUTTON_KINDS = new Set(["alert", "followup_compensation", "followup_application", "reminder", "reminder_eve"]);
 
 export async function deliver(req, env) {
@@ -50,8 +63,8 @@ export async function deliver(req, env) {
     const money = record.money_pending ? null : record;
     await env.DB.prepare(
       "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at, " +
-      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
+      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions, review_pending) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
       "free_text = COALESCE(NULLIF(excluded.free_text, ''), incidents.free_text), paid_text = COALESCE(NULLIF(excluded.paid_text, ''), incidents.paid_text), " +
       "kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
@@ -62,14 +75,17 @@ export async function deliver(req, env) {
       "amount_text = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_text ELSE excluded.amount_text END, " +
       "app_required = CASE WHEN excluded.money_pending = 1 THEN incidents.app_required ELSE excluded.app_required END, " +
       "money_pending = excluded.money_pending, ended = MAX(incidents.ended, excluded.ended), " +
-      "conditions = CASE WHEN excluded.money_pending = 1 THEN incidents.conditions ELSE excluded.conditions END"
+      "conditions = CASE WHEN excluded.money_pending = 1 THEN incidents.conditions ELSE excluded.conditions END, " +
+      // 運営者の確認待ち：pipeline が review_pending を渡したときだけ変える
+      "review_pending = CASE WHEN ? IS NULL THEN incidents.review_pending ELSE excluded.review_pending END"
     ).bind(incident_id, service_id, record.official_url || "", (money && money.deadline) || null, free_text || paid_text || "", paid_text || free_text || "", kind, nowIso(),
       record.money_pending ? null : (record.compensation_status || null), b.big ? 1 : 0, b.ask_text || "", b.answer_text || "", kind === "flash" && !b.silent ? nowIso() : null,
       b.unsure_text || "", b.published || null, b.announced_at || null, b.noticed_at || null,
       money && Number.isInteger(money.amount_yen) ? money.amount_yen : null, (money && money.amount_text) || null,
       money && typeof money.application_required === "boolean" ? (money.application_required ? 1 : 0) : null,
       record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0,
-      money && (money.eligibility || money.who_is_affected) && !/^(全て|すべて|全)(の)?(お客様|会員|利用者)$/.test(money.eligibility || money.who_is_affected) ? 1 : 0).run();
+      money && (money.eligibility || money.who_is_affected) && !/^(全て|すべて|全)(の)?(お客様|会員|利用者)$/.test(money.eligibility || money.who_is_affected) ? 1 : 0,
+      b.review_pending ? 1 : 0, typeof b.review_pending === "boolean" ? 1 : null).run();
     if (sids.length) {
       await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
     }
@@ -88,8 +104,19 @@ export async function deliver(req, env) {
   }
   const gate = deliveryGate(await shutdownState(env));
   if (!gate.all) return json({ paid: 0, free: 0, ended: true });
+  if (CORRECTION_KINDS.has(kind)) {
+    // 前のお知らせ（この事案と、続きの前の事案）を受け取った全員へ。無料・有料の別なく、1日1通の例外ですぐ送る
+    const prior = [incident_id, ...(Array.isArray(b.prior_ids) ? b.prior_ids : [])];
+    const got = await recipientsOf(env, prior);
+    if (got.length) {
+      const entries = got.map((r) => ({ user_id: r.user_id, priority: 1, paid: r.plan === "paid",
+        text: r.plan === "paid" ? paid_text || free_text : free_text || paid_text, qr: null })).filter((e) => e.text);
+      const r = await pushNow(env, entries, { kind, incident_id, service_id, exempt: true });
+      return json({ paid: entries.filter((e) => e.paid).length, free: entries.filter((e) => !e.paid).length, to: "recipients", ...r });
+    }
+  }
   const month = jstMonth();
-  const compensation = record.compensation_status === "あり" || record.has_compensation === true;
+  const compensation =record.compensation_status === "あり" || record.has_compensation === true;
   const capA = k.free === "capA" && !compensation;       // 見舞金ありの速報は B-1 と同じく無制限
   const freePrio = kind === "flash" && compensation ? 2 : k.prio;
   const inList = `(${sids.map(() => "?").join(",")})`;
@@ -191,7 +218,9 @@ export async function correctIncident(req, env) {
   if (!inc) return json({ error: "not found" }, 404);
   const more = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = ?").bind(inc.id).all()).results.map((r) => r.service_id);
   const sids = [...new Set([inc.service_id, ...more])];
-  const ids = (await env.DB.prepare(
+  // 前のお知らせを受け取った全員（無料・有料の別なく）。受け取った記録がない古い事案は、登録している人へ
+  const got = (await recipientsOf(env, [inc.id])).map((r) => r.user_id);
+  const ids = got.length ? got : (await env.DB.prepare(
     `SELECT DISTINCT u.user_id FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE u.blocked = 0 AND s.service_id IN (${sids.map(() => "?").join(",")})`
   ).bind(...sids).all()).results.map((r) => r.user_id);
   const names = await serviceNames(env);

@@ -12,6 +12,7 @@ import linePlans from "../../config/line_plans.json" with { type: "json" };
 import costs from "../../config/costs.json" with { type: "json" };
 import { stopsForDashboard } from "./stops.js";
 import { candidatesForDashboard } from "./candidates.js";
+import { reviewStats } from "./reviews.js";
 import { affiliateDashboard, markPaid, payouts, payoutsCsv } from "./affiliate.js";
 import { snsFile, snsList } from "./sns.js";
 
@@ -336,6 +337,7 @@ export async function loadTracking(env, month) {
     found: { rule: m.found_rule || 0, haiku: m.found_haiku || 0, search: m.found_search || 0, none: m.found_none || 0 },
     unconfirmed,
     pending, coverage: cov, stops: await stopsForDashboard(env), candidates: await candidatesForDashboard(env),
+    reviews: await reviewStats(env),
     speed: { noticed: median(times.map((r) => mins(dayStart(r.announced_at || r.published), r.noticed_at))), sent: median(times.map((r) => mins(r.noticed_at, r.flashed_at))), n: times.length },
   };
 }
@@ -365,6 +367,7 @@ ${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまで�
 <div class="tiles">${tile("AI 費用の内訳（ドル）", Object.entries({ 判定: t.ai.breakdown.judge, 探す: t.ai.breakdown.find, 読む: t.ai.breakdown.read, 確かめ: t.ai.breakdown.check, 検索: t.ai.breakdown.search }).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("・"), "判定＝見出しの仕分けと変化の判断（haiku）、読む＝sonnet、確かめ＝お金の2回目（haiku）")}
 ${tile("公式ページの見つけ方（今月）", `ルール ${num(t.found.rule)}・haiku ${num(t.found.haiku)}・検索 ${num(t.found.search)}・なし ${num(t.found.none)}`, "48時間で見つからなかったものは利用者に出さない")}
 ${tile("金額・手続きを確認中", `${num(t.pending)}件`, "自動で読み直し中（30分・2時間・6時間後とページの変化時）")}
+${t.reviews ? tile("運営者の確認待ち", `${num(t.reviews.open)}件`, `押すまでの時間（中央値）${t.reviews.median_min === null ? "—" : `${num(t.reviews.median_min)}分`}・最長 ${t.reviews.max_min === null ? "—" : `${num(t.reviews.max_min)}分`}（直近90日 ${num(t.reviews.decided)}件）・24時間で金額なしの案内 ${num(t.reviews.interim)}件`) : ""}
 ${tile("見張り候補（一覧にない入力）", `${num(t.candidates.open)}件`, `入力の合計 ${num(t.candidates.inputs)}回`)}
 ${tile("発表 → 気づくまで（中央値）", t.speed.noticed === null ? "—" : `${Math.round(t.speed.noticed)}分`, `気づく → 送るまで ${t.speed.sent === null ? "—" : `${Math.round(t.speed.sent)}分`}（直近${num(t.speed.n)}件）`)}
 ${tile("カバー率（週）", t.coverage.length ? pct(t.coverage.at(-1).rate) : "—", t.coverage.length ? `${esc(t.coverage.at(-1).week)}：外部のまとめ ${num(t.coverage.at(-1).leads)}件中 ${num(t.coverage.at(-1).confirmed)}件を確認` : "週1回計算")}</div>

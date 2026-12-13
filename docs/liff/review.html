@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>金額を直して送る｜運営者の確認｜みまチェ</title>
+<link rel="stylesheet" href="/assets/ui.css">
+<style>
+main{max-width:520px;margin:0 auto;padding:16px}
+label{display:block;margin-top:14px;font-weight:600;font-size:15px}
+input,textarea{width:100%;box-sizing:border-box;font-size:16px;padding:8px;margin-top:4px;border:1px solid #c9d3d0;border-radius:6px}
+textarea{min-height:64px}
+.hint{font-size:13px;color:#55615e;margin-top:2px}
+.err{color:#b4443a;font-size:15px}
+.test{background:#fff7d6;border:1px solid #e8d48a;border-radius:6px;padding:8px 10px;font-size:15px}
+button{margin-top:18px;width:100%;font-size:17px;padding:12px}
+</style>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+</head>
+<body>
+<main>
+  <h1 id="title">金額を直して送る</h1>
+  <p id="msg">読み込んでいます…</p>
+  <p id="test" class="test" hidden>試しの確認です。送っても利用者には届きません。</p>
+  <form id="form" hidden>
+    <label for="amount_yen">金額（1人あたり・円）</label>
+    <input id="amount_yen" inputmode="numeric" required>
+    <label for="amount_text">金額の書き方</label>
+    <input id="amount_text" maxlength="120">
+    <p class="hint">例：500円分のQUOカード（なければ空欄）</p>
+    <label for="who">対象</label>
+    <textarea id="who" maxlength="200"></textarea>
+    <label for="procedure">手続き</label>
+    <textarea id="procedure" maxlength="200"></textarea>
+    <p class="hint">「申請が必要」「申請は不要（会社から個別に案内）」など、公式ページの書き方で</p>
+    <label for="deadline">期限</label>
+    <input id="deadline" type="date">
+    <label for="official_url">公式URL</label>
+    <input id="official_url" type="url" required>
+    <p class="hint" id="domains"></p>
+    <p id="errors" class="err"></p>
+    <button type="submit" id="send">この内容で送る（運営者の確認）</button>
+  </form>
+</main>
+<script>
+// 運営者だけが使う画面。LINE のログイン（ID トークン）と、ボタンの1回だけ使える合図（72時間まで）を Worker が確かめる
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["amount_yen", "amount_text", "who", "procedure", "deadline", "official_url"];
+const token = new URLSearchParams(location.search).get("t") || "";
+let idToken = "";
+const call = async (body) => {
+  const r = await fetch("/api/review-edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken, token, ...body }) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+const STOP = { 403: "この画面は運営者だけが使えます。", 410: "このボタンは期限切れか、すでに使われています。", 409: "この件はすでに決まっています。" };
+(async () => {
+  try {
+    const config = await (await fetch("/config.json")).json();
+    await liff.init({ liffId: config.liff_id });
+    if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    idToken = liff.getIDToken() || "";
+    const r = await call({});
+    if (r.status !== 200) { $("msg").textContent = STOP[r.status] || "読み込めませんでした。"; return; }
+    $("title").textContent = `${r.body.company}：金額を直して送る`;
+    $("test").hidden = !r.body.test;
+    for (const f of FIELDS) $(f).value = r.body.values[f] ?? "";
+    $("domains").textContent = `公式ドメイン（${(r.body.domains || []).join("・")}）の https のページだけ受け付けます`;
+    $("msg").textContent = "報道の内容が入っています。公式ページで確かめて直してください。";
+    $("form").hidden = false;
+  } catch (e) {
+    $("msg").textContent = "読み込めませんでした。LINE から開き直してください。";
+  }
+})();
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("send").disabled = true;
+  $("errors").textContent = "";
+  const values = Object.fromEntries(FIELDS.map((f) => [f, $(f).value.trim()]));
+  const r = await call({ values });
+  if (r.status === 200) {
+    $("form").hidden = true;
+    $("msg").textContent = r.body.live ? "記録しました（運営者の確認）。数分のうちに対象の人へ送ります。" : "記録しました。試運転中（または試し）のため、利用者には送りません。";
+    return;
+  }
+  $("send").disabled = false;
+  $("errors").textContent = (r.body.errors || []).join("／") || STOP[r.status] || "送れませんでした。";
+});
+</script>
+</body>
+</html>

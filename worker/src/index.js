@@ -23,6 +23,7 @@ import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipel
 import { getStops, postStops } from "./stops.js";
 import { openCount, postSns, snsSource } from "./sns.js";
 import { candidateResult, candidatesList } from "./candidates.js";
+import { doneReview, listReviews, putReview, reviewEdit } from "./reviews.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
 
@@ -51,6 +52,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/portal") return createPortal(req, env);
   if (req.method === "POST" && p === "/api/account") return accountInfo(req, env);
   if (req.method === "POST" && p === "/api/affiliate") return affiliateJoin(req, env);
+  if (req.method === "POST" && p === "/api/review-edit") return reviewEdit(req, env);   // LIFF（運営者だけ。ID トークンと1回だけの合図で確かめる）
   if (req.method === "GET" && p === "/survey.json") return json(survey, 200, { "cache-control": "max-age=300" });
   if (req.method === "GET" && p === "/notice.json") return publicNotice(env);
   if (req.method === "GET" && p === "/open-count.json") return openCount(env);
@@ -79,6 +81,9 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/candidates") return candidateResult(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);
   if (req.method === "POST" && p === "/api/status-preview") return statusPreview(req, env);
+  if (req.method === "POST" && p === "/api/reviews") return putReview(req, env);
+  if (req.method === "GET" && p === "/api/reviews") return listReviews(env);
+  if (req.method === "POST" && p === "/api/reviews/done") return doneReview(req, env);
   return json({ error: "not found" }, 404);
 }
 

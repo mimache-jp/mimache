@@ -1,0 +1,43 @@
+name: review-send
+# 運営者の確認待ちを、指定した事案で運営者の LINE に知らせる（動作の確かめ・すぐ確かめたいとき）。
+# 運営者への知らせは DRY_RUN でも届く。利用者への配信は DRY_RUN が "0" でない限りしない（test の事案は決して送らない）
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "試しで知らせる事案の id（カンマ区切り。押しても利用者には送らない）"
+        type: string
+        default: ""
+      real:
+        description: "本物の確認待ちにする事案の id（カンマ区切り。条件に当たるものだけ）"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: pipeline            # 巡回と同時に状態を書き換えない
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      TEST_IDS: ${{ inputs.test }}
+      REAL_IDS: ${{ inputs.real }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pull state
+        id: pull
+        run: |
+          echo "SINCE=$(date +%s)" >> "$GITHUB_ENV"
+          python -m pipeline.state_sync pull
+      - name: send
+        run: python scripts/review_send.py --test "$TEST_IDS" --real "$REAL_IDS"
+      - name: push state
+        if: always() && steps.pull.outcome == 'success'
+        run: python -m pipeline.state_sync push --since "$SINCE"

@@ -10,7 +10,7 @@ import { recordDelivery } from "./deliver.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
-export const FREE_PRIORITY = { alert: 2, correction: 1, followup_correction: 1, followup_compensation: 2, followup_application: 2, reminder_free: 3, leak: 4, safe: 4, flash: 4 };
+export const FREE_PRIORITY = { alert: 2, correction: 1, followup_correction: 1, followup_compensation: 2, followup_application: 2, press_notice: 2, reminder_free: 3, leak: 4, safe: 4, flash: 4 };
 export const MAX_BUBBLES = 5;
 export const RESERVE_FACTOR = 1.5;
 
@@ -94,6 +94,12 @@ export async function pushNow(env, entries, { kind, incident_id, service_id, exe
     if (g.top === 1) paidUsers += g.ids.length; else freeUsers += g.ids.length;
   }
   await markRows(env, sentRows, "sent");
+  // だれがどの事案のお知らせを受け取ったか（訂正を、受け取った全員に送るため）
+  const got = [];
+  for (const [user_id, rows] of byUser) {
+    for (const r of bubbles(rows).picked) got.push([r.id === Number.MAX_SAFE_INTEGER ? incident_id : r.incident_id, user_id]);
+  }
+  await recordRecipients(env, got);
   const extra = queued.filter((r) => !sentRows.includes(r.id)).map((r) => r.id);
   await markRows(env, extra, "skipped");                                  // 5個を超えた分は「受付中」で見られる
   if (!exempt) {
@@ -209,6 +215,7 @@ export async function flushOutbox(env, now = new Date()) {
   await markRows(env, send.flatMap((u) => u.rows.map((r) => r.id)), live ? "sent" : "dry_run");
   await markRows(env, skipIds, "skipped");
   if (live) {
+    await recordRecipients(env, send.flatMap((u) => u.rows.map((r) => [r.incident_id, u.user_id])));
     const ids = send.map((u) => u.user_id);
     for (let i = 0; i < ids.length; i += 90) {
       const part = ids.slice(i, i + 90);
@@ -216,6 +223,17 @@ export async function flushOutbox(env, now = new Date()) {
     }
   }
   return { users: send.length, skipped_users: skip.length, per_priority: perPriority };
+}
+
+// お知らせを受け取った人の記録（[incident_id, user_id] の組）。13か月で消す（pruneOutbox）
+export async function recordRecipients(env, pairs) {
+  const rows = pairs.filter(([i, u]) => i && u);
+  const at = nowIso();
+  for (let i = 0; i < rows.length; i += 30) {
+    const part = rows.slice(i, i + 30);
+    await env.DB.prepare(`INSERT OR IGNORE INTO incident_recipients (incident_id, user_id, at) VALUES ${part.map(() => "(?, ?, ?)").join(", ")}`)
+      .bind(...part.flatMap(([inc, u]) => [inc, u, at])).run();
+  }
 }
 
 async function markRows(env, ids, status) {
@@ -231,6 +249,8 @@ export async function pruneOutbox(env, now = new Date()) {
   await env.DB.prepare("DELETE FROM outbox WHERE status != 'queued' AND created_at < ?").bind(cutoff).run();
   // 節約モードで待っている分も、40日を過ぎたら消す
   await env.DB.prepare("DELETE FROM outbox WHERE created_at < ?").bind(new Date(now.getTime() - 40 * 864e5).toISOString()).run();
+  // 受け取った記録（利用の記録）は13か月で消す（プライバシーポリシー 5. の1）
+  await env.DB.prepare("DELETE FROM incident_recipients WHERE at < ?").bind(new Date(now.getTime() - 395 * 864e5).toISOString()).run();
 }
 
 // 今月の通数（順位別）

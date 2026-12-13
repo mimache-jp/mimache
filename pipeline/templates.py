@@ -303,3 +303,9 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
 def lawsuit(company: str, group: str, url: str) -> str:
     """集団訴訟・原告募集（next-batch.md 追加 A の10）。事実と公式ページだけ。参加を勧めない・判断しない。"""
     return f"【お知らせ】{company}の件で、{group}が原告の募集を公表しています（公式ページ）。\n公式ページ：{url}"
+
+
+def press_reported(company: str, url: str) -> str:
+    """運営者の確認が24時間ない「金額あり」の事案に、1回だけ送る金額なしの案内（金額・手続きは書かない）。"""
+    return (f"{company}が見舞金・補償について発表したと報じられています。金額や手続きは公式サイトでご確認ください。\n"
+            f"公式サイト：{url}")
