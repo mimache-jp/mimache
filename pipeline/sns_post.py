@@ -351,6 +351,9 @@ def main() -> int:
         _worker_post("/api/notify-operator", {"text": preview(plan)[:4900]})
         print("見本を運営者の LINE に送りました（投稿も記録もしていません）")
         return 0
+    feats = features()
+    mode = lambda p: "止めています" if not feats[p] else ("本番" if live(p) else "試運転")
+    print(f"X：{mode('x')}／スレッズ：{mode('threads')}／次のコツ：{plan['tip_index'] % 60 + 1}件目（毎日12時台）／X の今月の投稿 {plan.get('x_month', 0)}件（上限 {plan.get('x_limit')}件）")
     results = run(plan)
     for r in results:   # ログには種類と結果だけ（文面は出さない）
         print(f"{r['kind']} {r['ref']}：X={r['x']['status']}／スレッズ={r['threads']['status']}")
