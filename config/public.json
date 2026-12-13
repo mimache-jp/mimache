@@ -27,7 +27,7 @@
  "reward_monthly": 600,
  "reward_annual": 1500,
  "stripe": {
-  "active": "test",
+  "active": "live",
   "test": {
    "price_monthly": "price_1UljZN4vs9pGEmANPxxVPbMg",
    "price_annual": "price_1UljZN4vs9pGEmANEMKHD9ni",
@@ -35,10 +35,10 @@
    "portal_configuration": "bpc_1UljdD4vs9pGEmANo2xxsmqr"
   },
   "live": {
-   "price_monthly": "",
-   "price_annual": "",
-   "portal_url": "",
-   "portal_configuration": ""
+   "price_monthly": "price_1Um6Hq9kxetm0Ki71xLng6Rj",
+   "price_annual": "price_1Um6Hq9kxetm0Ki7AXZok9k8",
+   "portal_url": "https://billing.stripe.com/p/login/fZu5kx8WY4ej5RL0dHeAg00",
+   "portal_configuration": "bpc_1Um6JL9kxetm0Ki7vRJ59hy6"
   }
  }
 }
