@@ -319,6 +319,32 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
     return "\n".join(lines)
 
 
+AMOUNT_PENDING_LINE = "{company}が見舞金を用意すると発表しました。金額と受け取り方法は、準備ができ次第、対象者に連絡するとしています。"
+
+
+def no_amount(company: str, service_name: str, rec: dict, today: date, paid: bool) -> str:
+    """公式で見舞金・補償ありと確認したが、1人あたりの額がない（amount_state：未定／一律の額なし）。事実だけで、金額の欄は出さない。"""
+    lines = [f"【続報】{service_name}：{FOLLOW_UP_TITLES['compensation']}がありました。"]
+    if rec.get("amount_state") == "未定":
+        lines.append(AMOUNT_PENDING_LINE.format(company=company))
+    elif rec.get("compensation_text"):
+        lines.append(f"補償の内容（会社の発表）：{rec['compensation_text'][:120]}")
+    if paid and rec.get("eligibility"):
+        lines.append(f"会社が発表した対象条件：{rec['eligibility'][:120]}")
+    if paid and rec.get("user_action"):
+        lines.append(f"手続き（会社の発表）：{rec['user_action'][:120]}")
+    if rec.get("deadline"):
+        left = days_left(rec["deadline"], today)
+        lines.append(f"期限：{rec['deadline']}" + (f"（あと{left}日）" if left is not None and left >= 0 else ""))
+    if rec.get("amount_state") == "未定":
+        lines.append("金額が公式に発表されたら、あらためてお知らせします。")
+    lines.append(f"対象かどうかや受け取り方は、公式発表でご確認ください。{NO_JUDGE if paid else ''}{NOT_GUARANTEED}")
+    lines.append(f"公式発表：{rec['official_url']}")
+    if not paid:
+        lines.append(FREE_TEASER)
+    return "\n".join(lines)
+
+
 def lawsuit(company: str, group: str, url: str) -> str:
     """集団訴訟・原告募集（next-batch.md 追加 A の10）。事実と公式ページだけ。参加を勧めない・判断しない。"""
     return f"【お知らせ】{company}の件で、{group}が原告の募集を公表しています（公式ページ）。\n公式ページ：{url}"

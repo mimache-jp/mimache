@@ -353,6 +353,9 @@ def money_open(inc: dict, t: datetime) -> bool:
     rec = inc.get("record") or {}
     if not (rec.get("has_compensation") or rec.get("compensation_status") == "あり"):
         return False
+    cc = inc.get("claude_check") or {}
+    if cc.get("result") in ("amount_pending", "no_fixed_amount") and (inc.get("fetched_at") or "") <= (cc.get("imported_at") or ""):
+        return False                                   # Claude の確認で「額なし」と確かめたあと、公式ページは変わっていない
     if isinstance(rec.get("amount_yen"), int) or rec.get("retracted") or rec.get("compensation_status") == "終了":
         return False
     since = inc.get("money_since") or inc.get("fetched_at") or inc.get("last_check")
@@ -442,14 +445,22 @@ def money_record(values: dict, by: str = verify.METHOD_OPERATOR) -> dict:
     まとめて配信に使う。カードに無い項目は入れない（空欄の項目は送らない）。"""
     yen = values.get("amount_yen")
     proc = (values.get("procedure") or "").strip()
+    state = values.get("amount_state") if values.get("amount_state") in AMOUNT_STATES else None
     rec = {"official_url": values["official_url"], "compensation_status": "あり", "has_compensation": True,
-           "amount_yen": yen, "amount_text": (values.get("amount_text") or "").strip()[:120] or f"{yen:,}円",
+           "amount_yen": None if state else yen,
+           "amount_text": None if state else ((values.get("amount_text") or "").strip()[:120] or f"{yen:,}円"),
            "deadline": values.get("deadline") or None, "verified_by": by,
            "application_required": (False if re.search(r"不要|必要(は)?(ありません|ない)", proc)
                                     else (True if "必要" in proc or "申請" in proc else None)),
            "eligibility": (values.get("who") or "").strip()[:120] or None,
            "user_action": proc[:120] or None}
+    if state:
+        # 公式で見舞金・補償ありと確認したが、1人あたりの額がない（未定・一律の額なし）。金額の欄は出さない
+        rec.update(amount_state=state, compensation_text=(values.get("compensation_text") or "").strip()[:120] or None)
     return rec
+
+
+AMOUNT_STATES = ("未定", "一律の額なし")      # Claude の確認で、1人あたりの額がないと確かめたもの（claude_check.RESULT_STATE）
 
 
 def valid(values: dict, domains: list[str]) -> list[str]:
@@ -458,7 +469,10 @@ def valid(values: dict, domains: list[str]) -> list[str]:
     url = values.get("official_url") or ""
     if not url.startswith("https://") or not verify.domain_ok(url, domains) or not_official(url):
         errs.append("公式URLが公式ドメインではない")
-    if not isinstance(values.get("amount_yen"), int) or not 0 < values["amount_yen"] < 10_000_000:
+    if values.get("amount_state") in AMOUNT_STATES:
+        if not (values.get("compensation_text") or "").strip():
+            errs.append("補償の中身がない")
+    elif not isinstance(values.get("amount_yen"), int) or not 0 < values["amount_yen"] < 10_000_000:
         errs.append("金額がない")
     return errs
 
@@ -479,8 +493,12 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime, by: str 
     keep = {k: v for k, v in money.items() if v is not None}
     card = keep                                       # 送るのはカードの項目だけ（公式ページから読んだほかの項目は足さない）
     name = services[sids[0]]["name"]
-    free = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=False)
-    paid = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=True)
+    if card.get("amount_state"):
+        free = templates.no_amount(r["company"], name, card, t.date(), paid=False)
+        paid = templates.no_amount(r["company"], name, card, t.date(), paid=True)
+    else:
+        free = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=False)
+        paid = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=True)
     bad = templates.lint(free, paid)
     if bad:
         outbound.notify_operator(f"【みまチェ】{r['company']}：配信文に使えない言葉（{'・'.join(bad)}）が入るため送りませんでした。"
@@ -490,7 +508,12 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime, by: str 
     if r["type"] == "amount" and r.get("incident_id") in incidents:
         inc = incidents[r["incident_id"]]
         inc["record"] = {**(inc.get("record") or {}), **keep}
-        inc.update(money_pending=False, money_retry=[])
+        if keep.get("amount_state"):
+            # 額がない：古い額の項目を消す。金額未定は続報の見張りを続ける（ページが変わったら読み直し、額が出たら通常の流れ）
+            for k in ("amount_yen", "amount_text"):
+                inc["record"].pop(k, None)
+            inc["record"]["money_pending"] = False
+        inc.update(money_pending=keep.get("amount_state") == "未定", money_retry=[])
     else:
         iid = r.get("incident_id") or f"{sids[0]}-press-{sha(r['id'])[:12]}"
         inc = incidents.get(iid) or {"id": iid, "service_id": sids[0], "published": t.date().isoformat(), "errors": 0}
@@ -541,6 +564,8 @@ def send_interim(r: dict, services: dict, incidents: dict, t: datetime) -> bool:
         return False
     iid = r.get("incident_id") or f"{sids[0]}-press-{sha(r['id'])[:12]}"
     inc = incidents.get(iid)
+    if inc and (inc.get("claude_check") or inc.get("operator_checked")):
+        return True                                    # 公式で確認済み：「報じられています」の案内は送らない
     if inc and any(k in (inc.get("sent_kinds") or []) for k in ("followup_compensation", "alert", "press_notice")):
         return True                                    # 見舞金のお知らせは送ってある：2回は送らない
     if not inc:

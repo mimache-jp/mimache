@@ -38,12 +38,13 @@ ROW = {"id": "rv-x", "type": "amount", "incident_id": "shop-1", "company": "サ�
                     "press": [{"outlet": "日本経済新聞", "url": "https://www.nikkei.com/a", "yen": [3000]}]}}
 
 
-def haiku(amount=5000, ok=True):
+def haiku(amount=5000, ok=True, comp=True):
     seen = []
 
     def call(model, system, user, purpose, max_tokens, schema):
         seen.append(user)
-        return {"content": [{"type": "text", "text": json.dumps({"amount_yen": amount, "who": "本人確認書類画像データの漏えいが確認されたお客様", "who_consistent": ok})}]}
+        return {"content": [{"type": "text", "text": json.dumps({"amount_yen": amount, "who": "本人確認書類画像データの漏えいが確認されたお客様",
+                                                                  "who_consistent": ok, "compensation_consistent": comp})}]}
     call.seen = seen
     return call
 
@@ -163,3 +164,68 @@ class PageCheckRecordTest(Base):
         self.assertTrue(self.seen_for(Pages({})).startswith("公式ページを自動で読めなかった"))
         self.assertTrue(self.seen_for(None).startswith("行っていない"))
         self.assertTrue(self.seen_for(Pages({URL: PAGE}), check(amount_yen=3000, amount_text="3,000円")).startswith("ほかのチェック"))
+
+
+P1 = "このたびご迷惑をおかけしたお客さまへ、お見舞金をご用意いたします。"
+P2 = "金額およびお受け取り方法につきましては、準備が整い次第、対象のお客さまへ改めてご連絡いたします。"
+
+
+def pending_check(**kw):
+    c = check(result="amount_pending", quotes=[P1, P2], amount_yen=None, compensation_text="見舞金（金額は未定）",
+              who="サンプル証券の対象のお客さま", procedure="会社から対象者へ連絡", deadline=None)
+    c.pop("amount_text")
+    c.update(kw)
+    return c
+
+
+class NoAmountTest(ClaudeCheckTest):
+    def test_amount_pending_is_sent_without_an_amount_and_watching_continues(self):
+        incidents = {"shop-1": incident(press=[])}
+        (status, why), worker, sent, notes = self.run_apply(pending_check(), incidents, haiku(None), pages=Pages({}))
+        self.assertEqual((status, why), ("sent", []))
+        (args, kw), = sent
+        free, paid, rec = args[2], args[3], kw["record"]
+        for text in (free, paid):
+            self.assertIn("サンプル証券が見舞金を用意すると発表しました。金額と受け取り方法は、準備ができ次第、対象者に連絡するとしています。", text)
+            self.assertNotIn("公表額", text)
+            self.assertNotIn("円", text)
+            self.assertNotIn("ご用意いたします", text)                                  # 引用は出さない
+            self.assertIn(URL, text)
+        self.assertIn("会社が発表した対象条件：サンプル証券の対象のお客さま", paid)
+        self.assertEqual((rec["amount_state"], rec.get("amount_yen"), rec.get("money_pending")), ("未定", None, False))
+        inc = incidents["shop-1"]
+        self.assertTrue(inc["money_pending"])                                          # 続報の見張りは続ける
+        self.assertEqual(inc["claude_check"]["result"], "amount_pending")
+        self.assertIn("金額未定", notes[0])
+        self.assertIn(("POST", "/api/reviews/done", {"id": "rv-x", "status": "sent", "incident_id": "shop-1"}), worker)
+        self.assertFalse(review.money_open(inc, T))                                    # 公式ページが変わるまで確認待ちを作り直さない
+        with mock.patch("pipeline.run.deliver") as d:                                  # 24時間後の「報じられています」は送らない
+            self.assertTrue(review.send_interim({**ROW, "values": {"official_url": URL}}, SERVICES, incidents, T))
+            d.assert_not_called()
+        (status, _), _, again, _ = self.run_apply(pending_check(), incidents, haiku(None), pages=Pages({}))
+        self.assertEqual((status, again), ("already", []))
+        inc.update(fetched_at="2099-01-01T00:00:00+00:00", money_since="2000-01-01T00:00:00+00:00")   # 公式ページが変わった
+        self.assertTrue(review.money_open(inc, T))
+
+    def test_no_fixed_amount(self):
+        incidents = {"shop-1": incident(press=[])}
+        c = pending_check(result="no_fixed_amount", quotes=["不正に交換されたポイントは、当社が全額を補填いたします。"],
+                          compensation_text="不正に交換されたポイントの全額補填（一律の見舞金ではない）", procedure="不要（アカウントへ付与）")
+        (status, why), _, sent, notes = self.run_apply(c, incidents, haiku(None), pages=Pages({}))
+        self.assertEqual(status, "sent", why)
+        free, paid = sent[0][0][2], sent[0][0][3]
+        for text in (free, paid):
+            self.assertIn("補償の内容（会社の発表）：不正に交換されたポイントの全額補填（一律の見舞金ではない）", text)
+            self.assertNotIn("公表額", text)
+        self.assertFalse(incidents["shop-1"]["money_pending"])
+        self.assertEqual(sent[0][1]["record"]["amount_state"], "一律の額なし")
+        self.assertIn("一律の金額なし", notes[0])
+
+    def test_no_amount_shape_and_mismatches(self):
+        for bad in (pending_check(amount_yen=5000), pending_check(compensation_text=""), pending_check(result="maybe")):
+            (status, _), _, sent, _ = self.run_apply(bad, {"shop-1": incident(press=[])}, haiku(None))
+            self.assertEqual((status, sent), ("shape", []))
+        self.assert_mismatch(pending_check(), {"shop-1": incident(press=[])}, haiku(5000), words="金額")
+        self.assert_mismatch(pending_check(), {"shop-1": incident(press=[])}, haiku(None, comp=False), words="補償の中身")
+        press = [{"outlet": "A", "url": "https://a/", "yen": [3000]}, {"outlet": "B", "url": "https://b/", "yen": [3000]}]
+        self.assert_mismatch(pending_check(), {"shop-1": incident(press=press)}, haiku(None), words="報じられている")

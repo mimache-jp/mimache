@@ -10,6 +10,9 @@ import { enqueue, pushNow } from "./outbox.js";
 import { sameCategoryIds, serviceNames } from "./public.js";
 
 // kind ごとの届け先。free: 無料の人に届けるか（"capA"＝月1件まで）、prio: 無料の人の順位（A13）、exempt: 1日1通の例外
+// 公式で見舞金・補償ありと確認したが、1人あたりの額がないとき（「あなたの状況」で額を出さず、合計に入れない）
+export const AMOUNT_STATES = new Set(["未定", "一律の額なし"]);
+
 export const KINDS = {
   flash: { free: "capA", prio: 4, ask: true, buttons: false },
   safe: { free: "capA", prio: 4 },
@@ -66,8 +69,8 @@ export async function deliver(req, env) {
     const money = record.money_pending ? null : record;
     await env.DB.prepare(
       "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at, " +
-      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions, review_pending) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
+      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions, review_pending, amount_state) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
       "free_text = COALESCE(NULLIF(excluded.free_text, ''), incidents.free_text), paid_text = COALESCE(NULLIF(excluded.paid_text, ''), incidents.paid_text), " +
       "kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
@@ -79,6 +82,8 @@ export async function deliver(req, env) {
       "app_required = CASE WHEN excluded.money_pending = 1 THEN incidents.app_required ELSE excluded.app_required END, " +
       "money_pending = excluded.money_pending, ended = MAX(incidents.ended, excluded.ended), " +
       "conditions = CASE WHEN excluded.money_pending = 1 THEN incidents.conditions ELSE excluded.conditions END, " +
+      // 公式で見舞金ありと確認したが1人あたりの額がない（未定・一律の額なし）。額が分かったら消す
+      "amount_state = CASE WHEN excluded.money_pending = 1 THEN incidents.amount_state WHEN excluded.amount_yen IS NOT NULL THEN NULL ELSE COALESCE(excluded.amount_state, incidents.amount_state) END, " +
       // 運営者の確認待ち：pipeline が review_pending を渡したときだけ変える
       "review_pending = CASE WHEN ? IS NULL THEN incidents.review_pending ELSE excluded.review_pending END"
     ).bind(incident_id, service_id, record.official_url || "", (money && money.deadline) || null, free_text || paid_text || "", paid_text || free_text || "", kind, nowIso(),
@@ -88,7 +93,7 @@ export async function deliver(req, env) {
       money && typeof money.application_required === "boolean" ? (money.application_required ? 1 : 0) : null,
       record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0,
       money && (money.eligibility || money.who_is_affected) && !/^(全て|すべて|全)(の)?(お客様|会員|利用者)$/.test(money.eligibility || money.who_is_affected) ? 1 : 0,
-      b.review_pending ? 1 : 0, typeof b.review_pending === "boolean" ? 1 : null).run();
+      b.review_pending ? 1 : 0, money && AMOUNT_STATES.has(money.amount_state) ? money.amount_state : null, typeof b.review_pending === "boolean" ? 1 : null).run();
     if (sids.length) {
       await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
     }

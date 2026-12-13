@@ -401,7 +401,7 @@ def watch(inc: dict, services: dict, t: datetime, call=None) -> None:
     try:
         text = fetch_all(inc, services)
     except Exception as e:
-        if inc.get("verified_by") in (verify.METHOD_SEARCH, verify.METHOD_OPERATOR):
+        if inc.get("verified_by") in (verify.METHOD_SEARCH, verify.METHOD_OPERATOR, verify.METHOD_CLAUDE):
             # 公式ページを直接読めない事案（検索結果・運営者の確認で確かめたもの）：失敗として数えず、一覧の見張りで続報を拾う
             inc["unreadable"] = official.fetch_reason(e)
             return

@@ -181,3 +181,25 @@ test("お知らせを送ると、受け取った人が残る", async () => {
   const rows = (await env.DB.prepare("SELECT incident_id, user_id FROM incident_recipients").all()).results;
   assert.deepEqual(rows, [{ incident_id: "inc9", user_id: "paid1" }]);
 });
+
+test("「あなたの状況」：公式で見舞金ありと確認したが額がないものは「見舞金あり（金額未定）」などと出し、合計に入れない。額が出たら消える", async () => {
+  const { env } = setup();
+  await user(env, "u1"); await reg(env, "u1", "shop"); await reg(env, "u1", "other"); await reg(env, "u1", "third");
+  const send = (id, sid, record) => route(post("/api/deliver", { incident_id: id, service_id: sid, kind: "followup_compensation", free_text: "f", paid_text: "p",
+    record: { official_url: "https://www.sample-shop.co.jp/n/1", compensation_status: "あり", ...record }, review_pending: false }, auth), env);
+  await send("p1", "shop", { amount_state: "未定" });
+  await send("p2", "other", { amount_state: "一律の額なし" });
+  await send("p3", "third", { amount_yen: 1000, amount_text: "1,000円" });
+  await send("p4", "shop", { amount_state: "勝手な値" });                                   // 決まった値のほかは入れない
+  const names = { shop: "サンプル通販", other: "見本", third: "三番目" };
+  let d = await statusData(env, "u1", { names });
+  assert.equal(d.total, 1000);
+  assert.deepEqual(d.undecided, [{ name: "サンプル通販", state: "未定" }, { name: "見本", state: "一律の額なし" }]);
+  const text = statusText(d);
+  assert.match(text, /見舞金あり（金額未定）：サンプル通販/);
+  assert.match(text, /補償あり（一律の金額なし）：見本/);
+  await send("p1", "shop", { amount_yen: 3000, amount_text: "3,000円" });                    // 額が公式に出た
+  d = await statusData(env, "u1", { names });
+  assert.equal(d.total, 4000);
+  assert.deepEqual(d.undecided, [{ name: "見本", state: "一律の額なし" }]);
+});
