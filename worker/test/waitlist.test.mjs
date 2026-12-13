@@ -30,7 +30,16 @@ function withLive(fn) {
   };
 }
 
-test("本番キーなし：「開始したら知らせてもらう」が出て、押した人が記録される", async () => {
+// 本番の申し込みを受け付ける前の状態（active = test）にする。config/public.json が live になっていても同じ結果になるように
+function withTest(fn) {
+  return async () => {
+    const save = JSON.stringify(config.stripe);
+    config.stripe.active = "test";
+    try { await fn(); } finally { config.stripe = JSON.parse(save); }
+  };
+}
+
+test("本番キーなし：「開始したら知らせてもらう」が出て、押した人が記録される", withTest(async () => {
   const { env, sent } = setup();
   assert.equal(paidOpen(), false);
   assert.equal((await (await route(new Request("https://w.example/config.json"), env)).json()).paid_open, false);
@@ -62,7 +71,7 @@ test("本番キーなし：「開始したら知らせてもらう」が出て�
   assert.doesNotMatch(up, /内容を確認して申し込む/);
   // 開始前はお知らせを送らない
   assert.equal(await launchWaitlist(env), 0);
-});
+}));
 
 test("本番キーあり：通常の申込ボタンに戻り、押した人にだけ開始のお知らせが1回出る", withLive(async () => {
   const { env, sent } = setup();

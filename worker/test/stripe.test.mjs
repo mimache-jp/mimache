@@ -5,6 +5,7 @@ import { route } from "../src/index.js";
 import { answerMenu } from "../src/webhook.js";
 import { handleStripeEvent, invoiceSubscription, StripeRetry } from "../src/stripe.js";
 import { hmac } from "../src/util.js";
+import { stripeMode } from "../src/checkout.js";
 
 const T = 1800000000; // 2027-01-15 08:00 UTC
 const subObj = (id, status, extra = {}) => ({
@@ -142,7 +143,7 @@ test("無料の人への「プラン」：無料期間を使ったかどうか�
   const { env } = setup();
   await reg(env, "U1");
   await reg(env, "U2");
-  await env.DB.prepare("INSERT INTO trial_uses (user_id, mode, used_at) VALUES ('U2', 'test', '2026-12-01T00:00:00Z')").run();
+  await env.DB.prepare("INSERT INTO trial_uses (user_id, mode, used_at) VALUES ('U2', ?, '2026-12-01T00:00:00Z')").bind(stripeMode()).run();
   const a = (await answerMenu(env, "U1", "プラン")).messages[0].altText;
   const b = (await answerMenu(env, "U2", "プラン")).messages[0].altText;
   assert.match(a, /初めてお申し込みの方は、最初の14日間が無料です/);
