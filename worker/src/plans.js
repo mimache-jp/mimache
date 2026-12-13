@@ -30,8 +30,26 @@ export function planFlex({ applyUrl = null, note = "", wait = false } = {}) {
     type: "box", layout: "vertical", flex: 1, spacing: "xs",
     contents: [t(name, { size: "xxs", color: "#5b6b6e" }), t(value, paid ? { weight: "bold", color: "#0f6b6f" } : {})],
   });
-  const body = [t("無料版とみまもりプランの違い", { size: "md", weight: "bold" })];
-  for (const r of plans.rows) {
+  const pd = plans.price_display || {};
+  const body = [
+    { type: "box", layout: "horizontal", contents: [
+      t(plans.names.paid, { size: "lg", weight: "bold", color: "#0a5357", flex: 1 }),
+      ...(plans.badge ? [t(plans.badge, { size: "xs", weight: "bold", color: "#3a2a00", align: "end", gravity: "center", flex: 0 })] : [])] },
+    { type: "box", layout: "baseline", spacing: "sm", margin: "sm", contents: [
+      t(pd.paid || "", { size: "xxl", weight: "bold", flex: 0 }), t(pd.paid_sub || "", { size: "xs", color: "#5b6b6e" })] },
+  ];
+  if (pd.trial) body.push(t(pd.trial, { size: "sm", weight: "bold", color: "#0f6b6f", margin: "sm" }));
+  for (const p of plans.points || []) {
+    const r = row(p.key);
+    body.push({ type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [
+      t("✓", { weight: "bold", color: "#0f6b6f", flex: 0 }),
+      { type: "box", layout: "vertical", flex: 1, contents: [
+        t(p.text, { weight: "bold" }), ...(r ? [t(`${plans.names.free}版：${r.free}`, { size: "xs", color: "#5b6b6e" })] : [])] }] });
+  }
+  body.push({ type: "separator", margin: "lg" });
+  body.push(t("くわしい違い", { size: "sm", weight: "bold", margin: "lg" }));
+  const order = [...(plans.display_order || []), ...plans.rows.map((r) => r.key).filter((k) => !(plans.display_order || []).includes(k))];
+  for (const r of order.map(row).filter(Boolean)) {
     body.push({ type: "separator", margin: "md" });
     body.push(t(r.label, { size: "xs", weight: "bold", color: "#5b6b6e", margin: "md" }));
     body.push({ type: "box", layout: "horizontal", spacing: "md", margin: "xs",

@@ -72,6 +72,22 @@ class DataTest(unittest.TestCase):
             self.assertLessEqual(len(r["label"]), 16, r)
             self.assertLessEqual(max(len(r["free"]), len(r["paid"])), 36, r)
 
+    def test_display_order_points_and_price_display(self):
+        """表の並び（大事な順）・主な違い・料金の見出しは、行と config/public.json と食い違わない。"""
+        for k in PLANS["display_order"]:
+            self.assertIn(k, ROW)
+        self.assertEqual(len(PLANS["display_order"]), len(set(PLANS["display_order"])))
+        for p in PLANS["points"]:
+            self.assertIn(p["key"], ROW)
+            self.assertNotEqual(ROW[p["key"]]["free"], ROW[p["key"]]["paid"], p)
+            self.assertLessEqual(len(p["text"]), 20, p)
+        pd, price = PLANS["price_display"], CONFIG["price"]
+        self.assertEqual(pd["free"], ROW["price"]["free"])
+        self.assertEqual(pd["paid"], f"月{price['monthly']:,}円")
+        self.assertIn(f"年{price['annual']:,}円", pd["paid_sub"])
+        self.assertIn("税込", pd["paid_sub"])
+        self.assertEqual(pd["trial"], f"初めての方は{price['trial_days']}日間無料")
+
     def test_upsell_rows_exist(self):
         for keys in PLANS["upsell"].values():
             for k in keys:
