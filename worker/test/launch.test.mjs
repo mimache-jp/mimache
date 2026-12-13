@@ -121,6 +121,7 @@ test("公開前に確かめた事案は、公開後に push しない。公開�
   await deliver(dry, "alert", "OLD");
   assert.equal(multicasts(sent).length, 0);
   assert.equal(await launchedAt(env), null);
+  await env.DB.prepare("UPDATE incidents SET first_seen_at = '2026-01-01T00:00:00.000Z'").run();   // 公開より前の日時
   // 公開（DRY_RUN=0）
   const r = await (await deliver(env, "alert", "OLD")).json();
   assert.equal(r.held, "before_launch");
@@ -149,23 +150,37 @@ test("公開前に「あとで送る」に回った分は、公開後に送ら�
 });
 
 test("公開の初日から：1人1日1通と、今月の通数の上限（LINE が数えた数も見る）が効く", async () => {
-  const { env, sent } = setup({ lineResponse: { totalUsage: 199, type: "limited", value: 200 } });
+  // LINE が数えた今月の通数がすでに上限（200通）
+  const { env, sent } = setup({ lineResponse: { totalUsage: 200, type: "limited", value: 200 } });
+  await user(env, "p", "paid", "live");
   await user(env, "f", "free");
   for (let i = 0; i < 3; i++) await deliver(env, "alert", `N${i}`);
-  // 1日1通：2件目からは19時のまとめ送りに回る
-  assert.equal(multicasts(sent).filter((m) => m.body.to.includes("f")).length, 1);
-  // LINE が数えた今月の通数（199）が、みまチェの記録より多ければそちらで数える
-  assert.equal((await monthUsage(env)).total, 199);
-  // 開始のお知らせも、今月の残り（200 − 199 − 有料の取り置き）の中だけで送る
+  // 1日1通：有料の人にも、すぐ送るのは1件目だけ（2件目からはまとめ送りに回る）
+  assert.equal(multicasts(sent).filter((m) => m.body.to.includes("p")).length, 1);
+  // LINE が数えた今月の通数（200）が、みまチェの記録より多ければそちらで数える
+  assert.equal((await monthUsage(env)).total, 200);
+  // 無料の人へのまとめ送りは、上限に達していれば送らない
+  await flushOutbox(env);
+  assert.equal(multicasts(sent).filter((m) => m.body.to.includes("f")).length, 0);
+  // みまもりプランの開始のお知らせも、今月の残りがなければ送らない（次の回に回す）
+  for (const id of ["w1", "w2"]) {
+    await user(env, id);
+    await env.DB.prepare("INSERT INTO waitlist (user_id, created_at) VALUES (?, 'x')").bind(id).run();
+  }
+  assert.equal(await launchWaitlist(env), 0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM waitlist WHERE notified_at IS NULL").first("n")), 2);
+});
+
+test("開始のお知らせは、今月の残りの通数の中だけで送る", async () => {
+  const { env, sent } = setup({ lineResponse: { totalUsage: 198, type: "limited", value: 200 } });
   for (const id of ["w1", "w2", "w3"]) {
     await user(env, id);
     await env.DB.prepare("INSERT INTO waitlist (user_id, created_at) VALUES (?, 'x')").bind(id).run();
   }
-  const before = multicasts(sent).length;
-  const n = await launchWaitlist(env);
-  assert.ok(n <= 1, `送った人数 ${n}`);
-  assert.equal(multicasts(sent).length - before, n ? 1 : 0);
-  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM waitlist WHERE notified_at IS NULL").first("n")), 3 - n);
+  assert.equal(await launchWaitlist(env), 2);
+  assert.equal(multicasts(sent).at(-1).body.to.length, 2);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM waitlist WHERE notified_at IS NULL").first("n")), 1);
+  assert.equal((await env.DB.prepare("SELECT messages FROM deliveries WHERE kind = 'waitlist_launch'").first("messages")), 2);
 });
 
 test("公開の瞬間の件数（launch-audit）は件数だけを返す", async () => {

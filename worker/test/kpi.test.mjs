@@ -65,7 +65,7 @@ test("毎晩の集計：その日の events だけを読み、MRR と前受金�
   }
   // 前日の events は数えない
   await env.DB.prepare("INSERT INTO events (at, user_id, type) VALUES (?, 'X', 'follow')").bind(new Date(now - 3 * 864e5).toISOString()).run();
-  await env.DB.prepare("INSERT INTO events (at, user_id, type, detail) VALUES (?, 'A', 'payment', '{\"amount\":3000}')").bind(new Date().toISOString()).run();
+  await env.DB.prepare("INSERT INTO events (at, user_id, type, detail) VALUES (?, 'A', 'payment', '{\"amount\":3000,\"livemode\":true}')").bind(new Date().toISOString()).run();
   const row = await kpiDaily(env, jstDate());
   assert.equal(row.friends, 3);
   assert.equal(row.friends_new, 0);
