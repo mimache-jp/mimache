@@ -240,7 +240,7 @@ def queue_sns(inc: dict, rec: dict, company: str, cause: str = "", leak: bool = 
         log_event("sns_queue_error", incident=inc.get("id"), error=str(e)[:200])
 
 
-def follow_up_conditions)(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
+def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
     """前回の読み取りと比べて、続報を送る条件を返す（tracking-design.md 6. B・next-batch.md 追加 A の5・6）。"""
     conds = []
     if new.get("retracted") and not old.get("retracted"):
