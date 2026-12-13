@@ -116,7 +116,7 @@ def setup(call, mode: str, worker_url: str, site: str, recreate_webhook: bool = 
         "business_profile": {"privacy_policy_url": f"{site}/legal/privacy.html", "terms_of_service_url": f"{site}/legal/terms.html"},
         "features": {
             # 解約理由は LINE の確認画面（account.html）で任意で聞くので、ここでは聞かない（二度聞かない）
-            "subscription_cancel": {"enabled": True, "mode": "at_period_end", "cancellation_reason": {"enabled": False}},
+            "subscription_cancel": {"enabled": True, "mode": "at_period_end", "cancellation_reason": {"enabled": False, "options": ["too_expensive", "missing_features", "switched_service", "unused", "other"]}},
             # 月払いから年払いへの切り替え（確認画面から開く。月払いの残りは差し引いて、その場で請求）
             "subscription_update": {"enabled": True, "default_allowed_updates": ["price"], "proration_behavior": "always_invoice",
                                     "products": [{"product": product["id"], "prices": [price_ids["monthly"], price_ids["annual"]]}]},
