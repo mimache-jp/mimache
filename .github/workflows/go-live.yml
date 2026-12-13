@@ -29,8 +29,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
       CONFIRM: ${{ inputs.confirm }}
-      PREFLIGHT_OUT: ${{ runner.temp }}/preflight.json
-      AUDIT_OUT: ${{ runner.temp }}/launch-audit.json
+      PREFLIGHT_OUT: /tmp/mimache-preflight.json
+      AUDIT_OUT: /tmp/mimache-launch-audit.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

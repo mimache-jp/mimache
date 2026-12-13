@@ -15,8 +15,8 @@ jobs:
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
-      PREFLIGHT_OUT: ${{ runner.temp }}/preflight.json
-      AUDIT_OUT: ${{ runner.temp }}/launch-audit.json
+      PREFLIGHT_OUT: /tmp/mimache-preflight.json
+      AUDIT_OUT: /tmp/mimache-launch-audit.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +33,7 @@ jobs:
         with:
           name: preflight
           path: |
-            ${{ runner.temp }}/preflight.json
-            ${{ runner.temp }}/launch-audit.json
+            /tmp/mimache-preflight.json
+            /tmp/mimache-launch-audit.json
           retention-days: 1
           if-no-files-found: ignore
