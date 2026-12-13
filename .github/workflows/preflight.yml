@@ -2,9 +2,15 @@ name: preflight
 # 公開前の点検（手動で動かす。go-live も最初にこれと同じ点検をする）。利用者には何も送らない。
 # 本番の Checkout Session を作ってすぐ無効にする（規約への同意つき）／本番のポータルのセッション／Webhook の署名キー／
 # 価格・無料期間・料金と config・利用規約の一致／DRY_RUN を 0 にしたときに送られるものの件数（scripts/preflight.mjs）。
-# 件数（友だちの数など）はログに出さず、運営者の LINE と、1日で消える添付ファイルにだけ出す
+# 件数（友だちの数など）はログに出さず、運営者の LINE にだけ出す（公開リポジトリのログは誰でも見られるため）。
+# report_key を渡したときだけ、その公開鍵で暗号化したものをログに出す（秘密鍵を持つ人だけが読める）
 on:
   workflow_dispatch:
+    inputs:
+      report_key:
+        description: "（任意）結果を暗号化してログに出すための公開鍵（PEM を base64 にしたもの）。空なら運営者の LINE だけ"
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -28,12 +34,8 @@ jobs:
       - name: tell the operator
         if: always()
         run: bash scripts/preflight_notify.sh "公開前の点検"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: preflight
-          path: |
-            /tmp/mimache-preflight.json
-            /tmp/mimache-launch-audit.json
-          retention-days: 1
-          if-no-files-found: ignore
+      - name: sealed copy
+        if: always() && inputs.report_key != ''
+        env:
+          REPORT_KEY: ${{ inputs.report_key }}
+        run: bash scripts/preflight_seal.sh
