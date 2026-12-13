@@ -26,7 +26,7 @@ test("/admin：署名なし・違う署名・期限切れは 404", async () => {
   const { env } = setup();
   assert.equal((await get(env, "/admin")).status, 404);
   const qs = await signAdmin(env);
-  assert.equal((await get(env, "/admin?" + qs.replace(/sig=([0-9a-f])/, (m, c) => "sig=" + (c === "0" ? "1" : "0"))   // 必ず別の署名にする（たまたま 00 で始まる署名でも）)).status, 404);
+  assert.equal((await get(env, "/admin?" + qs.replace(/sig=([0-9a-f])/, (m, c) => "sig=" + (c === "0" ? "1" : "0")))).status, 404);   // 必ず別の署名にする（たまたま 00 で始まる署名でも）
   const old = await signAdmin(env, Date.now() - 11 * 60 * 1000);
   assert.equal((await get(env, "/admin?" + old)).status, 404);
   const ok = await get(env, "/admin?" + qs);

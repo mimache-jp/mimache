@@ -24,11 +24,11 @@ function xSetup({ refreshStatus = 200, rotate = true } = {}) {
       const p = Object.fromEntries(new URLSearchParams(init.body));
       x.push({ kind: "token", p, auth: init.headers.authorization });
       if (p.grant_type === "authorization_code") {
-        return new Response(JSON.stringify({ access_token: "A0", refresh_token: "R1", scope: "tweet.read tweet.write users.read offline.access" }), { status: 200 });
+        return new Response(JSON.stringify({ access_token: "A-0", refresh_token: "R-1", scope: "tweet.read tweet.write users.read offline.access" }), { status: 200 });
       }
       if (refreshStatus !== 200) return new Response(JSON.stringify({ error: "invalid_request" }), { status: refreshStatus });
       n += 1;
-      return new Response(JSON.stringify({ access_token: `A${n}`, ...(rotate ? { refresh_token: `R${n + 1}` } : {}) }), { status: 200 });
+      return new Response(JSON.stringify({ access_token: `A-${n}`, ...(rotate ? { refresh_token: `R-${n + 1}` } : {}) }), { status: 200 });
     }
     if (u === "https://api.x.com/2/users/me") {
       x.push({ kind: "me", auth: init.headers.authorization });
@@ -88,8 +88,8 @@ test("コールバック：state がちがえば断る。正しければコー�
   assert.ok(tok.p.code_verifier.length >= 43);
   assert.equal(tok.auth, `Basic ${btoa("cid:csecret")}`);
   const sealed = await stored(env, "x_refresh");
-  assert.ok(sealed && !sealed.includes("R1"));
-  assert.equal(await unseal(env, sealed), "R1");
+  assert.ok(sealed && !sealed.includes("R-1"));
+  assert.equal(await unseal(env, sealed), "R-1");
   assert.equal((await cb(loc2.searchParams.get("state"))).status, 400);   // 2回目は使えない
   assert.equal(await stored(env, "x_pending"), null);
   void state;
@@ -102,12 +102,12 @@ test("投稿のたびにトークンを取り直し、新しいリフレッシ�
   const r1 = await (await route(post("/api/sns/x-post", { text: "本文" }, auth), env)).json();
   assert.equal(r1.id, "999");
   const t1 = x.filter((c) => c.kind === "tweet")[0];
-  assert.equal(t1.auth, "Bearer A1");
+  assert.equal(t1.auth, "Bearer A-1");
   assert.deepEqual(t1.body, { text: "本文" });
-  assert.equal(await unseal(env, await stored(env, "x_refresh")), "R2");
+  assert.equal(await unseal(env, await stored(env, "x_refresh")), "R-2");
   await xPost(post("/x", { text: "二つめ" }), env, NOON);
-  assert.equal(x.filter((c) => c.kind === "token").at(-1).p.refresh_token, "R2");
-  assert.equal(await unseal(env, await stored(env, "x_refresh")), "R3");
+  assert.equal(x.filter((c) => c.kind === "token").at(-1).p.refresh_token, "R-2");
+  assert.equal(await unseal(env, await stored(env, "x_refresh")), "R-3");
   assert.equal((await route(post("/api/sns/x-post", { text: "くわしくは https://a.jp" }, auth), env)).status, 400);
   assert.equal((await route(post("/api/sns/x-post", { text: "本文" }), env)).status, 401);
   env.DRY_RUN = "1";
