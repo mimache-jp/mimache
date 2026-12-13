@@ -21,8 +21,12 @@ export async function stripeWebhook(req, env) {
   if (!parts.v1 || !timingSafeEqual(expected, parts.v1) || Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) {
     return json({ error: "bad signature" }, 400);
   }
+  const ev = JSON.parse(body);
+  // 本番（active=live）のときは、テスト環境（livemode=false）の通知で利用者のプラン・紹介報酬・集計を変えない。
+  // テスト環境での確認（stripe-clock-check）は handleStripeEvent をメモリ上のデータベースで直接呼ぶので、ここは通らない
+  if (config.stripe.active === "live" && ev.livemode !== true) return json({ received: true, ignored: "test_mode" });
   try {
-    await handleStripeEvent(env, JSON.parse(body));
+    await handleStripeEvent(env, ev);
   } catch (e) {
     console.error("stripe webhook failed", e instanceof StripeRetry ? e.message : String(e));
     return json({ error: "retry later" }, 500);

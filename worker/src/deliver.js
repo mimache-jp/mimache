@@ -5,6 +5,7 @@
 // E 1人1日1通まで（同じ日の分は1通にまとめる）。有料の期限前日と訂正だけは例外
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
+import { AFTER_LAUNCH_OK, beforeLaunch, ensureLaunched } from "./launch.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
 import { enqueue, pushNow } from "./outbox.js";
 import { sameCategoryIds, serviceNames } from "./public.js";
@@ -65,12 +66,15 @@ export async function deliver(req, env) {
   }
   const k = KINDS[kind];
   if (!k) return json({ error: "unknown kind" }, 400);
+  // 公開より前に確かめた事案か（この下で事案の行を書く前に見る）
+  const launched = liveDelivery(env) ? await ensureLaunched(env) : null;
+  const preLaunch = await beforeLaunch(env, incident_id, launched);
   if (!kind.startsWith("reminder")) {
     const money = record.money_pending ? null : record;
     await env.DB.prepare(
       "INSERT INTO incidents (id, service_id, official_url, deadline, free_text, paid_text, kind, updated_at, comp_status, big, ask_text, answer_text, flashed_at, " +
-      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions, review_pending, amount_state) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
+      "unsure_text, published, announced_at, noticed_at, amount_yen, amount_text, app_required, money_pending, ended, conditions, review_pending, amount_state, first_seen_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET deadline = COALESCE(excluded.deadline, incidents.deadline), " +
       "free_text = COALESCE(NULLIF(excluded.free_text, ''), incidents.free_text), paid_text = COALESCE(NULLIF(excluded.paid_text, ''), incidents.paid_text), " +
       "kind = excluded.kind, updated_at = excluded.updated_at, comp_status = COALESCE(excluded.comp_status, incidents.comp_status), " +
       "big = MAX(incidents.big, excluded.big), ask_text = COALESCE(NULLIF(excluded.ask_text, ''), incidents.ask_text), " +
@@ -93,7 +97,7 @@ export async function deliver(req, env) {
       money && typeof money.application_required === "boolean" ? (money.application_required ? 1 : 0) : null,
       record.money_pending ? 1 : 0, record.retracted || record.compensation_status === "終了" ? 1 : 0,
       money && (money.eligibility || money.who_is_affected) && !/^(全て|すべて|全)(の)?(お客様|会員|利用者)$/.test(money.eligibility || money.who_is_affected) ? 1 : 0,
-      b.review_pending ? 1 : 0, money && AMOUNT_STATES.has(money.amount_state) ? money.amount_state : null, typeof b.review_pending === "boolean" ? 1 : null).run();
+      b.review_pending ? 1 : 0, money && AMOUNT_STATES.has(money.amount_state) ? money.amount_state : null, nowIso(), typeof b.review_pending === "boolean" ? 1 : null).run();
     if (sids.length) {
       await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
     }
@@ -109,6 +113,11 @@ export async function deliver(req, env) {
   if (!liveDelivery(env)) {
     await recordDryRun(env, { incident_id, service_id, kind });
     return json({ paid: 0, free: 0, dry_run: true });
+  }
+  if (preLaunch && !AFTER_LAUNCH_OK.has(kind)) {
+    // 公開より前に確かめた事案：push しない（「あなたの状況」「受付中」で見られる）
+    await recordDelivery(env, { incident_id, service_id, kind, dry_run: 1 });
+    return json({ paid: 0, free: 0, held: "before_launch" });
   }
   const gate = deliveryGate(await shutdownState(env));
   if (!gate.all) return json({ paid: 0, free: 0, ended: true });

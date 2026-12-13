@@ -65,11 +65,11 @@ test("申込み完了（無料期間あり）で plan・状態・期間の終わ
 });
 
 test("Stripe への問い合わせに失敗したら 500 を返して再送させ、plan を free で上書きしない", async () => {
-  const { env } = setup({ env: { STRIPE_TEST_SECRET_KEY: "sk_test_abc", STRIPE_WEBHOOK_SECRET: "whsec_test" } });
+  const { env } = setup({ env: { STRIPE_SECRET_KEY: "sk_live_abc", STRIPE_WEBHOOK_SECRET: "whsec_test" } });
   stripeFake({ fail: true });
   await reg(env, "U1");
   await env.DB.prepare("UPDATE users SET plan = 'paid', sub_status = 'active' WHERE user_id = 'U1'").run();
-  const body = JSON.stringify(completed("evt_x", "U1", "sub_1"));
+  const body = JSON.stringify({ ...completed("evt_x", "U1", "sub_1"), livemode: true });
   const t = Math.floor(Date.now() / 1000);
   const sig = await hmac("whsec_test", `${t}.${body}`, "SHA-256", "hex");
   const res = await route(new Request("https://w/stripe/webhook", { method: "POST", headers: { "stripe-signature": `t=${t},v1=${sig}` }, body }), env);

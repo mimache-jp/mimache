@@ -8,6 +8,7 @@ import { jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, text } from "./line.js";
 import { recordDelivery } from "./deliver.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
+import { ensureLaunched, lineConsumption } from "./launch.js";
 import linePlans from "../../config/line_plans.json" with { type: "json" };
 
 export const FREE_PRIORITY = { alert: 2, correction: 1, followup_correction: 1, followup_compensation: 2, followup_application: 2, press_notice: 2, reminder_free: 3, leak: 4, safe: 4, flash: 4 };
@@ -74,7 +75,12 @@ export async function pushNow(env, entries, { kind, incident_id, service_id, exe
     later.push(...skip);
   }
   // 待っている分（前の日にまとめに回した分）も、この push に入れる
-  const queued = exempt || !ready.length ? [] : await inChunks(env, "SELECT * FROM outbox WHERE status = 'queued' AND user_id IN (?*)", ready.map((e) => e.user_id));
+  const launchedQ = await ensureLaunched(env);
+  const queuedAll = exempt || !ready.length ? [] : await inChunks(env, "SELECT * FROM outbox WHERE status = 'queued' AND user_id IN (?*)", ready.map((e) => e.user_id));
+  // 公開より前に「あとで送る」に回った分は送らない（公開の瞬間にまとめて流さない）
+  const stale = launchedQ ? queuedAll.filter((r) => r.created_at < launchedQ) : [];
+  if (stale.length) await markRows(env, stale.map((r) => r.id), "skipped");
+  const queued = queuedAll.filter((r) => !stale.includes(r));
   const byUser = new Map(ready.map((e) => [e.user_id, [{ ...e, id: Number.MAX_SAFE_INTEGER }]]));
   for (const r of queued) byUser.get(r.user_id).push(r);
   const groups = new Map();
@@ -120,7 +126,8 @@ export async function monthUsage(env, month = jstMonth()) {
   const r = await env.DB.prepare(
     "SELECT COALESCE(SUM(messages), 0) total, COALESCE(SUM(paid_users), 0) paid FROM deliveries WHERE day >= ? AND day < ? AND dry_run = 0"
   ).bind(`${month}-01`, `${month}-32`).first();
-  return { total: r.total, paid: r.paid };
+  // LINE が数えた数（運営者あての連絡・開始のお知らせなども入る）のほうが多ければ、そちらで数える
+  return { total: month === jstMonth() ? Math.max(r.total, await lineConsumption(env)) : r.total, paid: r.paid };
 }
 
 // 有料の人の取り置き（今月の見込み × 1.5 − 今月すでに使った分）
@@ -160,9 +167,13 @@ export function allocate(users, { quota, overage, used, reserveLeft }) {
 // 毎日19時（JST）：待っている分を、その日まだ送っていない人に1通（吹き出し5個まで）にまとめて送る
 export async function flushOutbox(env, now = new Date()) {
   const today = jstDate(now);
-  const rows = (await env.DB.prepare("SELECT * FROM outbox WHERE status = 'queued' ORDER BY user_id, priority, id").all()).results;
-  if (!rows.length) return { users: 0 };
-  const skipIds = [];
+  const launched = await ensureLaunched(env, now);
+  const all = (await env.DB.prepare("SELECT * FROM outbox WHERE status = 'queued' ORDER BY user_id, priority, id").all()).results;
+  if (!all.length) return { users: 0 };
+  // 公開より前に「あとで送る」に回った分は送らない（公開の瞬間にまとめて流さない）
+  const stale = launched ? all.filter((r) => r.created_at < launched) : [];
+  const rows = all.filter((r) => !stale.includes(r));
+  const skipIds = stale.map((r) => r.id);
   const gate = deliveryGate(await shutdownState(env), today);
   const saving = !!linePlans.saving_mode;
   const digestDay = today.endsWith("-01");

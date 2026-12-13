@@ -27,6 +27,8 @@ import { candidateResult, candidatesList } from "./candidates.js";
 import { doneReview, listReviews, putReview, reviewEdit } from "./reviews.js";
 import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
+import { testCleanup } from "./testcleanup.js";
+import { launchAudit } from "./launch.js";
 
 function authorized(req, env) {
   const got = req.headers.get("authorization") || "";
@@ -86,6 +88,8 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/reviews") return putReview(req, env);
   if (req.method === "GET" && p === "/api/reviews") return listReviews(env);
   if (req.method === "POST" && p === "/api/reviews/done") return doneReview(req, env);
+  if (req.method === "POST" && p === "/api/test-cleanup") return testCleanup(env, { execute: (await req.json().catch(() => ({}))).execute === true });
+  if (req.method === "POST" && p === "/api/launch-audit") return json(await launchAudit(env));
   return json({ error: "not found" }, 404);
 }
 

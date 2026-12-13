@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS incidents (
   money_pending INTEGER NOT NULL DEFAULT 0, -- 金額・手続きを確認中
   ended INTEGER NOT NULL DEFAULT 0,       -- 受付終了・撤回
   conditions INTEGER NOT NULL DEFAULT 0,  -- 対象の条件がある（「あなたの状況」の「対象条件あり」）
+  first_seen_at TEXT,                     -- この事案の行を初めて書いた日時（公開より前の事案は、公開後に push しない。launch.js）
   amount_state TEXT,                         -- 公式で見舞金ありと確認したが1人あたりの額がない：未定／一律の額なし（合計に入れない）
   review_pending INTEGER NOT NULL DEFAULT 0 -- 報道で金額が出ているが、運営者の確認待ち（「あなたの状況」で「報道あり・公式で確認中」。合計に入れない）
 );

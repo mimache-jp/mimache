@@ -1,0 +1,98 @@
+name: go-live
+# 公開（運営者が「公開して」と言ったときに、手動で1回だけ動かす）。
+# 1. 公開前の点検（scripts/preflight.mjs）。1つでも通らなければ、何も変えずに止まる（運営者の LINE に知らせる）
+# 2. 公開の時刻（settings の launched_at）を入れる。これより前に確かめた事案は、公開後に push しない（worker/src/launch.js）
+# 3. リポジトリの Variables の DRY_RUN を "0" にし、Worker を出し直す（GH_DISPATCH_TOKEN に Variables:Read and write が要る）
+# 4. 1時間待って、最初の1時間の配信の記録（送った件数・エラー・LINE の残り通数）を運営者の LINE に知らせる
+# 件数はログに出さず、運営者の LINE にだけ出す
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "公開する（DRY_RUN を 0 にする）。確かめたら「公開」と入れる"
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: go-live
+  cancel-in-progress: false
+jobs:
+  go-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      CONFIRM: ${{ inputs.confirm }}
+      PREFLIGHT_OUT: ${{ runner.temp }}/preflight.json
+      AUDIT_OUT: ${{ runner.temp }}/launch-audit.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: confirm
+        run: |
+          if [ "$CONFIRM" != "公開" ]; then echo "::error::confirm に「公開」と入れてください（何も変えていません）"; exit 1; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::GH_DISPATCH_TOKEN がありません（scripts/secrets.ps1 で入れる）"; exit 1; fi
+      - name: preflight
+        run: node scripts/preflight.mjs
+      - name: tell the operator (preflight)
+        if: always()
+        run: bash scripts/preflight_notify.sh "公開（go-live）の前の点検"
+      - name: launch time
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          D1=$(jq -r .d1_name config/public.json)
+          at=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+          echo "LAUNCHED_AT=$at" >> "$GITHUB_ENV"
+          cd worker
+          npx --yes wrangler@4 d1 execute "$D1" --remote --command "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('launched_at', '$at', '$at')" > /dev/null
+          echo "公開の時刻を入れました（すでに入っていれば、そのまま）"
+      - name: DRY_RUN to 0
+        run: |
+          if ! gh variable set DRY_RUN --body 0 --repo "$GITHUB_REPOSITORY"; then
+            msg="【みまチェ】公開（go-live）：点検は通りましたが、DRY_RUN を 0 にできませんでした。GH_DISPATCH_TOKEN に Variables:Read and write の権限を足してから、もう一度 go-live を動かしてください（まだ配信は始まっていません）"
+            url=$(jq -r .worker_url config/public.json)
+            curl -sS -X POST "$url/api/notify-operator" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data "$(jq -n --arg t "$msg" '{text: $t}')" > /dev/null
+            echo "::error::DRY_RUN を変えられませんでした（GH_DISPATCH_TOKEN の Variables 権限）"; exit 1
+          fi
+          echo "DRY_RUN を 0 にしました"
+      - name: redeploy worker
+        run: |
+          gh workflow run deploy-worker.yml --repo "$GITHUB_REPOSITORY" --ref main
+          sleep 15
+          id=$(gh run list --workflow deploy-worker.yml --repo "$GITHUB_REPOSITORY" --limit 1 --json databaseId -q '.[0].databaseId')
+          gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status > /dev/null
+          url=$(jq -r .worker_url config/public.json)
+          dry=$(curl -sS "$url/health" | jq -r .dry_run)
+          if [ "$dry" != "false" ]; then echo "::error::Worker がまだ試運転のままです（dry_run=$dry）"; exit 1; fi
+          msg="【みまチェ】公開しました（DRY_RUN=0）。1時間後に、最初の1時間の配信の記録を知らせます"
+          curl -sS -X POST "$url/api/notify-operator" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data "$(jq -n --arg t "$msg" '{text: $t}')" > /dev/null
+      - name: first hour
+        run: |
+          sleep 3600
+          export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
+          D1=$(jq -r .d1_name config/public.json)
+          url=$(jq -r .worker_url config/public.json)
+          cd worker
+          q() { npx --yes wrangler@4 d1 execute "$D1" --remote --json --command "$1" | jq -r '.[0].results[0] | to_entries | map(.value // 0) | join(" ")'; }
+          read -r rows msgs <<< "$(q "SELECT COUNT(*) a, COALESCE(SUM(messages), 0) b FROM deliveries WHERE dry_run = 0 AND at >= '$LAUNCHED_AT'")"
+          read -r held <<< "$(q "SELECT COUNT(*) a FROM deliveries WHERE dry_run = 1 AND at >= '$LAUNCHED_AT'")"
+          read -r skipped <<< "$(q "SELECT COUNT(*) a FROM outbox WHERE status = 'skipped' AND sent_at >= '$LAUNCHED_AT'")"
+          read -r waitlist <<< "$(q "SELECT COUNT(*) a FROM waitlist WHERE notified_at >= '$LAUNCHED_AT'")"
+          cd ..
+          used=$(curl -sS -H "authorization: Bearer $LINE_CHANNEL_TOKEN" https://api.line.me/v2/bot/message/quota/consumption | jq -r '.totalUsage // "不明"')
+          quota=$(curl -sS -H "authorization: Bearer $LINE_CHANNEL_TOKEN" https://api.line.me/v2/bot/message/quota | jq -r 'if .type == "none" then "上限なし" else (.value // "不明") end')
+          since=$(date -u -d '-65 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          fails=$(gh run list --repo "$GITHUB_REPOSITORY" --status failure --created ">=$since" --json name -q 'map(.name) | unique | join("・")')
+          health=$(curl -sS "$url/health" | jq -r 'if .ok then "正常" else "異常（\(.missing | join("・"))）" end')
+          left=$( [ "$quota" != "上限なし" ] && [ "$quota" != "不明" ] && [ "$used" != "不明" ] && echo "$((quota - used))通" || echo "$quota" )
+          msg="【みまチェ】公開から1時間の記録\n・送った記録：${rows}回、${msgs}通（開始のお知らせ ${waitlist}人を含む）\n・公開前の事案で送らなかったもの：${held}件／あとで送る待ちを止めたもの：${skipped}件\n・LINE の今月の通数：${used}（残り ${left}）\n・エラー：$( [ -n "$fails" ] && echo "失敗した Actions：$fails" || echo "失敗した Actions なし" )／Worker：${health}"
+          curl -sS -X POST "$url/api/notify-operator" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data "$(jq -n --arg t "$(printf '%b' "$msg")" '{text: $t}')" > /dev/null
+          echo "最初の1時間の記録を運営者に知らせました"

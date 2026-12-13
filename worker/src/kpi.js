@@ -32,12 +32,15 @@ export async function kpiDaily(env, day) {
   const money = (await env.DB.prepare(
     "SELECT type, detail FROM events WHERE at >= ? AND at < ? AND type IN ('payment', 'refund')"
   ).bind(from, to).all()).results;
-  const sum = (t) => money.filter((m) => m.type === t).reduce((a, m) => a + (JSON.parse(m.detail || "{}").amount || 0), 0);
+  // 売上・返金は本番（livemode）の分だけ（本番に切り替えたあとは、テスト環境の支払いを数えない）
+  const liveOnly = config.stripe.active === "live";
+  const sum = (t) => money.filter((m) => m.type === t).map((m) => JSON.parse(m.detail || "{}"))
+    .filter((d) => !liveOnly || d.livemode === true).reduce((a, d) => a + (d.amount || 0), 0);
   const users = (await env.DB.prepare(
-    "SELECT plan, cycle, sub_status, period_end FROM users WHERE blocked = 0 OR plan = 'paid'"
+    "SELECT plan, cycle, sub_status, period_end, stripe_customer_mode FROM users WHERE blocked = 0 OR plan = 'paid'"
   ).all()).results;
   const friends = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE blocked = 0").first("n");
-  const paid = users.filter((u) => u.plan === "paid");
+  const paid = users.filter((u) => u.plan === "paid" && (u.stripe_customer_mode || "live") === "live");   // 本番の契約だけ
   const now = new Date(Date.parse(to));
   const msgs = await env.DB.prepare("SELECT COALESCE(SUM(messages), 0) n FROM deliveries WHERE day = ?").bind(day).first("n");
   const breakdown = {
@@ -118,7 +121,7 @@ export async function kpiMonthly(env, month) {
 // 毎月1日：登録月ごとに、いま何人残っていて何人が有料か（その月の分だけ足す）
 export async function cohortsFor(env, month) {
   const rows = (await env.DB.prepare(
-    "SELECT substr(datetime(created_at, '+9 hours'), 1, 7) cohort, COUNT(*) size, SUM(blocked = 0) active, SUM(plan = 'paid') paid FROM users GROUP BY cohort"
+    "SELECT substr(datetime(created_at, '+9 hours'), 1, 7) cohort, COUNT(*) size, SUM(blocked = 0) active, SUM(plan = 'paid' AND COALESCE(stripe_customer_mode, 'live') = 'live') paid FROM users GROUP BY cohort"
   ).all()).results.filter((r) => r.cohort <= month);
   const since = (c) => {
     const [y1, m1] = c.split("-").map(Number), [y2, m2] = month.split("-").map(Number);

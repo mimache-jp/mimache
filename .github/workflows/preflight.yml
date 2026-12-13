@@ -1,0 +1,39 @@
+name: preflight
+# 公開前の点検（手動で動かす。go-live も最初にこれと同じ点検をする）。利用者には何も送らない。
+# 本番の Checkout Session を作ってすぐ無効にする（規約への同意つき）／本番のポータルのセッション／Webhook の署名キー／
+# 価格・無料期間・料金と config・利用規約の一致／DRY_RUN を 0 にしたときに送られるものの件数（scripts/preflight.mjs）。
+# 件数（友だちの数など）はログに出さず、運営者の LINE と、1日で消える添付ファイルにだけ出す
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      PREFLIGHT_OUT: ${{ runner.temp }}/preflight.json
+      AUDIT_OUT: ${{ runner.temp }}/launch-audit.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: preflight
+        id: check
+        run: node scripts/preflight.mjs
+      - name: tell the operator
+        if: always()
+        run: bash scripts/preflight_notify.sh "公開前の点検"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preflight
+          path: |
+            ${{ runner.temp }}/preflight.json
+            ${{ runner.temp }}/launch-audit.json
+          retention-days: 1
+          if-no-files-found: ignore

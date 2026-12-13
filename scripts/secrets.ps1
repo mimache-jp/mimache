@@ -46,7 +46,7 @@ function Show-Help($name) {
   }
   if ($name -eq "GH_DISPATCH_TOKEN") {
     Write-Host "  作り方：Generate new token → Repository access は $repo だけ"
-    Write-Host "    Permissions → Repository permissions で Actions:Read and write と Secrets:Read and write"
+    Write-Host "    Permissions → Repository permissions で Actions:Read and write と Secrets:Read and write と Variables:Read and write（公開の go-live が DRY_RUN を変えるのに使う）"
     Write-Host "    有効期限は最長（1年）にし、切れる前に作り直して入れ直す"
   }
 }

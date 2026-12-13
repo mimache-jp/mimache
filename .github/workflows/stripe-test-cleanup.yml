@@ -1,0 +1,37 @@
+name: stripe-test-cleanup
+# テスト環境（Stripe の test モード）の契約の記録の片づけ（1回だけ手動で動かす）。
+# execute がオフ（ふつう）：対象の件数だけを出す（何も変えない）。オンにしたときだけ実行する。
+# stripe_customer_mode = 'test' の利用者を無料に戻し、テストの契約から生まれた紹介報酬・支払い回数・
+# 支払い・返金・チャージバックの記録を集計と支払い予定に入らないようにする（worker/src/testcleanup.js）。trial_uses の test は残す。
+# 出すのは件数だけ（利用者の ID は出さない）。結果は運営者の LINE にも送る
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: "オンにすると実行する（オフは件数の確認だけ）"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      EXECUTE: ${{ inputs.execute && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: cleanup
+        run: |
+          url=$(jq -r .worker_url config/public.json)
+          out=$(curl -sS -f -X POST "$url/api/test-cleanup" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data "{\"execute\": $EXECUTE}")
+          echo "$out" | jq '{mode, counts, reset_kpi, operator: (.operator | if . then {plan, trial_offered, plan_reply} else null end)}'
+          msg=$(echo "$out" | jq -r '"【みまチェ】テスト環境の記録の片づけ（" + (if .mode == "executed" then "実行しました" else "確認だけ・何も変えていません" end) + "）\n" +
+            "テストの契約の利用者：\(.counts.users_test)人（うち有料のまま \(.counts.users_test_paid)人）\n" +
+            "紹介報酬：\(.counts.rewards)件（確定済み \(.counts.rewards_confirmed_yen)円）\n" +
+            "テストの支払い・返金・チャージバック：\(.counts.money_events)件\n" +
+            "集計の有料会員数・売上を0に戻す：" + (if .reset_kpi then "する（\(.counts.kpi_days)日分・\(.counts.kpi_months)か月分）" else "しない（本番の契約があるため）" end) +
+            (if .operator then "\n運営者のプラン：\(.operator.plan)（14日間無料の案内：" + (if .operator.trial_offered then "あり" else "なし" end) + "）" else "" end)')
+          curl -sS -f -X POST "$url/api/notify-operator" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" \
+            --data "$(jq -n --arg t "$msg" '{text: $t}')" > /dev/null || echo "運営者への知らせを送れませんでした"

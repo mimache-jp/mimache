@@ -6,6 +6,8 @@
 import { config } from "./config.js";
 import { json, logEvent, nowIso, verifyIdToken } from "./util.js";
 import { lineCall, liveDelivery } from "./line.js";
+import { currentPlan, monthUsage, paidReserve } from "./outbox.js";
+import { recordDelivery } from "./deliver.js";
 import { planPageUrl, WAIT_LABEL } from "./plans.js";
 import { survey } from "./survey.js";
 
@@ -47,6 +49,11 @@ export async function launchWaitlist(env, now = new Date()) {
     "SELECT w.user_id FROM waitlist w JOIN users u ON u.user_id = w.user_id WHERE w.notified_at IS NULL AND u.blocked = 0 AND u.plan != 'paid' LIMIT 500",
   ).all()).results.map((r) => r.user_id);
   if (!rows.length) return 0;
+  // 今月の残りの通数（有料の人の取り置きを除く）の中だけで送る。残りは次の回（10分ごと・翌月）に回す
+  const plan = currentPlan();
+  const room = plan.quota - (await monthUsage(env)).total - (await paidReserve(env)).left;
+  if (room <= 0) return 0;
+  rows.splice(room);
   const message = {
     type: "template", altText: `${LAUNCH_TEXT}\n申し込みの画面：${planPageUrl()}`,
     template: { type: "buttons", text: LAUNCH_TEXT, actions: [{ type: "uri", label: "申し込みの画面を見る", uri: planPageUrl() }] },
@@ -59,5 +66,6 @@ export async function launchWaitlist(env, now = new Date()) {
     const res = await lineCall(env, "/message/multicast", { to, messages: [message] });
     if (res && res.ok) sent += to.length;
   }
+  if (sent) await recordDelivery(env, { kind: "waitlist_launch", priority: 2, free_users: sent, messages: sent });
   return sent;
 }

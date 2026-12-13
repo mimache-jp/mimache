@@ -81,7 +81,7 @@ export async function paidMonthlySummary(env, now = new Date()) {
   const services = await allServices(env);
   const names = Object.fromEntries(services.map((s) => [s.id, s.name]));
   const leaks = await leaksIn(env, month);
-  const users = (await env.DB.prepare("SELECT user_id FROM users WHERE plan = 'paid' AND blocked = 0").all()).results;
+  const users = (await env.DB.prepare("SELECT user_id FROM users WHERE plan = 'paid' AND blocked = 0 AND COALESCE(stripe_customer_mode, 'live') = 'live'").all()).results;
   const entries = [];
   for (const u of users) {
     const moves = await movesFor(env, u.user_id, month, names);
