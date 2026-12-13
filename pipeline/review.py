@@ -134,17 +134,32 @@ def read_press(polite, urls: list[str], cited: dict | None = None) -> list[dict]
 
 
 def press_amount(press: list[dict]) -> tuple[int | None, list[dict]]:
-    """金額を報じた報道機関（配信元ごとに1社）が2社以上なら、いちばん多く報じられた額と、その報道（2件）。"""
-    by_outlet = {}
+    """報道機関（配信元ごとに1社）ごとに報じた額をまとめ、同じ額を2社以上が報じていて、ほかの額より多くの社が報じているときだけ、
+    その額と、その額を報じた報道（2件）。額が分かれているとき（同数）は None（運営者が「金額を直す」で入れる）。"""
+    by_outlet: dict[str, set] = {}
     for p in press:
-        if p["yen"] and p["outlet"] not in by_outlet:
-            by_outlet[p["outlet"]] = p
-    if len(by_outlet) < MIN_OUTLETS:
-        return None, list(by_outlet.values())
-    votes = Counter(v for p in by_outlet.values() for v in set(p["yen"]))
-    amount = votes.most_common(1)[0][0]
-    picked = sorted(by_outlet.values(), key=lambda p: amount not in p["yen"])
+        if p["yen"]:
+            by_outlet.setdefault(p["outlet"], set()).update(p["yen"])
+    firsts = list({p["outlet"]: p for p in reversed(press) if p["yen"]}.values())[::-1]
+    votes = Counter(v for s in by_outlet.values() for v in s).most_common()
+    if not votes or votes[0][1] < MIN_OUTLETS or (len(votes) > 1 and votes[1][1] == votes[0][1]):
+        return None, firsts
+    amount = votes[0][0]
+    picked = []
+    for o, s in by_outlet.items():
+        if amount in s:
+            picked.append(next(p for p in press if p["outlet"] == o and amount in p["yen"]))
     return amount, picked[:2]
+
+
+def press_amounts_note(press: list[dict]) -> str:
+    """カードに載せる、報道機関ごとの額（例：日本経済新聞 3,000円・Impress 5,000円／2,000円）。"""
+    by_outlet: dict[str, list] = {}
+    for p in press:
+        for v in p["yen"]:
+            if v not in by_outlet.setdefault(p["outlet"], []):
+                by_outlet[p["outlet"]].append(v)
+    return "・".join(f"{o} " + "／".join(f"{v:,}円" for v in vs[:3]) for o, vs in by_outlet.items())[:300]
 
 
 def press_domains() -> list[str]:
@@ -315,7 +330,7 @@ def proposal_for_case(polite, case: dict, services: dict) -> dict | None:
             "company": case["company"], "service_ids": sids, "official_url": url,
             "proposal": {"amount_yen": amount, "amount_text": top.get("phrase") or f"{amount:,}円", "who": top.get("who", ""),
                          "procedure": top.get("procedure", ""), "deadline": None, "url_kind": kind, "domains": domains,
-                         "press": press_links(picked, press)}}
+                         "press": press_links(picked, press), "press_amounts": press_amounts_note(press)}}
 
 
 def press_links(picked: list[dict], press: list[dict]) -> list[dict]:
@@ -326,7 +341,7 @@ def press_links(picked: list[dict], press: list[dict]) -> list[dict]:
             break
         if p["url"] not in {x["url"] for x in out}:
             out.append(p)
-    return [{"outlet": p["outlet"], "url": p["url"]} for p in out[:2]]
+    return [{"outlet": p["outlet"], "url": p["url"], "yen": sorted(set(p["yen"]))[:3]} for p in out[:2]]
 
 
 FIRST_RETRY = timedelta(hours=1)
@@ -356,10 +371,10 @@ def proposal_for_incident(polite, inc: dict, services: dict, incidents: dict, *,
     company = company_of(inc, rec, services)
     press = gather_press(polite, inc, company, t or now(), call=call)
     amount, picked = press_amount(press)
-    if amount is None:                               # 公式で見舞金ありと確かめてある：1社の報道の額でも運営者に見せる
-        votes = Counter(v for p in press for v in set(p["yen"]))
-        amount = votes.most_common(1)[0][0] if votes else None
-        picked = sorted([p for p in press if p["yen"]], key=lambda p: amount not in p["yen"])[:2]
+    values = {v for p in press for v in p["yen"]}
+    if amount is None and len(values) == 1:          # 公式で見舞金ありと確かめてある：額が1つにまとまるなら、1社の報道でも運営者に見せる
+        amount = next(iter(values))
+    # 報道で額が分かれているときは金額を空けたまま（カードに報道機関ごとの額を出し、運営者が「金額を直す」で入れる）
     if test and isinstance(rec.get("amount_yen"), int):
         amount = rec["amount_yen"]
     domains = domains_of(sids, services, company)
@@ -373,7 +388,8 @@ def proposal_for_incident(polite, inc: dict, services: dict, incidents: dict, *,
             "proposal": {"amount_yen": amount, "amount_text": text[:120],
                          "who": (rec.get("who_is_affected") or top.get("who") or "")[:200],
                          "procedure": procedure_of(rec) or top.get("procedure", ""), "deadline": rec.get("deadline"),
-                         "url_kind": kind, "domains": domains, "press": press_links(picked, press)}}
+                         "url_kind": kind, "domains": domains, "press": press_links(picked, press),
+                         "press_amounts": press_amounts_note(press)}}
 
 
 def _worker(method: str, path: str, body: dict | None = None) -> dict:

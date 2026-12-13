@@ -58,6 +58,14 @@ class PressTest(Base):
         self.assertNotIn("security-next.com", seen[1])                               # 返事で断られたドメインを外して1回だけやり直す
 
 
+    def test_split_amounts_are_not_proposed(self):
+        p = lambda o, yen: {"outlet": o, "url": f"https://{o}/", "yen": yen}
+        self.assertEqual(review.press_amount([p("日本経済新聞", [3000]), p("Impress", [5000, 2000])])[0], None)   # 額が分かれている
+        self.assertEqual(review.press_amount([p("A", [3000]), p("B", [3000, 2000]), p("C", [2000])])[0], None)   # 同数
+        self.assertEqual(review.press_amount([p("A", [3000]), p("B", [3000, 2000]), p("C", [3000])])[0], 3000)
+        self.assertEqual(review.press_amounts_note([p("日本経済新聞", [3000]), p("Impress", [5000, 2000])]), "日本経済新聞 3,000円・Impress 5,000円／2,000円")
+
+
 class CandidateTest(Base):
     def case(self, urls):
         return official.add_pending("株式会社サンプル通販", press_urls=urls, reason="blocked", t=T)

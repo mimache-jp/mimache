@@ -88,7 +88,8 @@ export function reviewFlex(r, tokens, { renotify = 0 } = {}) {
     row(`手続き${src}`, v.procedure),
     row(`期限${src}`, v.deadline),
     row(v.official_url ? urlLabel : "公式URL", v.official_url || "候補がありません。公式ページのURLを、このトークに貼ってください（公式ドメインかをこちらで確かめます）"),
-    row("報道", press.length ? press.map((p) => `${p.outlet}：${p.url}`).join("\n") : "なし"),
+    row("報道機関ごとの額", v.press_amounts || "なし"),
+    row("報道", press.length ? press.map((p) => `${p.outlet}${p.yen && p.yen.length ? `（${p.yen.map(yen).join("／")}）` : ""}：${p.url}`).join("\n") : "なし"),
     t("「合っている・送る」で、この金額・公表額・対象・手続き・期限・公式URLをそのまま送ります（「なし」の項目は送りません）。違うところがあれば「金額を直す」で直してから送れます。", { size: "xs", color: "#1f2a28", margin: "lg" }),
     t(`送る相手：登録している人（無料の人には公表額・期限・公式URL、有料の人には対象・手続きも）。押さないときは12時間ごとに知らせ直し、24時間で金額なしの案内を1回だけ送ります。ボタンは${TOKEN_HOURS}時間まで・1回だけ有効です。`, { size: "xxs", color: "#55615e", margin: "lg" }),
   ];
@@ -143,7 +144,9 @@ export async function putReview(req, env) {
     amount_text: String(p.amount_text || "").slice(0, 120), who: String(p.who || "").slice(0, 200),
     procedure: String(p.procedure || "").slice(0, 200), deadline: /^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") ? p.deadline : null,
     url_kind: ["notice", "list", "top"].includes(p.url_kind) ? p.url_kind : null, domains,
-    press: (p.press || []).filter((x) => x && /^https:\/\//.test(x.url || "")).slice(0, 2).map((x) => ({ outlet: String(x.outlet || "").slice(0, 30), url: String(x.url).slice(0, 300) })),
+    press: (p.press || []).filter((x) => x && /^https:\/\//.test(x.url || "")).slice(0, 2).map((x) => ({ outlet: String(x.outlet || "").slice(0, 30), url: String(x.url).slice(0, 300),
+      yen: (Array.isArray(x.yen) ? x.yen : []).filter((v) => Number.isInteger(v) && v > 0 && v < 1e7).slice(0, 3) })),
+    press_amounts: String(p.press_amounts || "").slice(0, 300),
   };
   const official = b.official_url && officialUrlOk(b.official_url, domains) ? String(b.official_url).slice(0, 500) : null;
   if (!proposal.company || !sids.length || !domains.length) return json({ error: "company, service_ids and domains required" }, 400);
