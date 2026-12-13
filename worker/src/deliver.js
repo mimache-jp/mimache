@@ -31,13 +31,16 @@ export const KINDS = {
 export const CORRECTION_KINDS = new Set(["followup_correction", "correction"]);
 const ID_OK = /^[A-Za-z0-9_.:-]{1,120}$/;
 
-// 前のお知らせを受け取った人（ブロックした人を除く）
+// 前のお知らせを受け取った人（19時のまとめ送りを待っている人を含む。ブロックした人を除く）
 export async function recipientsOf(env, incidentIds) {
   const ids = [...new Set(incidentIds.filter((i) => ID_OK.test(i || "")))].slice(0, 10);
   if (!ids.length) return [];
+  const inIds = `(${ids.map(() => "?").join(",")})`;
   return (await env.DB.prepare(
-    `SELECT DISTINCT u.user_id, u.plan FROM incident_recipients r JOIN users u ON u.user_id = r.user_id WHERE u.blocked = 0 AND r.incident_id IN (${ids.map(() => "?").join(",")})`
-  ).bind(...ids).all()).results;
+    `SELECT DISTINCT u.user_id, u.plan FROM users u WHERE u.blocked = 0 AND (` +
+    `EXISTS (SELECT 1 FROM incident_recipients r WHERE r.user_id = u.user_id AND r.incident_id IN ${inIds}) OR ` +
+    `EXISTS (SELECT 1 FROM outbox o WHERE o.user_id = u.user_id AND o.status = 'queued' AND o.incident_id IN ${inIds}))`
+  ).bind(...ids, ...ids).all()).results;
 }
 const STATUS_BUTTON_KINDS = new Set(["alert", "followup_compensation", "followup_application", "reminder", "reminder_eve"]);
 
