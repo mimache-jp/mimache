@@ -183,13 +183,22 @@ def search_press(company: str, title: str = "", call=None) -> tuple[list[str], d
     if ai.searches_left() <= 0:
         return [], {}
     call = call or ai.call
-    doms = press_domains()
-    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": doms}]
+    doms = [d for d in press_domains() if d not in set(PRESS.get("search_excluded") or [])]
     user = f"組織名：{company}\n" + (f"事案：{title}\n" if title else "") + "見舞金・補償の金額を報じた記事を探してください。"
-    try:
-        res = call(ai.SMALL, PRESS_SEARCH_SYSTEM, user, purpose="search_press", max_tokens=900, tools=tools, effort="medium")
-    except Exception as e:
-        log_event("press_search_error", company=company, error=str(e)[:200])
+    res = None
+    for _ in range(2):
+        tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": doms}]
+        try:
+            res = call(ai.SMALL, PRESS_SEARCH_SYSTEM, user, purpose="search_press", max_tokens=900, tools=tools, effort="medium")
+            break
+        except Exception as e:
+            # 報道機関の側でクローラーを断っているドメインは、検索の道具が受け付けない：そのドメインを外して1回だけやり直す
+            refused = set(re.findall(r"'([a-z0-9.-]+\.[a-z]{2,})'", str(e).split("not accessible", 1)[1])) if "not accessible" in str(e) else set()
+            log_event("press_search_error", company=company, error=str(e)[:300])
+            if not refused:
+                return [], {}
+            doms = [d for d in doms if d not in refused]
+    if res is None or not doms:
         return [], {}
     _, parts = verify.cited_official_text(res, doms)
     cited: dict[str, str] = {}

@@ -21,6 +21,8 @@
   {"name": "Security NEXT", "domains": ["security-next.com"]},
   {"name": "ScanNetSecurity", "domains": ["scan.netsecurity.ne.jp"]}
  ],
+ "search_excluded_note": "検索の道具（web_search）が使えないと返したドメイン（報道機関の側でクローラーを断っている）。検索には使わず、手がかりのURLとして読むだけ（2026-12-13 の返事から）",
+ "search_excluded": ["47news.jp", "asahi.com", "fnn.jp", "fujitv.co.jp", "kyodonews.jp", "mainichi.jp", "nhk.or.jp", "ntv.co.jp", "sankei.com", "tbs.co.jp", "tv-asahi.co.jp", "yomiuri.co.jp"],
  "syndication": [
   {"name": "共同通信", "marks": ["（共同）", "(共同)", "共同通信"]},
   {"name": "時事通信", "marks": ["（時事）", "(時事)", "時事通信"]}

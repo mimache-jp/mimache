@@ -42,6 +42,22 @@ class PressTest(Base):
         self.assertEqual(len(picked), 2)
 
 
+    def test_search_skips_domains_the_search_tool_refuses(self):
+        seen = []
+
+        def call(model, system, user, purpose, max_tokens, tools, effort):
+            seen.append(tools[0]["allowed_domains"])
+            if len(seen) == 1:
+                raise RuntimeError("HTTP 400：The following domains are not accessible to our user agent: ['security-next.com']")
+            return {"content": []}
+        with mock.patch("pipeline.ai.searches_left", return_value=10):
+            self.assertEqual(review.search_press("サンプル通販", call=call), ([], {}))
+        self.assertEqual(len(seen), 2)
+        self.assertNotIn("nhk.or.jp", seen[0])                                       # 断っているドメインは初めから使わない
+        self.assertIn("security-next.com", seen[0])
+        self.assertNotIn("security-next.com", seen[1])                               # 返事で断られたドメインを外して1回だけやり直す
+
+
 class CandidateTest(Base):
     def case(self, urls):
         return official.add_pending("株式会社サンプル通販", press_urls=urls, reason="blocked", t=T)

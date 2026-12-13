@@ -34,6 +34,7 @@ def main() -> int:
             if not test and not review.money_open(inc, t):
                 print(f"× {iid}：条件に当たらない（金額が読めている・見舞金なし・最初の読み直し（1時間後）の前）")
                 continue
+            inc.pop("press_searched", None)                 # 運営者が動かしたとき：12時間の間隔は待たない（1日の回数の上限は守る）
             prop = review.proposal_for_incident(p, inc, services, incidents, test=test, t=t)
             if not prop:
                 print(f"× {iid}：登録できる会社ではない")
