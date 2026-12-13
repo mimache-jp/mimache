@@ -41,3 +41,19 @@ test("自動で公式確認できていない事案：会社名・止まった�
     { company: "別の会社", reason: "403・429などで取得できない", days: 1, press_url: null },
   ]);
 });
+
+test("link：事案をあとから登録できる会社にもひもづける（文面・金額は変えず、だれにも送らない）", async () => {
+  const { env, sent } = setup();
+  await route(post("/api/deliver", { incident_id: "auto-muji-com-1", service_id: "auto-muji-com", kind: "flash", silent: true, published: today,
+    free_text: "【漏えいの公式発表】見本", paid_text: "【漏えいの公式発表】見本", record: { compensation_status: "あり", amount_yen: 1000 } }, auth), env);
+  const before = sent.length;
+  const r = await (await route(post("/api/deliver", { incident_id: "auto-muji-com-1", service_id: "auto-muji-com", kind: "link", silent: true,
+    free_text: "", paid_text: "", service_ids: ["auto-muji-com", "muji", "../x"] }, auth), env)).json();
+  assert.equal(r.linked, 2);
+  assert.equal(sent.length, before);
+  const links = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = ? ORDER BY service_id").bind("auto-muji-com-1").all()).results.map((x) => x.service_id);
+  assert.deepEqual(links, ["auto-muji-com", "muji"]);
+  const inc = await env.DB.prepare("SELECT free_text, amount_yen, kind FROM incidents WHERE id = ?").bind("auto-muji-com-1").first();
+  assert.deepEqual({ ...inc }, { free_text: "【漏えいの公式発表】見本", amount_yen: 1000, kind: "flash" });
+  assert.deepEqual(await (await route(post("/api/deliver", { incident_id: "nothing", service_id: "x", kind: "link", service_ids: ["muji"] }, auth), env)).json(), { linked: 0 });
+});

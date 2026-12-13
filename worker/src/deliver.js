@@ -36,10 +36,16 @@ export async function deliver(req, env) {
     await env.DB.prepare("UPDATE incidents SET updated_at = ? WHERE id = ?").bind(nowIso(), incident_id).run();
     return json({ touched: true });
   }
+  // 関係するサービス（委託先経由・グループのブランド・あとから登録できる会社に入れた同じ会社）。公式に確認できたものだけが pipeline から来る
+  const sids = [...new Set([service_id, ...(Array.isArray(b.service_ids) ? b.service_ids : [])].filter((s) => /^[a-z0-9_-]{1,40}$/.test(s || "")))].slice(0, 20);
+  // 事案をほかのサービスにもひもづけるだけ（文面・金額は変えない。だれにも送らない）
+  if (kind === "link") {
+    if (!(await env.DB.prepare("SELECT 1 FROM incidents WHERE id = ?").bind(incident_id).first())) return json({ linked: 0 });
+    await env.DB.batch(sids.map((s) => env.DB.prepare("INSERT OR IGNORE INTO incident_services (incident_id, service_id) VALUES (?, ?)").bind(incident_id, s)));
+    return json({ linked: sids.length });
+  }
   const k = KINDS[kind];
   if (!k) return json({ error: "unknown kind" }, 400);
-  // 関係するサービス（委託先経由・グループのブランド）。公式に確認できたものだけが pipeline から来る
-  const sids = [...new Set([service_id, ...(Array.isArray(b.service_ids) ? b.service_ids : [])].filter((s) => /^[a-z0-9_-]{1,40}$/.test(s || "")))].slice(0, 20);
   if (!kind.startsWith("reminder")) {
     const money = record.money_pending ? null : record;
     await env.DB.prepare(

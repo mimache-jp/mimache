@@ -248,6 +248,35 @@ class PendingTest(Base):
         self.assertEqual((store[key]["status"], store[key]["incident"]), ("confirmed", iid))
         self.assertEqual(incidents[iid]["status"], "pending")
 
+    def test_confirmed_case_with_an_incident_is_never_rechecked(self):
+        official.add_pending("サンプル通販", first_seen=T.isoformat(), t=T)
+        store = common.load_json(official.spath(official.PENDING), {})
+        key = official.case_key("サンプル通販")
+        store[key]["incident"] = "shop-1"                  # 事案になったのに pending に戻っていた
+        common.save_json(official.spath(official.PENDING), store)
+        never = mock.Mock(side_effect=AssertionError("確かめ直さない"))
+        with mock.patch.object(official, "auto_confirm", never):
+            official.process_pending(Pages({}), SERVICES, {"shop-1": {"id": "shop-1"}}, T + timedelta(days=1), never)
+        self.assertEqual(common.load_json(official.spath(official.PENDING), {})[key]["status"], "confirmed")
+        self.assertEqual(official.unconfirmed_list(T + timedelta(days=1)), [])
+
+    def test_auto_added_company_is_linked_to_the_registered_one_with_the_same_domain(self):
+        services = {"muji": {"name": "無印良品（MUJI）", "domains": ["ryohin-keikaku.jp", "muji.com"]},
+                    "auto-muji-com": {"name": "株式会社良品計画", "domains": ["muji.com"], "auto_added": True},
+                    "imp-x": {"name": "X", "domains": ["x.co.jp"], "added_by": "import"},
+                    "other": {"name": "別の会社", "domains": ["other.jp"]}}
+        self.assertEqual(run.same_company("auto-muji-com", services), ["muji"])
+        self.assertEqual(run.same_company("muji", services), [])
+        self.assertEqual(run.same_company("imp-x", services), [])
+        inc = {"id": "auto-muji-com-1", "service_id": "auto-muji-com"}
+        with mock.patch("pipeline.outbound.deliver") as deliver:
+            run.relink(inc, services)
+            run.relink(inc, services)                      # 2回目は何もしない
+        deliver.assert_called_once()
+        self.assertEqual(deliver.call_args.kwargs["kind"], "link")
+        self.assertTrue(deliver.call_args.kwargs["silent"])
+        self.assertEqual(inc["service_ids"], ["auto-muji-com", "muji"])
+
     def test_gives_up_after_90_days(self):
         official.add_pending("見本の会社", first_seen=T.isoformat(), t=T, checks=len(official.check_offsets()) - 1)
         official.process_pending(Pages({}), {}, {}, T + timedelta(days=91), lambda *a, **k: {"content": []})

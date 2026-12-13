@@ -133,10 +133,33 @@ def touch(inc: dict) -> None:
         log_event("touch_error", incident=inc["id"], error=str(e)[:200])
 
 
+def same_company(sid: str, services: dict) -> list[str]:
+    """自動で足した会社（auto_added）・取り込みで足した会社（added_by import）と同じ公式ドメインの、運営者が確かめた会社
+    （data/services.json）。あとから services.json に入れた会社を登録した人にも、その事案が出るようにする。"""
+    me = services.get(sid, {})
+    if not (me.get("auto_added") or me.get("added_by") == "import"):
+        return []
+    mine = set(me.get("domains") or [])
+    return [o for o, s in services.items()
+            if o != sid and not s.get("auto_added") and s.get("added_by") != "import" and mine & set(s.get("domains") or [])]
+
+
+def relink(inc: dict, services: dict) -> None:
+    """事案のサービスに、同じ会社の services.json の会社が増えていたら、D1 でもひもづける（だれにも送らない）。"""
+    want = list(dict.fromkeys((inc.get("service_ids") or [inc["service_id"]]) + same_company(inc["service_id"], services)))
+    if want == (inc.get("service_ids") or [inc["service_id"]]):
+        return
+    try:
+        outbound.deliver(inc["id"], inc["service_id"], "", "", kind="link", silent=True, service_ids=want)
+        inc["service_ids"] = want
+    except Exception as e:
+        log_event("relink_error", incident=inc["id"], error=str(e)[:200])
+
+
 def related_services(inc: dict, rec: dict, services: dict) -> list[str]:
     """同じグループのブランドで、発表文にそのブランド名が出てくるもの（親会社の名前で出た発表も届けるため。A の2）。"""
     sid = inc["service_id"]
-    out = [sid]
+    out = [sid] + same_company(sid, services)
     me = services.get(sid, {})
     group = me.get("group")
     if not group:
@@ -599,6 +622,7 @@ def main() -> int:
             elif st == "lawsuit":
                 send_lawsuit(inc, services)
             elif st in ("tracking", "sent", "corrected", "leak_sent", "no_compensation"):
+                relink(inc, services)
                 inc["status"] = "tracking"
                 inc["tier"] = tier(inc, t.date())
                 if inc.get("batch"):

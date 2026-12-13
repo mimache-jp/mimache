@@ -65,8 +65,18 @@ def main() -> int:
             store = load_json(official.spath(official.PENDING), {})
             key, case = case["id"], store[case["id"]]
             print("  - 確認中の事案はなかったので、確認中として足した")
+        elif case.get("status") == "confirmed" or case.get("incident") in incidents:
+            # すでに公式で確かめられて事案になっている：確かめ直さない（事案のほうは巡回が追跡する）
+            case["status"] = "confirmed"
+            save_json(official.spath(official.PENDING), store)
+            inc = incidents.get(case.get("incident") or "")
+            print(f"  → すでに公式で確かめられている（{case.get('method') or ''}・{(case.get('confirmed_at') or '')[:16]}）")
+            if inc:
+                print(f"  → 事案 {inc['id']}：{describe(inc)}・{inc.get('url')}")
+            summary.append(f"○ {e['company']}：確認済み {inc['url'] if inc else ''}（{describe(inc) if inc else ''}）")
+            continue
         elif case.get("status") != "pending":
-            print(f"  - 確認中の事案の状態：{case.get('status')}（{case.get('incident') or ''}）。もう一度確かめる")
+            print(f"  - 確認中の事案の状態：{case.get('status')}。もう一度確かめる")
             case["status"] = "pending"
         r, iid = official.check_case(p, key, case, services, incidents, t)
         save_json(official.spath(official.PENDING), store)

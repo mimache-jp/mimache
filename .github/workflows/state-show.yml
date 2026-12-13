@@ -1,0 +1,24 @@
+name: state-show
+# 巡回の状態のうち、指定した会社の事案と「確認中」の記録を出す（読むだけ。書き戻さない。だれにも送らない）
+on:
+  workflow_dispatch:
+    inputs:
+      match:
+        description: "会社名・サービス id の一部（カンマ区切り）"
+        type: string
+permissions:
+  contents: read
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      MATCH: ${{ inputs.match }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pipeline.state_sync pull
+      - run: python scripts/state_show.py "$MATCH"

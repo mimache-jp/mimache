@@ -546,6 +546,9 @@ def process_pending(polite, services: dict, incidents: dict, t: datetime | None 
     store = load_json(spath(PENDING), {})
     added, done = [], 0
     for key, case in sorted(store.items(), key=lambda x: x[1].get("next_check") or ""):
+        if case.get("status") == "pending" and case.get("incident") in incidents:
+            case["status"] = "confirmed"          # すでに事案になっている（確かめ直さない）
+            continue
         if case.get("status") != "pending" or (case.get("next_check") or "") > t.isoformat():
             continue
         if done >= MAX_PENDING_PER_RUN:
