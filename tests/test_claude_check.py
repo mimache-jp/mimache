@@ -148,3 +148,18 @@ class PendingChecksTest(Base):
         with mock.patch.object(review, "_worker", return_value={"reviews": []}), mock.patch.object(review, "PENDING_CHECKS", self.root / "pc.json"):
             review.write_pending_checks()
             self.assertEqual(json.loads((self.root / "pc.json").read_text(encoding="utf-8"))["checks"], [])
+
+
+class PageCheckRecordTest(Base):
+    """公式ページの本文と照らし合わせたかを、取り込みの記録に残す。"""
+    def seen_for(self, pages, c=None):
+        seen = {}
+        target = {"domains": ["sample-sec.co.jp"], "press": []}
+        claude_check.mismatches(c or check(), target, pages, haiku(), seen)
+        return seen["page"]
+
+    def test_records_whether_the_page_was_read(self):
+        self.assertTrue(self.seen_for(Pages({URL: PAGE})).startswith("照らし合わせた：引用2/2文"))
+        self.assertTrue(self.seen_for(Pages({})).startswith("公式ページを自動で読めなかった"))
+        self.assertTrue(self.seen_for(None).startswith("行っていない"))
+        self.assertTrue(self.seen_for(Pages({URL: PAGE}), check(amount_yen=3000, amount_text="3,000円")).startswith("ほかのチェック"))

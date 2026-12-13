@@ -116,9 +116,12 @@ def press_ok(amount: int, press: list[dict]) -> str | None:
     return None
 
 
-def mismatches(c: dict, target: dict, polite=None, call=None) -> list[str]:
+def mismatches(c: dict, target: dict, polite=None, call=None, seen: dict | None = None) -> list[str]:
+    """合わない点の一覧。seen["page"] に、公式ページの本文と照らし合わせたかを入れる（取り込みの記録に出す）。"""
     from .confirm import not_official
     out = []
+    seen = {} if seen is None else seen
+    seen["page"] = "ほかのチェックが合わなかったため、行っていない"
     url = c["official_url"]
     if not verify.domain_ok(url, target["domains"]) or not_official(url):
         out.append(f"公式URLが公式ドメイン（{'・'.join(target['domains']) or 'なし'}）のものではない")
@@ -141,11 +144,17 @@ def mismatches(c: dict, target: dict, polite=None, call=None) -> list[str]:
     why = press_ok(yen, target["press"])
     if why:
         out.append(why)
+    if polite is None and not out:
+        seen["page"] = "行っていない（公式ページを読む道具なし）"
     if polite is not None and not out:
         text, err = official.get_page(polite, url)
-        if not err:
+        if err:
+            seen["page"] = f"公式ページを自動で読めなかったため、省いた（{str(err)[:80]}）"
+        else:
             page = norm(text)
             lost = [i + 1 for i, q in enumerate(quotes) if norm(q) not in page]
+            seen["page"] = (f"照らし合わせた：引用{len(quotes) - len(lost)}/{len(quotes)}文が本文にあった"
+                            f"（本文 {len(page):,}字）")
             if lost:
                 out.append(f"引用{'・'.join(map(str, lost))}が公式ページの本文に見つからない")
     return out
@@ -172,7 +181,10 @@ def apply(c: dict, services: dict, incidents: dict, rows: list[dict], t: datetim
         return "no_target", ["金額の確認待ちではない"]
     values = {"amount_yen": c["amount_yen"], "amount_text": c["amount_text"].strip(), "who": c["who"].strip(),
               "procedure": c["procedure"].strip(), "deadline": deadline_of(c), "official_url": c["official_url"]}
-    bad = mismatches(c, target, polite, call)
+    seen: dict = {}
+    bad = mismatches(c, target, polite, call, seen)
+    print(f"  {cid}：公式ページの本文との照合：{seen.get('page')}")
+    log_event("claude_check_page", incident=cid, page=seen.get("page"))
     row = target["row"]
     if bad:
         note = (f"【みまチェ】{target['company']}：Claude の確認と合わないため、送っていません。\n"
@@ -193,7 +205,7 @@ def apply(c: dict, services: dict, incidents: dict, rows: list[dict], t: datetim
     if sent_inc is not None:
         # 証拠（公式URL・原文の引用・確認日時・確認方法）。利用者向けの文面には使わない
         sent_inc["claude_check"] = {"url": c["official_url"], "quotes": [q.strip() for q in c["quotes"]], "checked_at": str(c.get("checked_at")),
-                                    "method": verify.METHOD_CLAUDE, "imported_at": t.isoformat(), "file": source}
+                                    "method": verify.METHOD_CLAUDE, "imported_at": t.isoformat(), "file": source, "page_check": seen.get("page")}
     if row:
         review._worker("POST", "/api/reviews/done", {"id": row["id"], "status": "sent", "incident_id": cid})
     dry = "" if env("DRY_RUN") == "0" else "（試運転中のため、利用者にはまだ届いていません）"
