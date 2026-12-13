@@ -23,7 +23,7 @@
   "note": "公開前の点検（6）：status_total を false にすると「あなたの状況」の公表額の合計（と注意書き）を出さない。upsell を false にすると有料の案内を出さない。sns_x・sns_threads を false にすると、その SNS には投稿しない（試運転の文面も送らない）",
   "status_total": true,
   "upsell": true,
-  "sns_x": false,
+  "sns_x": true,
   "sns_threads": true
  },
  "sns": {
