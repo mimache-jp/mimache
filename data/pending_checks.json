@@ -1,29 +1,4 @@
 {
  "note": "Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」",
- "checks": [
-  {
-   "id": "imp-gmo-research-ai-6349687fb2f1e114",
-   "company": "GMOリサーチ&AI株式会社",
-   "official_url_candidate": "https://gmo-research.ai/pressroom/notice/notice-20261111",
-   "press_amount": null,
-   "press_amounts": "",
-   "press": []
-  },
-  {
-   "id": "imp-matsuyafoods-co-jp-0fe6cd79ee88d1d3",
-   "company": "株式会社松屋フーズ",
-   "official_url_candidate": "https://www.matsuyafoods.co.jp/_static/info/261105_info.pdf",
-   "press_amount": null,
-   "press_amounts": "",
-   "press": []
-  },
-  {
-   "id": "imp-rokkatei-co-jp-2e6fbfb1f719e253",
-   "company": "株式会社六花亭",
-   "official_url_candidate": "https://www.rokkatei.co.jp/news/info/20261121-25796/",
-   "press_amount": null,
-   "press_amounts": "",
-   "press": []
-  }
- ]
+ "checks": []
 }
