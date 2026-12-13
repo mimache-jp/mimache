@@ -3,6 +3,7 @@
 // - 巡回の状態（state/incidents.json・state/log.jsonl・state/seen.json）は公開リポジトリに置かず、D1 に預ける（集計の数字を公開しないため）
 // - 速報アーカイブ（/incidents/）のページも D1 に置き、Worker が配信する
 // - 巡回が60分以上成功していなければ「止まっています」として運営者に知らせる（stops.js）
+import { launchWaitlist } from "./waitlist.js";
 import { json, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
 import { config } from "./config.js";
@@ -93,7 +94,9 @@ export async function every10(env, now = new Date(), fetcher = fetch) {
   }
   const stale = await checkPipelineStale(env, now);
   const notified = await notifyStops(env, now);
-  return { dispatch: d, feeds: { checked: feeds.checked, hits: feeds.hits.length }, stale, notified };
+  let launched = 0;
+  try { launched = await launchWaitlist(env, now); } catch (e) { console.error("launchWaitlist", e); }   // みまもりプランの開始のお知らせ（押した人にだけ1回）
+  return { dispatch: d, feeds: { checked: feeds.checked, hits: feeds.hits.length }, stale, notified, launched };
 }
 
 // 以前の名前（30分ごと）

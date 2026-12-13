@@ -3,6 +3,7 @@
 // - LIFFの登録フォームの受け口（サービスの登録・アンケート）
 // - Stripeの通知（プランの切り替え・紹介報酬の確定）
 // - GitHub Actions からの配信依頼（登録サービスとプランで出し分け）
+import { waitlistApi } from "./waitlist.js";
 import { json, timingSafeEqual } from "./util.js";
 import { lineWebhook } from "./webhook.js";
 import { me, pageEvent, register, stage2 } from "./register.js";
@@ -48,6 +49,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/survey") return stage2(req, env);
   if (req.method === "POST" && p === "/api/event") return pageEvent(req, env);
   if (req.method === "POST" && p === "/api/plan") return planStatus(req, env);
+  if (req.method === "POST" && p === "/api/waitlist") return waitlistApi(req, env);
   if (req.method === "POST" && p === "/api/checkout") return createCheckout(req, env);
   if (req.method === "POST" && p === "/api/portal") return createPortal(req, env);
   if (req.method === "POST" && p === "/api/account") return accountInfo(req, env);

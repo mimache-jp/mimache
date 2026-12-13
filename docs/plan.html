@@ -33,6 +33,7 @@ footer a{display:inline-flex;align-items:center;margin:0 16px 4px 0;min-height:4
 <li>解約は LINE のメニューの「解約」から、いつでもできます。お申し込み後の返金はありません（利用規約第9条3項に当たる場合を除きます）。</li>
 <li>当サービスは公式発表をお知らせするもので、見舞金を受け取れることを保証するものではありません。対象かどうかの判定や申請の代行はしません。パスワードやカード番号、口座番号をお聞きすることはありません。</li>
 </ul>
+<p class="fine" id="waitnote" hidden>みまもりプランは、受付の開始の準備中です。上の内容は開始後のものです。下のボタンから LINE の画面で「開始したら知らせてもらう」を押すと、受付を始めたときに LINE で1回だけお知らせします。</p>
 <a class="btn" id="apply" href="/" hidden>LINE で内容を確認して申し込む</a>
 
 <footer>
@@ -48,6 +49,11 @@ fetch("/config.json").then((r) => r.json()).then((c) => {
   if (!c.liff_id) return;
   const a = document.getElementById("apply");
   a.href = `https://liff.line.me/${c.liff_id}/plan.html`;
+  // 本番の受付の前（Stripe の本番審査待ち）は「開始したら知らせてもらう」（LINE の画面で押した人に、開始時に1回お知らせ）
+  if (c.paid_open === false) {
+    a.textContent = "開始したら知らせてもらう（LINE）";
+    document.getElementById("waitnote").hidden = false;
+  }
   a.hidden = false;
 }).catch(() => {});
 document.addEventListener("plans", (e) => {

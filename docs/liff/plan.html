@@ -54,6 +54,7 @@ button:disabled{background:#9fb4b6}
 
   <label class="chk"><input type="checkbox" id="age">18歳以上です（みまもりプランは18歳以上の方がお申し込みいただけます）</label>
   <label class="chk"><input type="checkbox" id="agree"><span><a id="terms" href="#">利用規約</a>と<a id="privacy" href="#">プライバシーポリシー</a>に同意します</span></label>
+  <p class="note" id="waitnote" hidden>みまもりプランは、受付の開始の準備中です。上の内容は、開始後のお申し込みの内容です。下のボタンを押すと、受付を始めたときに LINE で1回だけお知らせします（お申し込みにはなりません。料金はかかりません）。</p>
   <button id="go" disabled>上の内容で申し込む（Stripeの画面へ）</button>
   <p class="note"><a id="law" href="#">特定商取引法に基づく表記</a></p>
   <p class="note" id="msg" role="status"></p>
@@ -101,6 +102,20 @@ function show() {
     document.getElementById("when").textContent = `お申し込みの日（${fmt(today)}）に初回の料金がかかり、その後は${every}同じ日にかかります`;
   }
   go.disabled = closed || busy || trial === null || !(age.checked && agree.checked);
+  if (wait) {
+    // 本番の受付の前：申し込みのボタンの代わりに「開始したら知らせてもらう」（表示の内容はそのまま）
+    go.textContent = waited ? "登録しました（開始時に LINE でお知らせします）" : "開始したら知らせてもらう";
+    go.disabled = closed || busy || waited;
+  }
+}
+// 本番の申し込みを受け付ける前（Stripe の本番審査待ち）か。/config.json の paid_open で決まる
+let wait = false, waited = false;
+function waitMode() {
+  wait = true;
+  document.getElementById("waitnote").hidden = false;
+  age.closest("label").hidden = true;
+  agree.closest("label").hidden = true;
+  show();
 }
 [...radios, age, agree].forEach((el) => el.addEventListener("change", show));
 show();
@@ -138,8 +153,14 @@ const track = (type, plan) => {
       closed = true;
       msg.textContent = "サービスの終了が決まったため、新しいお申し込みは受け付けていません。";
     }
+    if (config.paid_open === false) waitMode();
     if (PREVIEW) {
       document.getElementById("preview").hidden = false;
+      if (wait) {
+        trial = true; show();
+        go.addEventListener("click", () => { msg.textContent = "プレビューのため記録しません。"; });
+        return;
+      }
       mine({ total: 5000, apply: 1, services: 3, show_total: !(config.features && config.features.status_total === false) });
       show();
       go.addEventListener("click", () => { msg.textContent = "プレビューのため、Stripe の画面へは進みません。"; });
@@ -159,6 +180,19 @@ const track = (type, plan) => {
   go.addEventListener("click", async () => {
     if (closed || busy) return;
     if (!idToken) { msg.textContent = "LINEの中で開いてください（メニューの「プラン」から開けます）。"; return; }
+    if (wait) {
+      busy = true; show();
+      try {
+        const r = await post("/api/waitlist", { idToken });
+        const out = await r.json().catch(() => ({}));
+        if (r.ok && out.ok) waited = true;
+        msg.textContent = out.message || "記録できませんでした。時間をおいてもう一度お試しください。";
+      } catch (e) {
+        msg.textContent = "通信できませんでした。時間をおいてもう一度お試しください。";
+      }
+      busy = false; show();
+      return;
+    }
     const plan = radios.find((r) => r.checked).value;
     track("checkout", plan);
     busy = true; show(); msg.textContent = "Stripe の申し込み画面を用意しています…";

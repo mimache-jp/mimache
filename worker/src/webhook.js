@@ -8,7 +8,8 @@ import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 import { menuRows, ongoingFor, statusCard } from "./status.js";
-import { maybeUpsell, upsellEnabled } from "./upsell.js";
+import { applyLine, maybeUpsell, upsellEnabled } from "./upsell.js";
+import { joinWaitlist, paidOpen } from "./waitlist.js";
 import { affiliateMenu } from "./affiliate.js";
 import { limitText, planFlex, planPageUrl } from "./plans.js";
 import { reviewPostback, reviewUrlPaste } from "./reviews.js";
@@ -56,6 +57,7 @@ async function handle(env, ev, uid, ctx) {
     const rv = await reviewPostback(env, uid, ev.postback.data || "");
     if (rv) return reply(env, ev.replyToken, [text(rv)]);
     const p = new URLSearchParams(ev.postback.data);
+    if (p.get("waitlist")) return reply(env, ev.replyToken, [text((await joinWaitlist(env, uid)).message)]);   // 「開始したら知らせてもらう」
     const edit = editQuestion(p);
     if (edit) return reply(env, ev.replyToken, [edit]);
     const answered = await answerPostback(env, uid, p);
@@ -115,7 +117,7 @@ export async function answerFlash(env, uid, incidentId, use) {
   await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
   if (use !== "not_using" && !limited) await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
   if (use === "not_using") return "わかりました。この件のお知らせはここまでにします。";
-  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}${upsellEnabled() ? `\n${limitText(true)}内容を確認して申し込む：${planPageUrl()}` : ""}`;
+  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}${upsellEnabled() ? `\n${limitText(true)}${applyLine()}` : ""}`;
   if (use === "unsure") return inc.unsure_text || "対象かどうかは、会社からの案内でご確認ください。続報が公式に発表されたらお知らせします。";
   return inc.answer_text || "続報が公式に発表されたらお知らせします。";
 }
@@ -191,7 +193,7 @@ export async function answerMenu(env, uid, raw) {
     const trial = !(await trialUsed(env, uid));
     const note = (trial ? "初めてお申し込みの方は、最初の14日間が無料です。" : "以前に無料期間を使ったため、お申し込みの日から料金がかかります。") +
       "いつでもメニューから解約できます。18歳以上の方が対象です。";
-    return { messages: [planFlex({ applyUrl: planPageUrl(), note })], button: true };
+    return { messages: [planFlex({ applyUrl: planPageUrl(), note, wait: !paidOpen() })], button: true };
   }
   if (t.includes("解約")) {
     await menu("cancel");

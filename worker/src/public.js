@@ -1,4 +1,5 @@
 // 公開してよい JSON（LIFF と同じオリジンから配信するので CORS は不要）
+import { paidOpen } from "./waitlist.js";
 import { config } from "./config.js";
 import services from "../../data/services.json" with { type: "json" };
 import { json } from "./util.js";
@@ -28,7 +29,8 @@ export async function allServices(env) {
 export const serviceNames = async (env) => Object.fromEntries((await allServices(env)).map((s) => [s.id, s.name]));
 
 export const servicesJson = async (env) => json(await allServices(env), 200, { "cache-control": "max-age=300" });
-export const configJson = () => json(config, 200, { "cache-control": "max-age=300" });
+// paid_open：みまもりプランの本番の申し込みを受け付けているか（まだなら各画面で「開始したら知らせてもらう」を出す）
+export const configJson = () => json({ ...config, paid_open: paidOpen() }, 200, { "cache-control": "max-age=300" });
 
 // 一覧にないサービスとして入力された名前を、登録できる会社の名前・別名・旧社名・運営会社と照らす（next-batch.md 追加 A の4）
 export const normName = (s) => String(s || "").normalize("NFKC").toLowerCase()

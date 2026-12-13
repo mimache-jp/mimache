@@ -108,6 +108,13 @@ CREATE TABLE IF NOT EXISTS stop_history (
 );
 
 -- 有料への案内を出した記録（追加 B の4：同じ種類は30日に1回まで）。「データ削除」で消す
+-- みまもりプランの開始待ち（「開始したら知らせてもらう」を押した人。開始のお知らせを1回だけ送る。データの削除で消える）
+CREATE TABLE IF NOT EXISTS waitlist (
+  user_id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  notified_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS upsells (
   user_id TEXT NOT NULL,
   type TEXT NOT NULL,                     -- status_first・apply_needed・no_comp・limit5・flash_cap

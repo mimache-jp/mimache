@@ -4,11 +4,14 @@
 import { config } from "./config.js";
 import { logEvent, nowIso } from "./util.js";
 import { survey } from "./survey.js";
-import { compareLines, planPageUrl, plans } from "./plans.js";
+import { compareLines, planPageUrl, plans, WAIT_LABEL } from "./plans.js";
+import { paidOpen } from "./waitlist.js";
 
 export const UPSELL_DAYS = 30;
 export const TRIAL_NOTE = "14日間無料（初めての方）。解約はいつでもできます。";
 export const upsellEnabled = () => (config.features || {}).upsell !== false;
+// 申し込みへの一文。本番の受付の前は「開始したら知らせてもらう」（LIFF の画面にボタンがある）
+export const applyLine = () => (paidOpen() ? `内容を確認して申し込む：${planPageUrl()}` : `みまもりプランは準備中です。${WAIT_LABEL}：${planPageUrl()}`);
 
 // 案内の書き出し（その人の状況）と、違いの表（config/plans.json の upsell が選んだ行）
 export function upsellText(type, v = {}) {
@@ -21,7 +24,7 @@ export function upsellText(type, v = {}) {
   }[type];
   const keys = plans.upsell[type];
   if (!lead || !keys) return null;
-  return `${lead}\n${compareLines(keys).join("\n")}\n${TRIAL_NOTE}\n内容を確認して申し込む：${planPageUrl()}`;
+  return `${lead}\n${compareLines(keys).join("\n")}\n${TRIAL_NOTE}\n${applyLine()}`;
 }
 
 // 出してよければ文面を返し、出したことを記録する

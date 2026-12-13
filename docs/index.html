@@ -115,7 +115,19 @@ fetch("/open-count.json").then((r) => r.json()).then((c) => {
 <h2>料金とプランの違い</h2>
 <div data-plans><p class="fine">料金表を読み込んでいます…</p></div>
 <p class="fine" style="margin:10px 0"><a href="plan.html">料金・無料期間・解約のくわしい内容</a></p>
+<div id="wait" hidden>
+<p class="fine">みまもりプランは、受付の開始の準備中です。LINE の画面で「開始したら知らせてもらう」を押すと、受付を始めたときに LINE で1回だけお知らせします。無料版は今すぐお使いいただけます。</p>
+<a class="btn" id="waitbtn" href="/">開始したら知らせてもらう（LINE）</a>
+</div>
 <script src="/assets/plans.js" defer></script>
+<script>
+// 本番の受付の前（Stripe の本番審査待ち）だけ「開始したら知らせてもらう」を出す。設定は /config.json（paid_open）
+fetch("/config.json").then((r) => r.json()).then((c) => {
+  if (c.paid_open !== false || !c.liff_id) return;
+  document.getElementById("waitbtn").href = `https://liff.line.me/${c.liff_id}/plan.html`;
+  document.getElementById("wait").hidden = false;
+}).catch(() => {});
+</script>
 
 <footer>
 <a href="legal/terms.html">利用規約</a>
