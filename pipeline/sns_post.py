@@ -3,7 +3,8 @@
 - 何を投稿するかは Worker が決める（/api/sns/plan）：漏えいの速報・見舞金の公表（照合を通って配信したもの・1日3件まで）、
   漏えい対策のコツ（毎日12時台・data/sns_tips.json を順番に）、週のまとめ（日曜20時台）
 - 文面は pipeline/templates.py の SNS 用のひな形だけ（AI は使わない）。投稿の前に禁止語・文字数・X に URL がないことを確かめる
-- 試運転：鍵がそろっていない、または DRY_RUN が "0" でないときは投稿せず、投稿する予定の文面を運営者の LINE に送る（ログには出さない）
+- 試運転：鍵がそろっていない、または DRY_RUN が "0" でないときは投稿せず、記録だけする（文面はどこにも送らない。見本は --preview を手動で）
+- --check：投稿はせず読み取りだけで鍵を確かめる（X は認証、スレッズは /me・投稿の上限・トークンの延長）
 - 機能のスイッチ：config/public.json の features.sns_x・features.sns_threads を false にすると、その SNS には何もしない
 - 投稿に失敗したら1回だけやり直す。それでも失敗したら運営者の LINE に知らせる（Worker が夜は7時以降にまとめる）
 - X の1か月の上限（config の sns.x_monthly_limit）に達したら、その月は X だけ止める
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -249,14 +251,98 @@ def refresh_threads(out_path: str) -> bool:
     return True
 
 
+# ---- 鍵の確認（--check）：投稿はせず、読み取りだけ。結果は「OK・NG と HTTP の番号」だけをログに出す（鍵・ユーザーIDは出さない）----
+def _get(url: str, headers: dict | None = None) -> tuple[int, dict]:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8") or "{}")
+        except Exception:
+            return e.code, {}
+    except (urllib.error.URLError, TimeoutError) as e:
+        return 0, {"error": {"message": type(e).__name__}}
+
+
+def _err(body: dict) -> str:
+    e = body.get("error") if isinstance(body.get("error"), dict) else {}
+    msg = e.get("message") or body.get("detail") or body.get("title") or ""
+    msg = re.sub(r"[A-Za-z0-9_\-]{25,}", "＊", str(msg))[:120]          # 鍵らしい長い文字列は伏せる
+    return " ".join(str(v) for v in (e.get("code", ""), e.get("type", ""), msg) if v)
+
+
+def _write_secret(path: Path, value: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value)
+
+
+def check(out_dir: str) -> bool:
+    """X：認証の確認（GET /2/users/me）。スレッズ：/me でユーザーIDを取る・投稿の上限を読む・トークンを延長して長期かを確かめる。
+    out_dir に threads-user-id と threads-token（延長・交換できたとき）を書く。GitHub Secrets への保存はワークフロー。"""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    ok = True
+    if all(x_keys().values()):
+        url = "https://api.x.com/2/users/me"
+        code, body = _get(url, {"Authorization": outbound._oauth1_header("GET", url, x_keys())})
+        print(f"X：認証 {'OK' if code == 200 else 'NG'}（HTTP {code}）" + ("" if code == 200 else f"：{_err(body)}"))
+        ok = ok and code == 200
+    else:
+        print("X：鍵が4つそろっていません")
+        ok = False
+    token = env("THREADS_ACCESS_TOKEN")
+    if not token:
+        print("スレッズ：トークンがありません")
+        return False
+    q = lambda d: urllib.parse.urlencode({**d, "access_token": token})
+    code, me = _get(f"{THREADS}/me?" + q({"fields": "id"}))
+    uid = str(me.get("id") or "")
+    if code != 200 or not uid.isdigit():
+        print(f"スレッズ：/me NG（HTTP {code}）：{_err(me)}")
+        return False
+    _write_secret(out / "threads-user-id", uid)
+    same = env("THREADS_USER_ID") == uid
+    print(f"スレッズ：/me OK（ユーザーIDを取得。{'保存済みと同じ' if same else 'GitHub Secrets に入れます'}。ログには出しません）")
+    code, lim = _get(f"{THREADS}/{uid}/threads_publishing_limit?" + q({"fields": "quota_usage,config"}))
+    if code == 200:
+        d = (lim.get("data") or [{}])[0]
+        print(f"スレッズ：投稿の上限 OK（24時間で {d.get('quota_usage')}件 使用／上限 {(d.get('config') or {}).get('quota_total')}件）")
+    else:
+        print(f"スレッズ：投稿の上限 NG（HTTP {code}）：{_err(lim)}")
+        ok = False
+    code, ref = _get("https://graph.threads.net/refresh_access_token?" + urllib.parse.urlencode({"grant_type": "th_refresh_token", "access_token": token}))
+    if code == 200 and ref.get("access_token"):
+        _write_secret(out / "threads-token", ref["access_token"])
+        print(f"スレッズ：長期のトークンです。延長できました（あと約{int(ref.get('expires_in') or 0) // 86400}日）")
+        return ok
+    print(f"スレッズ：延長できませんでした（HTTP {code}）：{_err(ref)}")
+    secret = env("THREADS_APP_SECRET")
+    if not secret:
+        print("スレッズ：短期のトークン（1時間）なら、長期への交換にアプリの秘密鍵（THREADS_APP_SECRET）が要ります。長期のトークンでも、作ってから24時間たたないと延長できません")
+        return ok
+    code, ex = _get("https://graph.threads.net/access_token?" + urllib.parse.urlencode({"grant_type": "th_exchange_token", "client_secret": secret, "access_token": token}))
+    if code == 200 and ex.get("access_token"):
+        _write_secret(out / "threads-token", ex["access_token"])
+        print(f"スレッズ：短期のトークンを長期に交換しました（あと約{int(ex.get('expires_in') or 0) // 86400}日）")
+        return ok
+    print(f"スレッズ：長期への交換もできませんでした（HTTP {code}）：{_err(ex)}")
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--refresh-threads", metavar="OUT")
+    ap.add_argument("--check", metavar="OUT_DIR")
     a = ap.parse_args()
     if not env("DELIVER_TOKEN"):
         print("準備前のため実行しません（DELIVER_TOKEN がない）")
         return 0
+    if a.check:
+        return 0 if check(a.check) else 1
     if a.refresh_threads:
         return 0 if refresh_threads(a.refresh_threads) else 1
     plan = _worker_get("/api/sns/plan")

@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto（いつもどおり）／preview（見本を運営者の LINE に送るだけ）／refresh（スレッズの鍵を延長）"
+        description: "auto（いつもどおり）／preview（見本を運営者の LINE に送るだけ）／refresh（スレッズの鍵を延長）／check（投稿せず鍵を確かめ、スレッズのユーザーIDを保存）"
         type: choice
-        options: [auto, preview, refresh]
+        options: [auto, preview, refresh, check]
         default: auto
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
       X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
       THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
       THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+      THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
       MODE: ${{ github.event.schedule == '35 19 * * 0' && 'refresh' || inputs.mode || 'auto' }}
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +43,7 @@ jobs:
         if: env.MODE == 'preview'
         run: python -m pipeline.state_sync pull
       - name: post
-        if: env.MODE != 'refresh'
+        if: env.MODE != 'refresh' && env.MODE != 'check'
         run: |
           if [ "$MODE" = "preview" ]; then python -m pipeline.sns_post --preview; else python -m pipeline.sns_post; fi
       - name: refresh the threads token
@@ -59,3 +60,21 @@ jobs:
             fi
           fi
           rm -f "$out"
+      - name: check the keys without posting
+        if: env.MODE == 'check'
+        env:
+          GH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+        run: |
+          dir="$RUNNER_TEMP/sns-check"
+          set +e
+          python -m pipeline.sns_post --check "$dir"
+          rc=$?
+          set -e
+          if [ -s "$dir/threads-user-id" ] && [ "$(cat "$dir/threads-user-id")" != "$THREADS_USER_ID" ]; then
+            gh secret set THREADS_USER_ID --repo "$GITHUB_REPOSITORY" < "$dir/threads-user-id" && echo "THREADS_USER_ID を GitHub Secrets に入れました"
+          fi
+          if [ -s "$dir/threads-token" ]; then
+            gh secret set THREADS_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" < "$dir/threads-token" && echo "延長した THREADS_ACCESS_TOKEN を GitHub Secrets に入れ直しました"
+          fi
+          rm -rf "$dir"
+          exit $rc

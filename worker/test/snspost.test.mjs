@@ -57,18 +57,18 @@ test("1日3件まで・48時間を過ぎた速報は投稿しない・コツは1
   assert.deepEqual(p.queue.map((q) => q.ref), ["n3", "n4"]);                 // 翌日に残り
 });
 
-test("試運転：投稿する予定の文面を運営者の LINE へ。同じものは2回記録しない。コツの順番は試運転も数える", async () => {
+test("試運転は記録だけ（どこにも送らない）。同じものは2回記録しない。コツの順番は本当に投稿した数で進む", async () => {
   const { env, sent } = setup();
   const r = { kind: "tip", ref: "2026-12-13", texts: T, x: { status: "dry" }, threads: { status: "dry" } };
   assert.equal((await (await snsResult(req(r), env, at("2026-12-13T03:10:00Z"))).json()).status, "dry");
-  const t = pushes(sent);
-  assert.equal(t.length, 1);
-  assert.match(t[0], /SNS の試運転：投稿する予定の文面（漏えい対策のコツ・まだ投稿していません）/);
-  assert.match(t[0], /■ X\n【漏えいの公式発表】テスト/);
-  assert.match(t[0], /■ スレッズ\n.*\n公式発表：https:\/\/a\.co\.jp/);
+  assert.equal(pushes(sent).length, 0);
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM sns_posts WHERE status = 'dry'").first("n"), 1);
   assert.equal((await (await snsResult(req(r), env, at("2026-12-13T03:20:00Z"))).json()).reason, "already");
-  assert.equal(pushes(sent).length, 1);
-  const p = await plan(env, "2026-12-14T03:10:00Z");
+  let p = await plan(env, "2026-12-14T03:10:00Z");
+  assert.deepEqual([p.tip_due, p.tip_index], [true, 0]);                    // 試運転の日は進めない
+  await snsResult(req({ ...r, ref: "2026-12-14", x: { status: "posted", id: "1" }, threads: { status: "dry" } }), env, at("2026-12-14T03:11:00Z"));
+  assert.equal(pushes(sent).length, 0);
+  p = await plan(env, "2026-12-15T03:10:00Z");
   assert.deepEqual([p.tip_due, p.tip_index], [true, 1]);
 });
 

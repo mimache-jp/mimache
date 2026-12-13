@@ -4,6 +4,7 @@
 // - 漏えい対策のコツ：毎日12時台（JST）に1件（data/sns_tips.json を順番に）
 // - 週のまとめ：日曜20時台（JST）に1回
 // - 同じもの（種類と事案ID・日付・週）は2回投稿しない（sns_posts の UNIQUE）
+// - 試運転（鍵がない・DRY_RUN が 0 でない）は記録だけ（文面はどこにも送らない）
 // - 投稿の失敗・X の上限の8割・スレッズの鍵の延長の失敗は運営者の LINE へ。0〜7時（JST）は送らず、7時以降にまとめて1回（停止の知らせと同じ）
 import { json, jstDate, nowIso } from "./util.js";
 import { operatorPush } from "./line.js";
@@ -88,7 +89,8 @@ export async function snsPlan(env, now = new Date()) {
   const queue = room ? (await env.DB.prepare("SELECT kind, ref, texts FROM sns_posts WHERE status = 'queued' AND kind IN ('leak', 'money') ORDER BY id LIMIT ?")
     .bind(room).all()).results.map((r) => ({ kind: r.kind, ref: r.ref, texts: JSON.parse(r.texts) })) : [];
   const tipDone = await env.DB.prepare("SELECT 1 FROM sns_posts WHERE kind = 'tip' AND ref = ?").bind(today).first();
-  const tipIndex = await env.DB.prepare("SELECT COUNT(*) n FROM sns_posts WHERE kind = 'tip' AND status IN ('posted', 'dry')").first("n");
+  // 次のコツは「本当に投稿した数」で決める（試運転の日は進めない。公開後の最初の投稿が1件目）
+  const tipIndex = await env.DB.prepare("SELECT COUNT(*) n FROM sns_posts WHERE kind = 'tip' AND status = 'posted'").first("n");
   const week = weekKey(now);
   const weeklyDone = await env.DB.prepare("SELECT 1 FROM sns_posts WHERE kind = 'weekly' AND ref = ?").bind(week).first();
   return json({
@@ -132,13 +134,7 @@ export async function snsResult(req, env, now = new Date()) {
     "threads_id = excluded.threads_id, threads_status = excluded.threads_status, posted_at = excluded.posted_at, day = excluded.day"
   ).bind(now.toISOString(), b.kind, b.ref, JSON.stringify(texts), status, x.id, x.status, th.id, th.status, now.toISOString(), jstDate(now)).run();
 
-  // 試運転：投稿する予定の文面を運営者の LINE へ（ログには出さない）
-  if (status === "dry") {
-    const parts = [];
-    if (x.status === "dry") parts.push(`■ X\n${texts.x}`);
-    if (th.status === "dry") parts.push(`■ スレッズ\n${texts.threads}`);
-    await operatorPush(env, `【みまチェ】SNS の試運転：投稿する予定の文面（${label[b.kind]}・まだ投稿していません）\n\n${parts.join("\n\n")}`);
-  }
+  // 試運転（dry）は記録するだけ（件数は sns_posts の status = 'dry'）。文面はどこにも送らない（LINE の通数を節約。見本は sns-post の preview を手動で）
   for (const [name, r] of [["X", x], ["スレッズ", th]]) {
     if (r.status === "failed") await snsAlert(env, `${name}への投稿に失敗しました（${label[b.kind]}・やり直しても失敗）：${r.error || "理由不明"}`, now);
     if (r.status === "lint") await snsAlert(env, `${name}への投稿を止めました（${label[b.kind]}・文面の点検で問題：${r.error}）`, now);

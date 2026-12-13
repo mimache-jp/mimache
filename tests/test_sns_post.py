@@ -145,5 +145,31 @@ class RunTest(unittest.TestCase):
             sns_post.post_x("くわしくは https://example.com")
 
 
+class CheckTest(unittest.TestCase):
+    def test_check_reads_only_and_keeps_ids_out_of_the_log(self):
+        import io, tempfile
+        from contextlib import redirect_stdout
+        calls = []
+        def fake_get(url, headers=None):
+            calls.append(url)
+            if "users/me" in url:
+                return 200, {"data": {"id": "1"}}
+            if "/me?" in url:
+                return 200, {"id": "987654321"}
+            if "publishing_limit" in url:
+                return 200, {"data": [{"quota_usage": 0, "config": {"quota_total": 250}}]}
+            return 200, {"access_token": "NEWTOKEN", "expires_in": 5184000}
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", KEYS | {"THREADS_USER_ID": ""}, clear=True), \
+             mock.patch.object(sns_post, "_get", fake_get), redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(sns_post.check(d))
+            self.assertEqual((Path(d) / "threads-user-id").read_text(), "987654321")
+            self.assertEqual((Path(d) / "threads-token").read_text(), "NEWTOKEN")
+        log = out.getvalue()
+        self.assertNotIn("987654321", log)
+        self.assertNotIn("NEWTOKEN", log)
+        self.assertIn("あと約60日", log)
+        self.assertFalse(any("tweets" in u or "threads_publish" in u for u in calls))   # 投稿の API は呼ばない
+
+
 if __name__ == "__main__":
     unittest.main()
