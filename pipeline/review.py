@@ -644,3 +644,10 @@ def write_pending_checks() -> bool:
         return False
     PENDING_CHECKS.write_text(body, encoding="utf-8")
     return True
+
+
+if __name__ == "__main__":
+    # python -m pipeline.review pending-checks：data/pending_checks.json を作り直す（Actions の pending-checks から）
+    import sys
+    if sys.argv[1:] == ["pending-checks"]:
+        print("確認待ちの一覧を更新しました" if write_pending_checks() else "確認待ちの一覧は変更なし")

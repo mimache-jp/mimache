@@ -113,13 +113,13 @@ export function reviewFlex(r, tokens, { renotify = 0 } = {}) {
 }
 
 // 運営者への知らせ。ふだんは短い文だけ（公式ページの確認は Claude（チャット側）が行う）。
-// card=1（Claude の確認と合わなかった・公式URLを貼った）のときだけ、ボタンつきのカード（予備の確かめ方）
+// buttons=1（Claude の確認と合わなかった・公式URLを貼った）のときだけ、ボタンつきのカード（予備の確かめ方）
 export const shortText = (r, renotify = 0) =>
   `${r.test ? "【試し】" : ""}${renotify ? `（${renotify}回目の知らせ直し）` : ""}確認待ち：${r.company}。Claude が確認します（急ぐときはチャットに『確認』と送ってください）`;
 
 async function notify(env, r, renotify = 0, note = "", count = true) {
   let messages;
-  if (r.card) {
+  if (r.buttons) {
     const tokens = {};
     for (const a of Object.keys(ACTIONS)) tokens[a] = await newToken(env, r.id, a);
     messages = [...(note ? [{ type: "text", text: note.slice(0, 1000) }] : []), reviewFlex(r, tokens, { renotify })];
@@ -156,7 +156,7 @@ export async function putReview(req, env) {
     const p = parse(cur.proposal, {});
     const next = b.patch ? { ...p, ...cleanValues(b.patch) } : p;
     const official = b.patch && b.patch.official_url && officialUrlOk(b.patch.official_url, p.domains) ? String(b.patch.official_url).slice(0, 500) : cur.official_url;
-    await env.DB.prepare("UPDATE reviews SET card = 1, proposal = ?, official_url = ? WHERE id = ?").bind(JSON.stringify(next), official, id).run();
+    await env.DB.prepare("UPDATE reviews SET buttons = 1, proposal = ?, official_url = ? WHERE id = ?").bind(JSON.stringify(next), official, id).run();
     const r = await env.DB.prepare("SELECT * FROM reviews WHERE id = ?").bind(id).first();
     return json({ notified: await notify(env, r, 0, String(b.note || ""), false), card: true });
   }
@@ -260,8 +260,8 @@ export async function reviewUrlPaste(env, uid, raw) {
   const v = reviewValues(r);
   if (!officialUrlOk(m[0], v.domains)) return `公式ドメイン（${(v.domains || []).join("・")}）のURLではないため、受け付けませんでした。`;
   await env.DB.prepare("UPDATE reviews SET official_url = ? WHERE id = ?").bind(m[0].slice(0, 500), r.id).run();
-  await env.DB.prepare("UPDATE reviews SET card = 1 WHERE id = ?").bind(r.id).run();
-  await notify(env, { ...r, card: 1, official_url: m[0] }, r.notify_count, "", false);
+  await env.DB.prepare("UPDATE reviews SET buttons = 1 WHERE id = ?").bind(r.id).run();
+  await notify(env, { ...r, buttons: 1, official_url: m[0] }, r.notify_count, "", false);
   return `${r.company}の公式URLとして受け付けました。新しいボタンで確認してください。`;
 }
 

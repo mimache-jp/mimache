@@ -18,7 +18,7 @@ on:
   schedule:
     - cron: "41 */3 * * *"
 permissions:
-  contents: write          # data/pending_checks.json（Claude が確認する一覧）をコミットする
+  contents: read
 concurrency:
   group: pipeline
   cancel-in-progress: false
@@ -67,22 +67,6 @@ jobs:
       - name: report
         if: steps.ready.outputs.go == '1' && env.TASK == 'report'
         run: python -m pipeline.report
-      - name: commit pending checks
-        # Claude（チャット側）が確認する一覧。変わったときだけコミットする（GITHUB_TOKEN の push はほかのワークフローを起動しない）
-        if: steps.ready.outputs.go == '1' && env.TASK == 'run'
-        run: |
-          f=data/pending_checks.json
-          if [ ! -f "$f" ]; then exit 0; fi
-          if git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet -- "$f"; then echo "確認待ちの一覧は変更なし"; exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$f"
-          git commit -q -m "確認待ちの一覧を更新（data/pending_checks.json）"
-          for i in 1 2 3; do
-            if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then echo "確認待ちの一覧を更新しました"; exit 0; fi
-            sleep 5
-          done
-          echo "::warning::確認待ちの一覧を push できませんでした"
       - name: push state
         # 巡回が途中で失敗しても、送った記録を失わないように必ず預ける（取得に失敗したときは上書きしない）
         if: always() && steps.pull.outcome == 'success' && env.TASK == 'run'

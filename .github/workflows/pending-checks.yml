@@ -1,0 +1,45 @@
+name: pending-checks
+# Claude（チャット側）が公式ページを確認する事案の一覧（data/pending_checks.json）を作り直し、変わったときだけコミットする。
+# 巡回（pipeline）・review-send が終わるたびに動く。中身は事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけ（利用者の情報や秘密は入れない）。
+# 状態（state/）はコミットしない（Worker の D1 に預けたまま）。GITHUB_TOKEN の push はほかのワークフローを起動しない。
+on:
+  workflow_run:
+    workflows: [pipeline, review-send]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pending-checks
+  cancel-in-progress: false
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: write
+        run: |
+          if [ -z "$DELIVER_TOKEN" ]; then echo "準備前のため実行しません"; exit 0; fi
+          python -m pipeline.review pending-checks
+      - name: commit
+        run: |
+          f=data/pending_checks.json
+          if [ ! -f "$f" ]; then exit 0; fi
+          if git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet -- "$f"; then echo "変更なし"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$f"
+          git commit -q -m "確認待ちの一覧を更新（data/pending_checks.json）"
+          for i in 1 2 3; do
+            if git pull -q --rebase origin main && git push -q origin HEAD:main; then echo "更新しました"; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::確認待ちの一覧を push できませんでした"

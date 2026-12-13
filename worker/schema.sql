@@ -374,7 +374,7 @@ CREATE TABLE IF NOT EXISTS reviews (
   status TEXT NOT NULL DEFAULT 'open',    -- open／ok（合っている・送る）／edit（直して送る）／reject（違う・送らない）／sent／canceled／test_done
   decided TEXT,                           -- JSON：運営者が直した内容
   test INTEGER NOT NULL DEFAULT 0,        -- 動作の確かめ用（利用者には決して送らない）
-  card INTEGER NOT NULL DEFAULT 0,        -- 1：ボタンつきのカードを出した（Claude の確認と合わなかった・URLを貼った）。0：短い知らせだけ
+  buttons INTEGER NOT NULL DEFAULT 0,     -- 1：ボタンつきのカードを出した（Claude の確認と合わなかった・URLを貼った）。0：短い知らせだけ
   created_at TEXT NOT NULL,
   notified_at TEXT,
   notify_count INTEGER NOT NULL DEFAULT 0,
