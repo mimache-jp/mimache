@@ -20,7 +20,9 @@
     const t = el("table", { class: "plans-cmp", "aria-label": `${d.names.free}版と${d.names.paid}の違い` });
     const head = el("tr");
     head.append(el("th", { scope: "col" }, d.names.free), el("th", { scope: "col", class: "paid" }, d.names.paid));
-    t.append(el("thead")).firstChild.append(head);
+    const thead = el("thead");
+    thead.append(head);
+    t.append(thead);
     const body = el("tbody");
     for (const r of d.rows) {
       const lab = el("tr", { class: "lbl" });
