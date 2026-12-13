@@ -168,7 +168,7 @@ class CheckTest(unittest.TestCase):
         self.assertNotIn("987654321", log)
         self.assertNotIn("NEWTOKEN", log)
         self.assertIn("あと約60日", log)
-        self.assertFalse(any("tweets" in u or "threads_publish" in u for u in calls))   # 投稿の API は呼ばない
+        self.assertFalse(any("tweets" in u or "threads_publish?" in u or u.endswith("/threads") for u in calls))   # 投稿の API は呼ばない
 
 
 if __name__ == "__main__":
