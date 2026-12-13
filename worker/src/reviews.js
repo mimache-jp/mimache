@@ -71,23 +71,26 @@ export function reviewValues(r) {
 export function reviewFlex(r, tokens, { renotify = 0 } = {}) {
   const v = reviewValues(r);
   const t = (s, o = {}) => ({ type: "text", text: String(s), wrap: true, size: "sm", color: "#1f2a28", ...o });
-  const row = (label, value) => ({ type: "box", layout: "vertical", margin: "md", contents: [t(label, { size: "xs", color: "#55615e" }), t(value || "（報道に記載なし）")] });
+  const row = (label, value) => ({ type: "box", layout: "vertical", margin: "md", contents: [t(label, { size: "xs", color: "#55615e" }), t(value || "（なし・送りません）")] });
   const head = r.test ? "【試し・利用者には送りません】" : "";
   const title = r.type === "amount" ? "公式で見舞金ありと確認。金額を読み取れません" : "報道で見舞金・補償の金額が出ています";
-  const amount = Number.isInteger(v.amount_yen) ? `${yen(v.amount_yen)}${v.amount_text ? `（${v.amount_text}）` : ""}` : v.amount_text || "";
+  const amount = Number.isInteger(v.amount_yen) ? yen(v.amount_yen) : "";
+  const src = r.type === "amount" ? "（公式・報道から）" : "（報道から）";
   const press = (v.press || []).slice(0, 2);
   const urlLabel = { notice: "確認できた公式ページ", list: "公式ドメインのお知らせ一覧", top: "公式サイトのトップ" }[v.url_kind] || "公式サイト";
   const body = [
     t(`${head}${renotify ? `（${renotify}回目の知らせ直し）` : ""}運営者の確認`, { size: "xs", color: "#b4443a", weight: "bold" }),
     t(v.company || r.company, { size: "lg", weight: "bold" }),
     t(title, { color: "#55615e" }),
-    row(r.type === "amount" ? "金額（報道）" : "報道されている金額", amount),
-    row("対象（報道）", v.who),
-    row("手続き（報道）", v.procedure),
-    ...(v.deadline ? [row("期限（報道）", v.deadline)] : []),
+    row(`金額${src}`, amount || "読み取れません。「金額を直す」で入れてください"),
+    row("お知らせに書く公表額", v.amount_text),
+    row(`対象${src}`, v.who),
+    row(`手続き${src}`, v.procedure),
+    row(`期限${src}`, v.deadline),
     row(v.official_url ? urlLabel : "公式URL", v.official_url || "候補がありません。公式ページのURLを、このトークに貼ってください（公式ドメインかをこちらで確かめます）"),
     row("報道", press.length ? press.map((p) => `${p.outlet}：${p.url}`).join("\n") : "なし"),
-    t(`送る相手：登録している人（無料・有料は続報と同じ）。押さないときは12時間ごとに知らせ直し、24時間で金額なしの案内を1回だけ送ります。ボタンは${TOKEN_HOURS}時間まで・1回だけ有効です。`, { size: "xxs", color: "#55615e", margin: "lg" }),
+    t("「合っている・送る」で、この金額・公表額・対象・手続き・期限・公式URLをそのまま送ります（「なし」の項目は送りません）。違うところがあれば「金額を直す」で直してから送れます。", { size: "xs", color: "#1f2a28", margin: "lg" }),
+    t(`送る相手：登録している人（無料の人には公表額・期限・公式URL、有料の人には対象・手続きも）。押さないときは12時間ごとに知らせ直し、24時間で金額なしの案内を1回だけ送ります。ボタンは${TOKEN_HOURS}時間まで・1回だけ有効です。`, { size: "xxs", color: "#55615e", margin: "lg" }),
   ];
   const button = (action, style) => ({
     type: "button", style, height: "sm", margin: "sm",

@@ -2,8 +2,8 @@
 
 対象（どちらか）：
 - press：自動で公式確認できず「確認中」の事案のうち、主要な報道機関の2社以上が見舞金・補償の金額を報じているもの
-  （同じ配信元の転載は1社と数える。config/press.json）
-- amount：公式で見舞金「あり」は確認できたが、金額を読み取れなかった事案（読み直しの予定がもう残っていないもの）
+  （同じ配信元の転載は1社と数える。config/press.json）。報道が2社に満たなければ、検索の上限の範囲で報道機関を検索する
+- amount：公式で見舞金「あり」は確認できたが、金額を読み取れなかった事案（最初の読み直し（1時間後）でも読めなかったもの。報道が0件でも届ける）
 
 流れ：見つけたら Worker（POST /api/reviews）に置く → Worker が運営者に Flex で知らせる（静かな時間でも）。
 運営者が決めたら Worker が巡回を起動し、ここで送る（文面は templates.py のひな形だけ・公式URLは公式ドメインかをコードで確かめる）。
@@ -28,7 +28,7 @@ INTERIM_HOURS = 24
 RENOTIFY_HOURS = 12
 MAX_NOTIFY = 4                  # 最初の1回＋知らせ直し3回（Worker も同じ数で止める）
 SCAN_EVERY_HOURS = 12           # 報道を読み直す間隔
-MAX_PRESS_READ = 4
+MAX_PRESS_READ = 6
 MIN_OUTLETS = 2
 COMP_WORDS = ("見舞", "おわび", "お詫び", "補償", "返金", "ポイント", "クーポン", "QUOカード", "クオカード", "商品券", "ギフト")
 NOT_COMP = ("被害額", "損害", "売上", "利益", "億", "資本金", "株価", "罰金", "制裁金", "賠償額", "請求額")
@@ -75,9 +75,20 @@ def money_in(text: str) -> list[tuple[int, str]]:
     return out
 
 
-def first_sentence(text: str, words: tuple[str, ...]) -> str:
+PHRASE_RE = re.compile(r"[0-9][0-9,]*円(?:分|相当)?(?:の[^をがはにとで、。\s]{1,12})?")
+
+
+def amount_phrase(sentence: str, value: int) -> str:
+    """「500円分のQUOカード」のような短い書き方（見つからなければ「500円」）。"""
+    for m in PHRASE_RE.finditer(nfkc(sentence)):
+        if int(re.match(r"[0-9,]+", m.group(0)).group(0).replace(",", "")) == value:
+            return m.group(0)
+    return f"{value:,}円"
+
+
+def first_sentence(text: str, words: tuple[str, ...], also: tuple[str, ...] = ()) -> str:
     for s in sentences(text):
-        if any(w in s for w in words) and 8 <= len(s) <= 160:
+        if any(w in s for w in words) and (not also or any(w in s for w in also)) and 8 <= len(s) <= 160:
             return s[:100]
     return ""
 
@@ -98,21 +109,26 @@ def count_in(text: str) -> int | None:
     return best
 
 
-def read_press(polite, urls: list[str]) -> list[dict]:
-    """報道を読む：[{outlet, url, yen: [..], quote, who, procedure, count}]（主要な報道機関のものだけ）。"""
+def read_press(polite, urls: list[str], cited: dict | None = None) -> list[dict]:
+    """報道を読む：[{outlet, url, yen: [..], quote, who, procedure, count}]（主要な報道機関のものだけ）。
+    cited：{url: 検索で API が切り出した引用}。ページを直接読めないときはそれを使う。"""
     out = []
+    cited = cited or {}
     for u in list(dict.fromkeys(urls))[-MAX_PRESS_READ:]:
         if not u or not u.startswith("http"):
             continue
         text, why = official.get_page(polite, u)
         if why:
-            continue
+            text = cited.get(u, "")
+            if not text:
+                continue
         name = outlet_of(u, text)
         if not name:
             continue
         money = money_in(text)
         out.append({"outlet": name, "url": u, "yen": [v for v, _ in money], "quote": money[0][1] if money else "",
-                    "who": first_sentence(text, ("対象",)), "procedure": first_sentence(text, ("申請", "手続き", "送付", "案内", "付与")),
+                    "phrase": amount_phrase(money[0][1], money[0][0]) if money else "",
+                    "who": first_sentence(text, ("対象",), COMP_WORDS), "procedure": first_sentence(text, ("申請", "手続き", "送付", "付与"), COMP_WORDS),
                     "count": count_in(text)})
     return out
 
@@ -131,19 +147,91 @@ def press_amount(press: list[dict]) -> tuple[int | None, list[dict]]:
     return amount, picked[:2]
 
 
-def press_urls_for(company: str, case: dict | None = None) -> list[str]:
-    """その会社の報道のリンク：確認中の事案と、手がかり（leads）から。"""
+def press_domains() -> list[str]:
+    return [d for o in PRESS["outlets"] for d in o["domains"]]
+
+
+def is_press_url(url: str) -> bool:
+    return bool(url) and url.startswith("http") and outlet_of(url) is not None
+
+
+def press_urls_for(company: str, holder: dict | None = None) -> list[str]:
+    """その事案の報道のリンク：記録したもの（手がかりにした記事・検索で見つけた記事）と、手がかり（leads）から。"""
     from .confirm import core_name
-    urls = list((case or {}).get("press_urls") or [])
+    holder = holder or {}
+    urls = list(holder.get("press_urls") or [])
+    leads = load_json(common.STATE / "leads.json", {}).get("leads") or {}
+    if holder.get("lead_id") in leads:
+        urls += leads[holder["lead_id"]].get("urls") or []
     key = core_name(company)
-    for lead in (load_json(common.STATE / "leads.json", {}).get("leads") or {}).values():
+    for lead in leads.values():
         if len(key) >= 2 and key in core_name(lead.get("company") or lead.get("title") or ""):
             urls += lead.get("urls") or []
     return list(dict.fromkeys(u for u in urls if u))
 
 
-def scan_cases(polite, t: datetime | None = None) -> int:
-    """確認中の事案の報道を読み、金額・件数を記録する（検索の上限の調整と、確認待ちの条件に使う）。読んだ数を返す。"""
+PRESS_SEARCH_SYSTEM = (
+    "あなたは報道記事を探す係です。web_search で、指定した組織の個人情報の漏えい（不正アクセス・流出など）と、"
+    "見舞金・補償（おわびのQUOカード・ポイント・返金など）を報じた記事を探してください。検索は最大2回です。"
+    "見つけた記事ごとに、組織名と、見舞金・補償の金額や対象・手続きが書かれた文をそのまま引用してください。"
+    "推測・要約・意見は書かないでください。見つからなければ「見つからない」とだけ答えてください。")
+
+
+def search_press(company: str, title: str = "", call=None) -> tuple[list[str], dict]:
+    """報道機関のドメインだけを検索する。([記事のURL], {URL: API が切り出した引用})。月の上限は ai が数える。"""
+    from . import ai
+    if ai.searches_left() <= 0:
+        return [], {}
+    call = call or ai.call
+    doms = press_domains()
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": doms}]
+    user = f"組織名：{company}\n" + (f"事案：{title}\n" if title else "") + "見舞金・補償の金額を報じた記事を探してください。"
+    try:
+        res = call(ai.SMALL, PRESS_SEARCH_SYSTEM, user, purpose="search_press", max_tokens=900, tools=tools, effort="medium")
+    except Exception as e:
+        log_event("press_search_error", company=company, error=str(e)[:200])
+        return [], {}
+    _, parts = verify.cited_official_text(res, doms)
+    cited: dict[str, str] = {}
+    for p in parts:
+        cited[p["url"]] = (cited.get(p["url"], "") + "\n" + p["text"]).strip()
+    urls = [u for u in sorted(verify.search_result_urls(res), key=lambda u: u not in cited) if u.startswith("https://") and is_press_url(u)]
+    return urls[:6], cited
+
+
+def outlets_with_money(press: list[dict]) -> int:
+    return len({p["outlet"] for p in press if p["yen"]})
+
+
+def gather_press(polite, holder: dict, company: str, t: datetime, *, search: bool = True, call=None) -> list[dict]:
+    """事案の報道を読み、記録する（holder：確認中の事案か、事案）。金額を報じた報道機関が2社に満たなければ、
+    検索の上限（1事案1日の回数と月の回数）の範囲で報道機関のドメインを検索し、見つけた記事のURLと金額を記録する。"""
+    urls = [u for u in press_urls_for(company, holder) if is_press_url(u)]
+    cited = dict(holder.get("press_cited") or {})
+    press = read_press(polite, urls, cited)
+    if search and outlets_with_money(press) < MIN_OUTLETS and official.search_allowed(holder, t) \
+            and (holder.get("press_searched") or "") <= (t - timedelta(hours=SCAN_EVERY_HOURS)).isoformat():
+        found, more = search_press(company, holder.get("title") or "", call)
+        official.count_search(holder, t)
+        holder["press_searched"] = t.isoformat()
+        if found:
+            cited.update({u: x[:600] for u, x in more.items() if u in found})
+            urls = list(dict.fromkeys(urls + found))
+            press = read_press(polite, urls, cited)
+    holder["press_urls"] = list(dict.fromkeys((holder.get("press_urls") or []) + [p["url"] for p in press] + urls))[-8:]
+    holder["press_cited"] = {u: x for u, x in cited.items() if u in holder["press_urls"]}
+    holder["press"] = [{k: p.get(k) for k in ("outlet", "url", "yen", "quote", "phrase", "who", "procedure")} for p in press][:6]
+    holder["press_money"] = any(p["yen"] for p in press)
+    holder["press_scanned"] = t.isoformat()
+    counts = [p["count"] for p in press if p.get("count")]
+    if counts:
+        holder["affected_count"] = max(counts + [holder.get("affected_count") or 0])
+    return press
+
+
+def scan_cases(polite, t: datetime | None = None, call=None) -> int:
+    """確認中の事案の報道を読み、金額・件数を記録する（検索の上限の調整と、確認待ちの条件に使う）。読んだ数を返す。
+    報道機関の検索は、最初の7日間だけ（検索の上限の範囲で）。"""
     t = t or now()
     store = load_json(official.spath(official.PENDING), {})
     n = 0
@@ -152,16 +240,10 @@ def scan_cases(polite, t: datetime | None = None) -> int:
             continue
         if (case.get("press_scanned") or "") > (t - timedelta(hours=SCAN_EVERY_HOURS)).isoformat():
             continue
-        urls = press_urls_for(case["company"], case)
-        if not urls:
+        young = t - datetime.fromisoformat(case.get("first_seen") or t.isoformat()) < timedelta(days=official.BOOST_DAYS)
+        if not young and not press_urls_for(case["company"], case):
             continue
-        press = read_press(polite, urls)
-        case["press_scanned"] = t.isoformat()
-        case["press"] = [{k: p[k] for k in ("outlet", "url", "yen", "quote", "who", "procedure")} for p in press][:4]
-        case["press_money"] = any(p["yen"] for p in press)
-        counts = [p["count"] for p in press if p.get("count")]
-        if counts:
-            case["affected_count"] = max(counts + [case.get("affected_count") or 0])
+        gather_press(polite, case, case["company"], t, search=young, call=call)
         n += 1
     if n:
         save_json(official.spath(official.PENDING), store)
@@ -222,22 +304,39 @@ def proposal_for_case(polite, case: dict, services: dict) -> dict | None:
     top = picked[0]
     return {"id": review_id("press", case["id"]), "type": "press", "incident_id": f"{sids[0]}-press-{case['id']}",
             "company": case["company"], "service_ids": sids, "official_url": url,
-            "proposal": {"amount_yen": amount, "amount_text": top.get("quote", "")[:120], "who": top.get("who", ""),
+            "proposal": {"amount_yen": amount, "amount_text": top.get("phrase") or f"{amount:,}円", "who": top.get("who", ""),
                          "procedure": top.get("procedure", ""), "deadline": None, "url_kind": kind, "domains": domains,
-                         "press": [{"outlet": p["outlet"], "url": p["url"]} for p in picked]}}
+                         "press": press_links(picked, press)}}
+
+
+def press_links(picked: list[dict], press: list[dict]) -> list[dict]:
+    """カードに載せる報道のリンク2件（金額を報じたものから。足りなければほかの報道で埋める）。"""
+    out = list(picked)
+    for p in press:
+        if len(out) >= 2:
+            break
+        if p["url"] not in {x["url"] for x in out}:
+            out.append(p)
+    return [{"outlet": p["outlet"], "url": p["url"]} for p in out[:2]]
+
+
+FIRST_RETRY = timedelta(hours=1)
 
 
 def money_open(inc: dict, t: datetime) -> bool:
-    """公式で見舞金ありだが金額がなく、自動の読み直しの予定がもう残っていない。"""
+    """公式で見舞金ありだが金額がない。最初の読み直し（1時間後）で読めなければ、残りの読み直しを待たずに運営者へ
+    （そのあと自動で読めたら、確認待ちは sync で取り消す）。"""
     rec = inc.get("record") or {}
     if not (rec.get("has_compensation") or rec.get("compensation_status") == "あり"):
         return False
     if isinstance(rec.get("amount_yen"), int) or rec.get("retracted") or rec.get("compensation_status") == "終了":
         return False
-    return not any(x > t.isoformat() for x in inc.get("money_retry") or [])
+    since = inc.get("money_since") or inc.get("fetched_at") or inc.get("last_check")
+    return not since or t - datetime.fromisoformat(since) >= FIRST_RETRY
 
 
-def proposal_for_incident(polite, inc: dict, services: dict, incidents: dict, *, test: bool = False) -> dict | None:
+def proposal_for_incident(polite, inc: dict, services: dict, incidents: dict, *, test: bool = False, t: datetime | None = None,
+                          call=None) -> dict | None:
     """amount：公式で見舞金ありと確認できたが、金額を読み取れなかった事案（test は動作の確かめ用）。"""
     from .run import company_of
     rec = inc.get("record") or {}
@@ -246,20 +345,26 @@ def proposal_for_incident(polite, inc: dict, services: dict, incidents: dict, *,
         return None
     sids = inc.get("service_ids") or [sid]
     company = company_of(inc, rec, services)
-    press = read_press(polite, press_urls_for(company))
+    press = gather_press(polite, inc, company, t or now(), call=call)
     amount, picked = press_amount(press)
-    picked = picked or [p for p in press if p["yen"]][:2] or press[:2]
+    if amount is None:                               # 公式で見舞金ありと確かめてある：1社の報道の額でも運営者に見せる
+        votes = Counter(v for p in press for v in set(p["yen"]))
+        amount = votes.most_common(1)[0][0] if votes else None
+        picked = sorted([p for p in press if p["yen"]], key=lambda p: amount not in p["yen"])[:2]
     if test and isinstance(rec.get("amount_yen"), int):
         amount = rec["amount_yen"]
     domains = domains_of(sids, services, company)
     url, kind = candidate_url(sid, services, domains, inc.get("url"))
     top = picked[0] if picked else {}
+    text = rec.get("amount_text") or ""
+    if isinstance(amount, int) and not re.search(r"[0-9]", nfkc(text)):
+        text = top["phrase"] if top.get("phrase") and amount in top.get("yen", []) else f"{text}{amount:,}円"
     return {"id": review_id("test" if test else "amount", inc["id"]), "type": "amount", "incident_id": inc["id"], "test": test,
             "company": company, "service_ids": sids, "official_url": url,
-            "proposal": {"amount_yen": amount, "amount_text": (rec.get("amount_text") or top.get("quote") or "")[:120],
+            "proposal": {"amount_yen": amount, "amount_text": text[:120],
                          "who": (rec.get("who_is_affected") or top.get("who") or "")[:200],
                          "procedure": procedure_of(rec) or top.get("procedure", ""), "deadline": rec.get("deadline"),
-                         "url_kind": kind, "domains": domains, "press": [{"outlet": p["outlet"], "url": p["url"]} for p in picked]}}
+                         "url_kind": kind, "domains": domains, "press": press_links(picked, press)}}
 
 
 def _worker(method: str, path: str, body: dict | None = None) -> dict:
@@ -297,7 +402,7 @@ def find_new(polite, services: dict, incidents: dict, t: datetime | None = None)
     for inc in incidents.values():
         if inc.get("review") or inc.get("review_rejected") or inc.get("status") not in ("tracking", "sent") or not money_open(inc, t):
             continue
-        p = proposal_for_incident(polite, inc, services, incidents)
+        p = proposal_for_incident(polite, inc, services, incidents, t=t)
         if p:
             put(p)
             inc.update(review=p["id"], review_at=t.isoformat())
@@ -307,20 +412,18 @@ def find_new(polite, services: dict, incidents: dict, t: datetime | None = None)
 
 # ---- 決まったものを送る・期限を見る ----
 
-def money_record(values: dict, edited: bool) -> dict:
-    """運営者が確かめた内容から、配信に使う項目。「合っている」のときは金額と公式URL（と期限）だけを使い、
-    報道の書き方（対象・手続き）は送らない。直したときは運営者が入れた内容を使う。"""
+def money_record(values: dict) -> dict:
+    """運営者が確かめた内容（カードに表示した、または LIFF で直した 金額・書き方・対象・手続き・期限・公式URL）を
+    まとめて配信に使う。カードに無い項目は入れない（空欄の項目は送らない）。"""
     yen = values.get("amount_yen")
+    proc = (values.get("procedure") or "").strip()
     rec = {"official_url": values["official_url"], "compensation_status": "あり", "has_compensation": True,
-           "amount_yen": yen, "amount_text": (values.get("amount_text") if edited else "") or f"{yen:,}円",
-           "deadline": values.get("deadline") or None, "verified_by": verify.METHOD_OPERATOR}
-    if edited:
-        proc = values.get("procedure") or ""
-        rec["application_required"] = False if re.search(r"不要|必要(は)?(ありません|ない)", proc) else (True if "必要" in proc or "申請" in proc else None)
-        if values.get("who"):
-            rec["eligibility"] = values["who"][:120]
-        if proc:
-            rec["user_action"] = proc[:120]
+           "amount_yen": yen, "amount_text": (values.get("amount_text") or "").strip()[:120] or f"{yen:,}円",
+           "deadline": values.get("deadline") or None, "verified_by": verify.METHOD_OPERATOR,
+           "application_required": (False if re.search(r"不要|必要(は)?(ありません|ない)", proc)
+                                    else (True if "必要" in proc or "申請" in proc else None)),
+           "eligibility": (values.get("who") or "").strip()[:120] or None,
+           "user_action": proc[:120] or None}
     return rec
 
 
@@ -347,16 +450,27 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
     sids = [s for s in r["service_ids"] if s in services]
     if not sids:
         return "canceled"
-    money = money_record(values, r["status"] == "edit")
+    money = money_record(values)
+    keep = {k: v for k, v in money.items() if v is not None}
+    card = keep                                       # 送るのはカードの項目だけ（公式ページから読んだほかの項目は足さない）
+    name = services[sids[0]]["name"]
+    free = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=False)
+    paid = templates.follow_up(r["company"], name, card, "compensation", t.date(), paid=True)
+    bad = templates.lint(free, paid)
+    if bad:
+        outbound.notify_operator(f"【みまチェ】{r['company']}：配信文に使えない言葉（{'・'.join(bad)}）が入るため送りませんでした。"
+                                 "この確認待ちは閉じました。review-send で作り直し、「金額を直す」で書き方を直してください。")
+        log_event("review_lint", review=r["id"], words=bad)
+        return "canceled"
     if r["type"] == "amount" and r.get("incident_id") in incidents:
         inc = incidents[r["incident_id"]]
-        inc["record"] = {**(inc.get("record") or {}), **money}
+        inc["record"] = {**(inc.get("record") or {}), **keep}
         inc.update(money_pending=False, money_retry=[])
     else:
         iid = r.get("incident_id") or f"{sids[0]}-press-{sha(r['id'])[:12]}"
         inc = incidents.get(iid) or {"id": iid, "service_id": sids[0], "published": t.date().isoformat(), "errors": 0}
         inc.update(url=values["official_url"], title=f"{r['company']}の見舞金・補償（運営者の確認）", status="tracking",
-                   record={**(inc.get("record") or {}), "service_id": sids[0], "company": r["company"], **money},
+                   record={**(inc.get("record") or {}), "service_id": sids[0], "company": r["company"], **keep},
                    service_ids=sids, last_check=t.isoformat(), verified_by=verify.METHOD_OPERATOR)
         incidents[iid] = inc
         _resolve_case(r, iid, t)
@@ -366,10 +480,6 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
     inc["operator_checked"] = {"at": t.isoformat(), "by": verify.METHOD_OPERATOR, "url": values["official_url"], "review": r["id"]}
     if inc.get("review_sent") == r["id"]:
         return "sent"                                  # 送ったあとで止まった：2回は送らない
-    company = run.company_of(inc, inc["record"], services)
-    name = services[inc["service_id"]]["name"]
-    free = templates.follow_up(company, name, inc["record"], "compensation", t.date(), paid=False)
-    paid = templates.follow_up(company, name, inc["record"], "compensation", t.date(), paid=True)
     run.deliver(inc, "followup_compensation", free, paid, inc["record"], review_pending=False, service_ids=sids)
     inc["review_sent"] = r["id"]
     log_event("review_sent", review=r["id"], incident=inc["id"], edited=r["status"] == "edit")

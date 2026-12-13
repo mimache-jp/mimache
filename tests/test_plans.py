@@ -105,5 +105,28 @@ class PagesUseTheDataTest(unittest.TestCase):
             self.assertIn('from "./plans.js"', (ROOT / "worker" / "src" / name).read_text(encoding="utf-8"), name)
 
 
+    def test_messages_match_the_table_and_terms(self):
+        """無料の人にも公表額を届け、有料との差は「すぐ届く・リマインド・受け取り手順の案内」。表と規約第3条と食い違わない。"""
+        from datetime import date
+        from pipeline import templates
+        rec = {"official_url": "https://www.example.co.jp/n/1", "has_compensation": True, "amount_yen": 3000, "amount_text": "3,000円分の電子マネー",
+               "application_required": True, "deadline": "2027-01-31", "steps": ["会員ページで申請する"], "application_url": "https://www.example.co.jp/apply"}
+        free = templates.follow_up("見本", "見本", rec, "compensation", date(2026, 12, 13), paid=False)
+        paid = templates.follow_up("見本", "見本", rec, "compensation", date(2026, 12, 13), paid=True)
+        for t in (free, paid):
+            self.assertIn("公表額（1人あたり・会社の発表）：3,000円分の電子マネー", t)
+            self.assertEqual(t.count("【"), 1, t)                           # 見出しは1つ
+            self.assertEqual(templates.lint(t), [])
+        self.assertIn("公表額つき", ROW["followup"]["free"])
+        self.assertEqual(ROW["guide"]["free"], "なし")
+        for w in ("手続き（会社の案内の要約）", "申請ページ"):                    # 受け取り手順の案内は有料だけ
+            self.assertNotIn(w, free)
+            self.assertIn(w, paid)
+        self.assertIn("みまもりプラン", free)
+        terms = (ROOT / "tools" / "legal" / "terms.md").read_text(encoding="utf-8")
+        art3 = terms.split("### 第3条")[1].split("### 第4条")[0]
+        self.assertNotIn("金額", art3)                                       # 規約は無料版の金額の表示を制限していない
+        self.assertNotIn("見舞金", art3)
+
 if __name__ == "__main__":
     unittest.main()

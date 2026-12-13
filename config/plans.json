@@ -8,7 +8,7 @@
   {"key": "flash", "label": "漏えいの速報", "free": "月1件まで", "paid": "すべて"},
   {"key": "timing", "label": "届くタイミング", "free": "毎日19時にまとめて", "paid": "公式発表を確認したらすぐ"},
   {"key": "reminder", "label": "期限のリマインド", "free": "3日前", "paid": "7日前と前日"},
-  {"key": "followup", "label": "続報（補償の決定・変更など）", "free": "見舞金・補償の決定と訂正だけ", "paid": "すべて"},
+  {"key": "followup", "label": "続報（補償の決定・変更など）", "free": "見舞金・補償の決定（公表額つき）と訂正", "paid": "すべて"},
   {"key": "guide", "label": "受け取り手順の案内", "free": "なし", "paid": "あり"},
   {"key": "age", "label": "対象年齢", "free": "16歳以上", "paid": "18歳以上"}
  ],

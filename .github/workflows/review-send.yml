@@ -24,6 +24,7 @@ jobs:
     env:
       DRY_RUN: ${{ vars.DRY_RUN || '1' }}
       DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # 報道機関の検索（月の上限の範囲で）
       TEST_IDS: ${{ inputs.test }}
       REAL_IDS: ${{ inputs.real }}
     steps:

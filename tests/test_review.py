@@ -62,24 +62,68 @@ class CandidateTest(Base):
 
     def test_one_outlet_is_not_enough(self):
         self.case([NHK, BLOG])
-        review.scan_cases(pages(), T)
+        with mock.patch.object(review, "search_press", return_value=([], {})) as s:
+            review.scan_cases(pages(), T)
+        s.assert_called_once()                                                        # 2社に満たない：報道を検索する
         with mock.patch.object(review, "put") as put:
             self.assertEqual(review.find_new(pages(), SERVICES, {}, T), [])
             put.assert_not_called()
 
-    def test_official_comp_without_amount_after_retries(self):
+    def test_official_comp_without_amount_goes_to_operator_after_first_reread(self):
         inc = {"id": "shop-1", "service_id": "shop", "url": "https://www.sample-shop.co.jp/news/1", "status": "tracking",
                "record": {"has_compensation": True, "compensation_status": "あり", "amount_yen": None, "amount_text": "現金"},
-               "money_retry": [(T + timedelta(hours=2)).isoformat()]}
-        with mock.patch.object(review, "put") as put:
-            self.assertEqual(review.find_new(pages(), SERVICES, {"shop-1": inc}, T), [])      # 読み直しの予定が残っている
-            inc["money_retry"] = []
-            self.assertEqual(len(review.find_new(pages(), SERVICES, {"shop-1": inc}, T)), 1)
+               "money_since": T.isoformat(), "money_retry": [(T + timedelta(hours=h)).isoformat() for h in (1, 2, 6)]}
+        with mock.patch.object(review, "put") as put, mock.patch.object(review, "search_press", return_value=([], {})):
+            self.assertEqual(review.find_new(pages(), SERVICES, {"shop-1": inc}, T + timedelta(minutes=59)), [])   # 最初の読み直しの前
+            self.assertEqual(len(review.find_new(pages(), SERVICES, {"shop-1": inc}, T + timedelta(hours=1))), 1)  # 残りの読み直しを待たない
         p = put.call_args[0][0]
         self.assertEqual((p["type"], p["official_url"], p["proposal"]["url_kind"]), ("amount", inc["url"], "notice"))
+        self.assertEqual((p["proposal"]["amount_yen"], p["proposal"]["press"]), (None, []))       # 報道が0件でも届ける
+
+    def test_lead_articles_and_searched_press_are_recorded(self):
+        blocked = "https://www.security-next.com/180000"
+        inc = {"id": "shop-1", "service_id": "shop", "url": "https://www.sample-shop.co.jp/news/1", "status": "tracking",
+               "record": {"has_compensation": True, "compensation_status": "あり", "amount_yen": None, "amount_text": "現金"},
+               "money_since": T.isoformat(), "press_urls": [NHK, BLOG]}
+        cited = {blocked: "サンプル通販は、対象の会員に、おわびとして500円分のQUOカードを送付する。"}
+        with mock.patch.object(review, "search_press", return_value=([blocked], cited)) as s:
+            p = review.proposal_for_incident(pages(), inc, SERVICES, {"shop-1": inc}, t=T + timedelta(hours=1))
+        s.assert_called_once()                                                        # NHK の1社だけ：報道を検索
+        self.assertEqual(p["proposal"]["amount_yen"], 500)
+        self.assertEqual(p["proposal"]["amount_text"], "500円分のQUOカード")
+        self.assertEqual([x["outlet"] for x in p["proposal"]["press"]], ["NHK", "Security NEXT"])   # 読めないページは検索の引用で
+        self.assertIn(blocked, inc["press_urls"])
+        self.assertEqual(sorted(x["outlet"] for x in inc["press"]), ["NHK", "Security NEXT"])
+        self.assertEqual(sum(inc["searches"].values()), 1)                            # 検索の回数に数える
+
+    def test_new_outlets(self):
+        self.assertEqual(review.outlet_of("https://scan.netsecurity.ne.jp/article/2026/12/01/1.html"), "ScanNetSecurity")
+        self.assertEqual(review.outlet_of("https://internet.watch.impress.co.jp/docs/news/1.html"), "Impress（INTERNET Watch など）")
+        self.assertEqual(review.outlet_of("https://www.nikkei.com/article/1/"), "日本経済新聞")
+        self.assertEqual(review.amount_phrase("おわびとして1,000円相当のポイントを付与する", 1000), "1,000円相当のポイント")
 
 
 class SyncTest(Base):
+    def test_items_not_on_the_card_are_not_sent(self):
+        inc = {"id": "shop-1", "service_id": "shop", "url": "https://www.sample-shop.co.jp/news/1", "status": "tracking",
+               "record": {"has_compensation": True, "compensation_status": "あり", "amount_yen": None, "official_url": "https://www.sample-shop.co.jp/news/1",
+                          "steps": ["会員ページで申請する"], "application_url": "https://www.sample-shop.co.jp/apply"}}
+        r = self.row("ok", type="amount", incident_id="shop-1", values={"amount_yen": 500, "official_url": "https://www.sample-shop.co.jp/news/1"})
+        _, sent = self.run_sync([r], {"shop-1": inc})
+        (args, kw), = sent
+        self.assertNotIn("会員ページで申請する", args[3])
+        self.assertNotIn("/apply", args[3])
+        self.assertEqual(inc["record"]["amount_yen"], 500)
+        self.assertEqual(inc["record"]["steps"], ["会員ページで申請する"])                # 記録は残す（送らないだけ）
+
+    def test_banned_words_are_not_sent(self):
+        r = self.row("ok", values={"amount_yen": 500, "official_url": "https://www.sample-shop.co.jp/news/", "amount_text": "必ずもらえる500円"})
+        with mock.patch.object(review.outbound, "notify_operator") as note:
+            calls, sent = self.run_sync([r], {})
+        self.assertEqual(sent, [])
+        note.assert_called_once()
+        self.assertEqual(calls[-1][2]["status"], "canceled")
+
     def row(self, status, **kw):
         r = {"id": "rv-1", "type": "press", "incident_id": "shop-press-x", "company": "サンプル通販", "service_ids": ["shop"],
              "status": status, "test": 0, "created_at": T.isoformat(), "notified_at": T.isoformat(), "notify_count": 1, "interim_at": None,
@@ -104,7 +148,7 @@ class SyncTest(Base):
         next(iter(store.values()))["review"] = "rv-1"
         common.save_json(official.spath(official.PENDING), store)
 
-    def test_ok_sends_amount_only_and_records_operator(self):
+    def test_ok_sends_everything_on_the_card_and_records_operator(self):
         self.pending_with_review()
         incidents = {}
         calls, sent = self.run_sync([self.row("ok")], incidents)
@@ -112,9 +156,13 @@ class SyncTest(Base):
         self.assertEqual(kw["kind"], "followup_compensation")
         self.assertIs(kw["review_pending"], False)
         rec = kw["record"]
-        self.assertEqual((rec["amount_yen"], rec["amount_text"], rec["verified_by"]), (500, "500円", verify.METHOD_OPERATOR))
-        self.assertNotIn("eligibility", rec)                                       # 「合っている」では報道の書き方を送らない
-        self.assertIn("500円", args[3])                                             # 有料の文に金額
+        self.assertEqual((rec["amount_yen"], rec["amount_text"], rec["verified_by"]), (500, "報道の文", verify.METHOD_OPERATOR))
+        self.assertEqual((rec["eligibility"], rec["user_action"], rec["application_required"]), ("報道の対象の文", "申請は不要という", False))
+        free, paid = args[2], args[3]
+        for text in (free, paid):
+            self.assertIn("公表額（1人あたり・会社の発表）：報道の文", text)                # 無料の人にも公表額
+        self.assertIn("報道の対象の文", paid)                                          # カードの対象・手続きも送る
+        self.assertNotIn("報道の対象の文", free)                                       # 無料は公表額・期限・公式URL
         self.assertIn(("POST", "/api/reviews/done", {"id": "rv-1", "status": "sent", "incident_id": "shop-press-x"}), calls)
         inc = incidents["shop-press-x"]
         self.assertEqual(inc["operator_checked"]["by"], verify.METHOD_OPERATOR)

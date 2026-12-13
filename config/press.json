@@ -1,5 +1,5 @@
 {
- "note": "「主要な報道機関」（運営者の確認待ちにする条件：金額を報じた報道機関が2社以上）。同じ配信元の転載（記事に（共同）（時事）とある、など）は配信元の1社と数える。ドメインは長いものから照合する",
+ "note": "報道機関の一覧（Security NEXT・ScanNetSecurity などの専門の報道も含む）。「主要な報道機関」（運営者の確認待ちにする条件：金額を報じた報道機関が2社以上）。同じ配信元の転載（記事に（共同）（時事）とある、など）は配信元の1社と数える。ドメインは長いものから照合する",
  "outlets": [
   {"name": "NHK", "domains": ["nhk.or.jp"]},
   {"name": "朝日新聞", "domains": ["asahi.com"]},
@@ -16,8 +16,10 @@
   {"name": "フジテレビ", "domains": ["fnn.jp", "fujitv.co.jp"]},
   {"name": "テレビ東京", "domains": ["tv-tokyo.co.jp"]},
   {"name": "ITmedia", "domains": ["itmedia.co.jp"]},
-  {"name": "Impress Watch", "domains": ["impress.co.jp"]},
-  {"name": "日経クロステック", "domains": ["xtech.nikkei.com"]}
+  {"name": "Impress（INTERNET Watch など）", "domains": ["impress.co.jp"]},
+  {"name": "日経クロステック", "domains": ["xtech.nikkei.com"]},
+  {"name": "Security NEXT", "domains": ["security-next.com"]},
+  {"name": "ScanNetSecurity", "domains": ["scan.netsecurity.ne.jp"]}
  ],
  "syndication": [
   {"name": "共同通信", "marks": ["（共同）", "(共同)", "共同通信"]},

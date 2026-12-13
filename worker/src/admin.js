@@ -366,7 +366,7 @@ ${tile("自動で追加した会社", `${num(t.auto_added)}社`, `これまで�
 <div class="scroll"><table class="cohort"><tr><th>内容</th><th>いつから</th><th>直った日時</th><th>通知</th></tr>${rows([...t.stops.active.map((s) => ({ ...s, resolved_at: "（止まっています）" })), ...t.stops.history], (r) => `<tr><td>${esc(r.label)}</td><td>${esc(String(r.since).slice(0, 16))}</td><td>${esc(String(r.resolved_at).slice(0, 16))}</td><td>${num(r.notices)}</td></tr>`)}</table></div>
 <div class="tiles">${tile("AI 費用の内訳（ドル）", Object.entries({ 判定: t.ai.breakdown.judge, 探す: t.ai.breakdown.find, 読む: t.ai.breakdown.read, 確かめ: t.ai.breakdown.check, 検索: t.ai.breakdown.search }).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("・"), "判定＝見出しの仕分けと変化の判断（haiku）、読む＝sonnet、確かめ＝お金の2回目（haiku）")}
 ${tile("公式ページの見つけ方（今月）", `ルール ${num(t.found.rule)}・haiku ${num(t.found.haiku)}・検索 ${num(t.found.search)}・なし ${num(t.found.none)}`, "48時間で見つからなかったものは利用者に出さない")}
-${tile("金額・手続きを確認中", `${num(t.pending)}件`, "自動で読み直し中（30分・2時間・6時間後とページの変化時）")}
+${tile("金額・手続きを確認中", `${num(t.pending)}件`, "自動で読み直し中（1時間・2時間・6時間後とページの変化時。1時間で読めなければ運営者の確認待ち）")}
 ${t.reviews ? tile("運営者の確認待ち", `${num(t.reviews.open)}件`, `押すまでの時間（中央値）${t.reviews.median_min === null ? "—" : `${num(t.reviews.median_min)}分`}・最長 ${t.reviews.max_min === null ? "—" : `${num(t.reviews.max_min)}分`}（直近90日 ${num(t.reviews.decided)}件）・24時間で金額なしの案内 ${num(t.reviews.interim)}件`) : ""}
 ${tile("見張り候補（一覧にない入力）", `${num(t.candidates.open)}件`, `入力の合計 ${num(t.candidates.inputs)}回`)}
 ${tile("発表 → 気づくまで（中央値）", t.speed.noticed === null ? "—" : `${Math.round(t.speed.noticed)}分`, `気づく → 送るまで ${t.speed.sent === null ? "—" : `${Math.round(t.speed.sent)}分`}（直近${num(t.speed.n)}件）`)}

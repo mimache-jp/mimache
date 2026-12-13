@@ -19,22 +19,39 @@ def days_left(deadline: str | None, today: date) -> int | None:
     return (date.fromisoformat(deadline) - today).days
 
 
-def free_alert(service_name: str, rec: dict, today: date) -> str:
-    """無料・有料共通の速報（中身は公式発表へ）。"""
-    lines = [f"【速報】{service_name}で見舞金の発表がありました。",
-             f"公式発表：{rec['official_url']}"]
+FREE_TEASER = "受け取り手順の案内と、期限7日前・前日のリマインドは、みまもりプランでお届けしています（無料版は毎日19時にまとめてお届け）。"
+
+
+def public_amount(rec: dict) -> str | None:
+    """会社が公表した1人あたりの額（公表額）。"""
+    if rec.get("amount_text"):
+        return rec["amount_text"][:80]
+    if isinstance(rec.get("amount_yen"), int):
+        return f"{rec['amount_yen']:,}円"
+    return None
+
+
+def free_alert(service_name: str, rec: dict, today: date, title: str | None = None) -> str:
+    """無料版の見舞金・補償のお知らせ：公表額・期限・公式発表（受け取り手順の案内は、みまもりプラン）。見出しは1つ。"""
+    lines = [title or f"【見舞金・補償の発表】{service_name}"]
+    amt = public_amount(rec)
+    if amt:
+        lines.append(f"公表額（1人あたり・会社の発表）：{amt}")
     left = days_left(rec.get("deadline"), today)
-    teaser = "金額・条件・手順をまとめた受け取りガイドは、みまもりプランでお届けしています。"
-    if left is not None and left >= 0:
-        teaser = f"期限まであと{left}日です。" + teaser
-    lines.append(teaser)
+    if rec.get("deadline"):
+        lines.append(f"期限：{rec['deadline']}" + (f"（あと{left}日）" if left is not None and left >= 0 else ""))
+    lines.append(f"対象かどうかや受け取り方は、公式発表でご確認ください。{NOT_GUARANTEED}")
+    lines.append(f"公式発表：{rec['official_url']}")
+    lines.append(FREE_TEASER)
     return "\n".join(lines)
 
 
-def paid_guide(service_name: str, rec: dict, today: date) -> str:
-    lines = [f"【受け取りガイド】{service_name}の見舞金"]
-    if rec.get("amount_text"):
-        lines.append(f"内容：{rec['amount_text']}")
+def paid_guide(service_name: str, rec: dict, today: date, title: str | None = None) -> str:
+    """みまもりプランの見舞金・補償のお知らせ（受け取りガイドつき）。見出しは1つ（title）。"""
+    lines = [title or f"【受け取りガイド】{service_name}の見舞金"]
+    amt = public_amount(rec)
+    if amt:
+        lines.append(f"公表額（1人あたり・会社の発表）：{amt}")
     for key, label in (("payout_method", "受け取り方"), ("payout_schedule", "予定の時期"),
                        ("user_action", "利用者がすること"), ("notify_method", "会社からの連絡")):
         if rec.get(key):
@@ -274,7 +291,7 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
     if condition == "confirmed":
         head = f"【続報】{service_name}：公式ページの見舞金・補償の内容を確認できました。"
         if rec.get("has_compensation"):
-            return head + "\n" + (paid_guide(service_name, rec, today) if paid else free_alert(service_name, rec, today))
+            return (paid_guide if paid else free_alert)(service_name, rec, today, title=head)
         return "\n".join([head, f"公式発表の内容：見舞金・補償は「{rec.get('compensation_status')}」です。", f"公式発表：{rec['official_url']}"])
     if condition == "retraction":
         return (f"【訂正】{service_name}：以前お知らせした発表について、{company}が訂正（撤回）を発表しました。\n"
@@ -282,8 +299,9 @@ def follow_up(company: str, service_name: str, rec: dict, condition: str, today:
     head = f"【続報】{service_name}：{FOLLOW_UP_TITLES[condition]}がありました。"
     if condition in ("compensation", "application") and rec.get("has_compensation"):
         if rec.get("application_required") is False:
-            return "\n".join([head, no_application(company), f"公式発表：{rec['official_url']}"])
-        return head + "\n" + (paid_guide(service_name, rec, today) if paid else free_alert(service_name, rec, today))
+            amt = public_amount(rec)
+            return "\n".join([head] + ([f"公表額（1人あたり・会社の発表）：{amt}"] if amt else []) + [no_application(company), f"公式発表：{rec['official_url']}"])
+        return (paid_guide if paid else free_alert)(service_name, rec, today, title=head)
     lines = [head]
     if condition == "scam" and rec.get("scam_warning"):
         lines.append(f"公式発表の呼びかけ：{rec['scam_warning'][:100]}")

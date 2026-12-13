@@ -690,7 +690,8 @@ def make_incident(r: dict, case: dict, services: dict, incidents: dict, t: datet
     incidents[iid] = {"id": iid, "service_id": sid, "url": r["url"], "title": r.get("title") or case.get("title") or "",
                       "published": t.date().isoformat(), "status": "pending", "attempt": 0, "errors": 0,
                       "noticed_at": case.get("first_seen") or t.isoformat(), "verified_by": r["method"],
-                      "evidence_quotes": (r.get("cited") or [])[:5], "lead_id": case.get("lead_id")}
+                      "evidence_quotes": (r.get("cited") or [])[:5], "lead_id": case.get("lead_id"),
+                      "press_urls": list(case.get("press_urls") or [])[-8:], "press": case.get("press") or []}
     if r["method"] != verify.METHOD_DIRECT:
         incidents[iid]["evidence_text"] = r["text"]
     no = report_no(r.get("title") or "")

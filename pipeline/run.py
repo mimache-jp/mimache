@@ -28,7 +28,7 @@ MAX_LINES = 400
 # 追跡中のページで増えた文にこの言葉がなければ AI を使わない（next-batch.md 追加 D の3）
 MONEY_WORDS = ["見舞金", "補償", "お詫び", "おわび", "ポイント", "円", "申請", "期限", "対象"]
 # 確認できなかったお金に関わる項目を読み直す時刻（D の4。ほかにページが変わったときも読み直す）
-MONEY_RETRY = [timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6)]
+MONEY_RETRY = [timedelta(hours=1), timedelta(hours=2), timedelta(hours=6)]   # 1時間後に読めなければ運営者の確認待ちにする（review.money_open）
 _polite: Polite | None = None
 
 
@@ -87,6 +87,7 @@ def rule_record(inc: dict) -> dict:
 
 def schedule_money_retry(inc: dict, t: datetime) -> None:
     inc["money_pending"] = True
+    inc.setdefault("money_since", t.isoformat())
     inc["money_retry"] = [(t + d).isoformat() for d in MONEY_RETRY]
 
 
@@ -380,6 +381,7 @@ def recheck_money(inc: dict, services: dict, t: datetime, text: str | None = Non
     old = inc.get("record") or {}
     new = keep_operator_money(inc, d["record"])
     inc.update(record=new, money_pending=False, money_retry=[])
+    inc.pop("money_since", None)
     log_event("money_confirmed", incident=inc["id"])
     if new.get("compensation_status") in ("あり", "なし", "検討中") and (inc.get("sent_kinds") or inc.get("imported")):
         send_follow_up(inc, new, services, "confirmed")

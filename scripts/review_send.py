@@ -32,19 +32,29 @@ def main() -> int:
                 print(f"× {iid}：事案がない")
                 continue
             if not test and not review.money_open(inc, t):
-                print(f"× {iid}：条件に当たらない（金額が読めている・見舞金なし・読み直しの予定が残っている）")
+                print(f"× {iid}：条件に当たらない（金額が読めている・見舞金なし・最初の読み直し（1時間後）の前）")
                 continue
-            prop = review.proposal_for_incident(p, inc, services, incidents, test=test)
+            prop = review.proposal_for_incident(p, inc, services, incidents, test=test, t=t)
             if not prop:
                 print(f"× {iid}：登録できる会社ではない")
                 continue
             res = review.put(prop)
+            if res.get("exists"):
+                # 送り直し：前の確認待ちを取り消し（ボタンも使えなくなる）、新しい id で知らせる
+                old = prop["id"]
+                review._worker("POST", "/api/reviews/done", {"id": old, "status": "canceled"})
+                prop["id"] = review.review_id("test" if test else "amount", f"{iid}:{t.isoformat()}")
+                res = review.put(prop)
+                print(f"   前の確認待ち {old} を取り消して送り直し")
             if not test:
                 inc.update(review=prop["id"], review_at=t.isoformat())
             v = prop["proposal"]
             print(f"○ {iid}（{'試し' if test else '本物'}）→ {prop['id']}：{res}")
             print(f"   会社 {prop['company']}・金額 {v['amount_yen']}・書き方 {v['amount_text']}・対象 {v['who'][:40]}・手続き {v['procedure']}")
             print(f"   公式URL（{v['url_kind']}）{prop['official_url']}・報道 {[x['outlet'] + ' ' + x['url'] for x in v['press']]}")
+            for x in inc.get("press") or []:
+                print(f"   読んだ報道：{x['outlet']} {x['url']} 金額 {x['yen']} 書き方 {x.get('phrase')}")
+            print(f"   記録した報道のURL {len(inc.get('press_urls') or [])}件・報道の検索 {inc.get('searches')}")
     save_json(common.STATE / "incidents.json", incidents)
     return 0
 

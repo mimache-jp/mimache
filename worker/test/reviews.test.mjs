@@ -36,7 +36,7 @@ test("作ると運営者にだけ Flex（ボタン3つ・候補URL・報道2件�
   assert.deepEqual(flex.contents.footer.contents.map((b) => b.action.label), ["合っている・送る", "金額を直す", "違う・送らない"]);
   assert.match(dataOf(flex, "金額を直す").uri, /^https:\/\/liff\.line\.me\/[^/]+\/review\.html\?t=/);
   const body = JSON.stringify(flex.contents.body);
-  for (const s of ["サンプル通販", "500円", "https://www.sample-shop.co.jp/news/", "NHK", "朝日新聞", "公式ドメインのお知らせ一覧"]) assert.ok(body.includes(s), s);
+  for (const s of ["サンプル通販", "500円", "おわびとして500円分", "対象の会員", "申請は不要という", "https://www.sample-shop.co.jp/news/", "NHK", "朝日新聞", "公式ドメインのお知らせ一覧", "そのまま送ります"]) assert.ok(body.includes(s), s);
   assert.equal((await create(env)).exists, true);
   assert.equal(pushes(sent).length, 1);
 });
