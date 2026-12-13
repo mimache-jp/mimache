@@ -37,8 +37,8 @@ class FakeClock:
 class ServicesDataTest(unittest.TestCase):
     """data/services.json の巡回先の形。"""
 
-    def test_105_services_and_every_url_is_official_https(self):
-        self.assertEqual(len(SERVICES), 105)   # 37社＋2026-12-13 に確かめて足した68社
+    def test_109_services_and_every_url_is_official_https(self):
+        self.assertEqual(len(SERVICES), 109)   # 37社＋2026-12-13 に確かめて足した68社＋運営者が公式ドメインを確かめた4社
         for sid, s in SERVICES.items():
             urls = s["rss"] + s["news_pages"]
             self.assertEqual(len(urls), len(set(urls)), sid)
