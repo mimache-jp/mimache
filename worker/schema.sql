@@ -418,3 +418,11 @@ CREATE TABLE IF NOT EXISTS sns_posts (
   day TEXT,                               -- 投稿した日（JST）
   UNIQUE (kind, ref)
 );
+
+-- 外部サービスのトークン（X の OAuth 2.0 のリフレッシュトークンなど。worker/src/xauth.js）。利用者のデータとは別の表。
+-- 値は AES-GCM で暗号化して置く（鍵は Worker の秘密から作る。D1 にもリポジトリにも置かない）
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  name TEXT PRIMARY KEY,                  -- x_refresh（リフレッシュトークン）/ x_pending（許可の途中の state と PKCE。10分・1回だけ）
+  sealed TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

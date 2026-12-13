@@ -29,7 +29,6 @@ from . import outbound, templates
 from .common import CONFIG, ROOT, UA, env, http_post_json, load_json, worker_url
 
 TIPS_PATH = ROOT / "data" / "sns_tips.json"
-X_URL = "https://api.x.com/2/tweets"
 THREADS = "https://graph.threads.net/v1.0"
 
 
@@ -38,17 +37,17 @@ def features() -> dict:
     return {"x": f.get("sns_x", True) is not False, "threads": f.get("sns_threads", True) is not False}
 
 
-def x_keys() -> dict:
-    # 貼り付けたときの前後の空白・改行で署名がずれないように取り除く
-    return {k: (env(n) or "").strip() for k, n in (("ck", "X_API_KEY"), ("cs", "X_API_SECRET"), ("at", "X_ACCESS_TOKEN"), ("as", "X_ACCESS_SECRET"))}
+def x_client_id() -> str:
+    return str((CONFIG.get("sns") or {}).get("x_client_id") or "")
 
 
 def live(platform: str) -> bool:
-    """本当に投稿してよいか：鍵がそろっていて、DRY_RUN が "0"（サービスを公開した）とき。"""
+    """本当に投稿してよいか：鍵（X は Client ID）がそろっていて、DRY_RUN が "0"（サービスを公開した）とき。"""
     if outbound.dry_run():
         return False
     if platform == "x":
-        return all(x_keys().values())
+        # X は OAuth 2.0。トークンは Worker が暗号化して持ち、投稿も Worker が行う（Client ID があれば Worker に頼む）
+        return bool(x_client_id())
     return bool(env("THREADS_ACCESS_TOKEN") and env("THREADS_USER_ID"))
 
 
@@ -82,14 +81,18 @@ def _send(req: urllib.request.Request) -> dict:
 
 
 def post_x(text: str) -> str:
+    """X への投稿は Worker（/api/sns/x-post）が OAuth 2.0 で行う。アクセストークンは Worker の外に出さない。
+    http_post_json は 5xx で自動でやり直すので使わない（やり直しは post_once_retry の1回だけ）。"""
     if "http" in text:
         raise PostError("X に URL", retry=False)
-    keys = x_keys()
-    req = urllib.request.Request(X_URL, data=json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"), method="POST",
-                                 headers={"Content-Type": "application/json", "User-Agent": UA,
-                                          "Authorization": outbound._oauth1_header("POST", X_URL, keys)})
+    req = urllib.request.Request(worker_url() + "/api/sns/x-post", data=json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": UA, "Authorization": f"Bearer {env('DELIVER_TOKEN')}"})
     out = _send(req)
-    return str((out.get("data") or {}).get("id") or "")
+    if out.get("id"):
+        return str(out["id"])
+    if out.get("error") == "reauth":
+        raise PostError("X の再許可が必要", retry=False)
+    raise PostError(f"{out.get('error') or 'X'} HTTP {out.get('status', '')}".strip(), retry=bool(out.get("retry")))
 
 
 def post_threads(text: str) -> str:
@@ -281,19 +284,25 @@ def _write_secret(path: Path, value: str) -> None:
 
 
 def check(out_dir: str) -> bool:
-    """X：認証の確認（GET /2/users/me）。スレッズ：/me でユーザーIDを取る・投稿の上限を読む・トークンを延長して長期かを確かめる。
+    """X：Worker がリフレッシュトークンでアクセストークンを取り直し、/2/users/me を読むだけ（投稿しない）。スレッズ：/me でユーザーIDを取る・投稿の上限を読む・トークンを延長して長期かを確かめる。
     out_dir に threads-user-id と threads-token（延長・交換できたとき）を書く。GitHub Secrets への保存はワークフロー。"""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     ok = True
-    if all(x_keys().values()):
-        url = "https://api.x.com/2/users/me"
-        code, body = _get(url, {"Authorization": outbound._oauth1_header("GET", url, x_keys())})
-        print(f"X：認証 {'OK' if code == 200 else 'NG'}（HTTP {code}）" + ("" if code == 200 else f"：{_err(body)}"))
-        ok = ok and code == 200
-    else:
-        print("X：鍵が4つそろっていません")
+    if not x_client_id():
+        print("X：config/public.json の sns.x_client_id がまだ入っていません")
         ok = False
+    else:
+        try:
+            r = _worker_get("/api/sns/x-check")
+        except Exception as e:
+            r = {"ok": False, "error": type(e).__name__}
+        if r.get("ok"):
+            print("X：認証 OK（OAuth 2.0）")
+        else:
+            why = {"reauth": "許可がまだか、取り直せません。LINE で「X許可」と送って許可してください"}.get(r.get("error"), r.get("error") or "")
+            print(f"X：認証 NG（HTTP {r.get('status', '')}）：{why}")
+            ok = False
     token = env("THREADS_ACCESS_TOKEN")
     if not token:
         print("スレッズ：トークンがありません")

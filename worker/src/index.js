@@ -24,6 +24,7 @@ import { getState, heartbeat, putArchive, putState, serveArchive } from "./pipel
 import { getStops, postStops } from "./stops.js";
 import { openCount, postSns, snsSource } from "./sns.js";
 import { queueSns, snsAlertRoute, snsPlan, snsResult } from "./snspost.js";
+import { xAuthorize, xCallback, xCheck, xPost } from "./xauth.js";
 import { candidateResult, candidatesList } from "./candidates.js";
 import { doneReview, listReviews, putReview, reviewEdit } from "./reviews.js";
 import { countingDB, flushUsage } from "./usage.js";
@@ -43,6 +44,8 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/config.json") return configJson();
   if (req.method === "GET" && p === "/plans.json") return plansJson();
   if (req.method === "GET" && p === "/health") return health(env);
+  if (req.method === "GET" && p === "/x/authorize") return xAuthorize(req, env);   // 運営者だけ（署名つき・10分）
+  if (req.method === "GET" && p === "/x/callback") return xCallback(req, env);
   if (req.method === "GET" && (p === "/admin" || p.startsWith("/admin/"))) return admin(req, env);
   if (req.method === "POST" && p === "/admin/affiliate/paid") return adminPost(req, env);
   if (req.method === "POST" && p === "/line/webhook") return lineWebhook(req, env, ctx);
@@ -86,6 +89,8 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/api/sns/plan") return snsPlan(env);
   if (req.method === "POST" && p === "/api/sns/result") return snsResult(req, env);
   if (req.method === "POST" && p === "/api/sns/alert") return snsAlertRoute(req, env);
+  if (req.method === "POST" && p === "/api/sns/x-post") return xPost(req, env);
+  if (req.method === "GET" && p === "/api/sns/x-check") return xCheck(env);
   if (req.method === "GET" && p === "/api/candidates") return candidatesList(env);
   if (req.method === "POST" && p === "/api/candidates") return candidateResult(req, env);
   if (req.method === "GET" && p === "/api/stats") return stats(env);

@@ -1,6 +1,6 @@
 name: sns-post
 # SNS（X・スレッズ）への自動投稿（pipeline/sns_post.py）。1時間ごとに、Worker が決めた「いま投稿するもの」を投稿する。
-# 鍵（X_API_KEY・X_API_SECRET・X_ACCESS_TOKEN・X_ACCESS_SECRET・THREADS_ACCESS_TOKEN・THREADS_USER_ID）がそろい、
+# 鍵（X は Worker が持つ OAuth 2.0 のトークン（LINE で「X許可」）、スレッズは THREADS_ACCESS_TOKEN・THREADS_USER_ID）がそろい、
 # DRY_RUN が "0" のときだけ本当に投稿する。それまでは試運転：投稿する予定の文面を運営者の LINE に送る（ログには文面を出さない）。
 # 月曜の朝（JST 4時台）に、スレッズの鍵（60日で切れる）を延長して GitHub Secrets に入れ直す（GH_DISPATCH_TOKEN を使う）。
 on:
@@ -26,10 +26,6 @@ jobs:
     env:
       DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
       DRY_RUN: ${{ vars.DRY_RUN || '1' }}
-      X_API_KEY: ${{ secrets.X_API_KEY }}
-      X_API_SECRET: ${{ secrets.X_API_SECRET }}
-      X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
-      X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
       THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
       THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
       THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}

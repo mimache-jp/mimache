@@ -1,5 +1,6 @@
 """SNS（X・スレッズ）の自動投稿：ひな形・文例60件・試運転・スイッチ・上限・1回だけのやり直し。"""
 import json
+import os
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -81,7 +82,8 @@ class TemplatesTest(unittest.TestCase):
 
 PLAN = {"queue": [{"kind": "leak", "ref": "i1", "texts": {"x": "【漏えいの公式発表】テスト", "threads": "【漏えいの公式発表】テスト\n公式発表：https://a.co.jp"}}],
         "tip_due": True, "tip_ref": "2026-12-13", "tip_index": 0, "weekly_due": False, "x_month": 0, "x_limit": 90}
-KEYS = {"X_API_KEY": "k", "X_API_SECRET": "s", "X_ACCESS_TOKEN": "t", "X_ACCESS_SECRET": "a", "THREADS_ACCESS_TOKEN": "th", "THREADS_USER_ID": "1"}
+# X は OAuth 2.0（Worker が投稿）。テストでは Client ID があるかを環境の印で切り替える
+KEYS = {"TEST_X_CLIENT_ID": "cid", "THREADS_ACCESS_TOKEN": "th", "THREADS_USER_ID": "1"}
 
 
 class RunTest(unittest.TestCase):
@@ -90,6 +92,7 @@ class RunTest(unittest.TestCase):
         with mock.patch.dict("os.environ", env, clear=True), \
              mock.patch.object(sns_post, "_worker_post", lambda path, body: posted.append(body) or {}), \
              mock.patch.object(sns_post, "features", lambda: feats or {"x": True, "threads": True}), \
+             mock.patch.object(sns_post, "x_client_id", lambda: os.environ.get("TEST_X_CLIENT_ID", "")), \
              mock.patch.dict(sns_post.SENDERS, senders or {}), mock.patch("time.sleep"):
             sns_post.run(plan)
         return posted
@@ -152,14 +155,13 @@ class CheckTest(unittest.TestCase):
         calls = []
         def fake_get(url, headers=None):
             calls.append(url)
-            if "users/me" in url:
-                return 200, {"data": {"id": "1"}}
             if "/me?" in url:
                 return 200, {"id": "987654321"}
             if "publishing_limit" in url:
                 return 200, {"data": [{"quota_usage": 0, "config": {"quota_total": 250}}]}
             return 200, {"access_token": "NEWTOKEN", "expires_in": 5184000}
         with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", KEYS | {"THREADS_USER_ID": ""}, clear=True), \
+             mock.patch.object(sns_post, "x_client_id", lambda: "cid"), mock.patch.object(sns_post, "_worker_get", lambda p: calls.append(p) or {"ok": True, "status": 200}), \
              mock.patch.object(sns_post, "_get", fake_get), redirect_stdout(io.StringIO()) as out:
             self.assertTrue(sns_post.check(d))
             self.assertEqual((Path(d) / "threads-user-id").read_text(), "987654321")
@@ -168,7 +170,28 @@ class CheckTest(unittest.TestCase):
         self.assertNotIn("987654321", log)
         self.assertNotIn("NEWTOKEN", log)
         self.assertIn("あと約60日", log)
+        self.assertIn("X：認証 OK（OAuth 2.0）", log)
+        self.assertIn("/api/sns/x-check", calls)
         self.assertFalse(any("tweets" in u or "threads_publish?" in u or u.endswith("/threads") for u in calls))   # 投稿の API は呼ばない
+
+
+class XViaWorkerTest(unittest.TestCase):
+    def test_post_x_goes_through_the_worker_once(self):
+        seen = []
+        def send(req):
+            seen.append((req.full_url, req.get_method(), json.loads(req.data)))
+            return {"id": "123"}
+        with mock.patch.dict("os.environ", {"DELIVER_TOKEN": "d"}, clear=True), mock.patch.object(sns_post, "_send", send), \
+             mock.patch.object(sns_post, "worker_url", lambda: "https://w"):
+            self.assertEqual(sns_post.post_x("本文"), "123")
+        self.assertEqual(seen, [("https://w/api/sns/x-post", "POST", {"text": "本文"})])
+
+    def test_reauth_is_not_retried(self):
+        with mock.patch.dict("os.environ", {"DELIVER_TOKEN": "d"}, clear=True), mock.patch.object(sns_post, "worker_url", lambda: "https://w"), \
+             mock.patch.object(sns_post, "_send", lambda req: {"error": "reauth"}):
+            with self.assertRaises(sns_post.PostError) as c:
+                sns_post.post_x("本文")
+        self.assertFalse(c.exception.retry)
 
 
 if __name__ == "__main__":

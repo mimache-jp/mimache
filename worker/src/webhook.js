@@ -7,6 +7,7 @@ import { trialUsed } from "./checkout.js";
 import { config } from "./config.js";
 import { NO_CONTRACT } from "./portal.js";
 import { adminLinkFor, LINK_MINUTES } from "./admin.js";
+import { xAuthLinkFor } from "./xauth.js";
 import { menuRows, ongoingFor, statusCard } from "./status.js";
 import { applyLine, maybeUpsell, upsellEnabled } from "./upsell.js";
 import { joinWaitlist, paidOpen } from "./waitlist.js";
@@ -144,6 +145,11 @@ export async function answerMenu(env, uid, raw) {
     // 運営者だけに、10分だけ有効な署名つきURLを返す（ほかの人には通常の案内）
     const link = await adminLinkFor(env, uid);
     if (link) return one(`ダッシュボード（${LINK_MINUTES}分だけ有効）：\n${link}`);
+  }
+  if (t === "X許可") {
+    // 運営者だけに、X の投稿の許可（OAuth 2.0）を始めるURLを返す（10分だけ有効。ほかの人には通常の案内）
+    const link = await xAuthLinkFor(env, uid);
+    if (link) return one(`X の投稿の許可（${LINK_MINUTES}分だけ有効）：\n${link}\n\nパソコンかスマホのブラウザで開き、投稿に使う X のアカウントで「アプリにアクセスを許可」を押してください。`);
   }
   if (t === "データ削除") {
     const u = await env.DB.prepare("SELECT plan FROM users WHERE user_id = ?").bind(uid).first();

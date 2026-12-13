@@ -82,7 +82,6 @@ class Base(unittest.TestCase):
             mock.patch("pipeline.run.collect", return_value=[{"service_id": "example", "url": URL, "title": "お詫び"}]),
             mock.patch("pipeline.run.fetch_text", side_effect=lambda url: self.page),
             mock.patch("pipeline.outbound.deliver", side_effect=lambda *a, **k: self.sent.append((a, k))),
-            mock.patch("pipeline.outbound.post_x"),
             mock.patch("pipeline.outbound.notify_operator"),
             mock.patch("pipeline.stops.report"),
         ]
