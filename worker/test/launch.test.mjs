@@ -193,3 +193,27 @@ test("公開の瞬間の件数（launch-audit）は件数だけを返す", async
   assert.equal(a.line_quota, 200);
   assert.equal(JSON.stringify(a).includes("\"f\""), false);
 });
+
+test("片づけ：モードの記録より前の契約（モードが空）は、本番の Stripe にないと確かめられた人だけを対象にする", async () => {
+  const { env } = setup({ env: { STRIPE_SECRET_KEY: "sk_live_abc" } });
+  const line = globalThis.fetch;
+  // sub_test・cus_test は本番にない（404）。sub_live は本番にある。sub_err は確かめられない（500）
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (!u.startsWith("https://api.stripe.com/")) return line(url, init);
+    if (/sub_live/.test(u)) return new Response("{}", { status: 200 });
+    if (/sub_err/.test(u)) return new Response("{}", { status: 500 });
+    return new Response(JSON.stringify({ error: { code: "resource_missing" } }), { status: 404 });
+  };
+  for (const [id, sub] of [["Uoperator", "sub_test"], ["L", "sub_live"], ["E", "sub_err"]]) {
+    await user(env, id, "paid");
+    await env.DB.prepare("UPDATE users SET stripe_subscription = ?, stripe_customer = ?, sub_status = 'trialing' WHERE user_id = ?").bind(sub, `cus_${sub}`, id).run();
+  }
+  const check = await (await route(post("/api/test-cleanup", {}, auth), env)).json();
+  assert.deepEqual([check.counts.users_test, check.counts.users_no_mode_checked, check.counts.users_unverified], [1, 3, 1]);
+  assert.equal(check.operator.plan, "paid");
+  await route(post("/api/test-cleanup", { execute: true }, auth), env);
+  const plans = Object.fromEntries((await env.DB.prepare("SELECT user_id, plan FROM users").all()).results.map((r) => [r.user_id, r.plan]));
+  assert.deepEqual(plans, { Uoperator: "free", L: "paid", E: "paid" });
+  globalThis.fetch = line;
+});

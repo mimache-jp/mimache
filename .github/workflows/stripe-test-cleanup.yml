@@ -26,9 +26,9 @@ jobs:
         run: |
           url=$(jq -r .worker_url config/public.json)
           out=$(curl -sS -f -X POST "$url/api/test-cleanup" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data "{\"execute\": $EXECUTE}")
-          echo "$out" | jq '{mode, counts, reset_kpi, operator: (.operator | if . then {plan, trial_offered, plan_reply} else null end)}'
+          echo "$out" | jq '{mode, counts, reset_kpi, operator: (.operator | if . then {plan, sub_status, period_end, mode, trial_offered, plan_reply} else null end)}'
           msg=$(echo "$out" | jq -r '"【みまチェ】テスト環境の記録の片づけ（" + (if .mode == "executed" then "実行しました" else "確認だけ・何も変えていません" end) + "）\n" +
-            "テストの契約の利用者：\(.counts.users_test)人（うち有料のまま \(.counts.users_test_paid)人）\n" +
+            "テストの契約の利用者：\(.counts.users_test)人（うち有料のまま \(.counts.users_test_paid)人。モードの記録がない \(.counts.users_no_mode_checked)人を本番の Stripe で確かめ、確かめられず変えない人 \(.counts.users_unverified)人）\n" +
             "紹介報酬：\(.counts.rewards)件（確定済み \(.counts.rewards_confirmed_yen)円）\n" +
             "テストの支払い・返金・チャージバック：\(.counts.money_events)件\n" +
             "集計の有料会員数・売上を0に戻す：" + (if .reset_kpi then "する（\(.counts.kpi_days)日分・\(.counts.kpi_months)か月分）" else "しない（本番の契約があるため）" end) +

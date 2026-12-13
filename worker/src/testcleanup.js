@@ -1,12 +1,13 @@
 // テスト環境（Stripe の test モード）の契約の記録の片づけ（Actions の stripe-test-cleanup から1回だけ。POST /api/test-cleanup）
 // - execute なし（確認モード）：対象の件数だけを返す。何も変えない
-// - execute: true：stripe_customer_mode = 'test' の利用者を無料に戻し、テストの契約から生まれた紹介報酬・支払い回数・
+// - execute: true：テスト環境の契約の利用者（testUsers）を無料に戻し、テストの契約から生まれた紹介報酬・支払い回数・
 //   支払い・返金・チャージバックの記録を、集計と支払い予定に入らないようにする
 // - trial_uses の mode='test' は残す（本番の無料期間の判定は mode='live' だけを見る）
 // - 利用者の ID は返さない（件数だけ）
 import { json, logEvent } from "./util.js";
 import { planFlex, planPageUrl } from "./plans.js";
-import { trialUsed } from "./checkout.js";
+import { stripeSecret, trialUsed } from "./checkout.js";
+import { STRIPE_API_VERSION } from "./stripe.js";
 import { paidOpen } from "./waitlist.js";
 
 // テスト環境の支払い・返金・チャージバック（livemode=false）。名前を test_ つきに変えて、集計（kpi.js）に入らないようにする
@@ -19,9 +20,43 @@ const MONTHLY_PAID = ["paid", "paid_new", "paid_canceled", "mrr", "revenue", "re
 
 const inList = (ids) => `(${ids.map(() => "?").join(",")})`;
 
+// 本番（live）の Stripe にその ID があるか。ない（404）なら false、あれば true、確かめられなければ null
+async function liveHas(env, path) {
+  const key = stripeSecret(env, "live");
+  if (!key) return null;
+  try {
+    const r = await fetch(`https://api.stripe.com/v1${path}`, { headers: { authorization: `Bearer ${key}`, "stripe-version": STRIPE_API_VERSION } });
+    if (r.status === 404) return false;
+    return r.ok ? true : null;
+  } catch {
+    return null;
+  }
+}
+
+// テスト環境の契約の利用者：stripe_customer_mode = 'test'、または、モードの記録より前の契約（モードが空で Stripe の記録がある）のうち、
+// 本番の Stripe にそのサブスクリプションも顧客もないと確かめられた人。確かめられない人は変えない（unverified に数える）
+async function testUsers(env) {
+  const ids = (await env.DB.prepare("SELECT user_id FROM users WHERE stripe_customer_mode = 'test'").all()).results.map((r) => r.user_id);
+  const legacy = (await env.DB.prepare(
+    "SELECT user_id, stripe_customer, stripe_subscription FROM users WHERE stripe_customer_mode IS NULL AND " +
+    "(plan = 'paid' OR stripe_customer IS NOT NULL OR stripe_subscription IS NOT NULL OR sub_status IS NOT NULL OR paid_count > 0 OR ref_paid > 0)"
+  ).all()).results;
+  let unverified = 0;
+  for (const u of legacy) {
+    const checks = [];
+    if (u.stripe_subscription) checks.push(await liveHas(env, `/subscriptions/${encodeURIComponent(u.stripe_subscription)}`));
+    if (u.stripe_customer) checks.push(await liveHas(env, `/customers/${encodeURIComponent(u.stripe_customer)}`));
+    if (checks.some((c) => c === true)) continue;                 // 本番の契約
+    if (!checks.length && !stripeSecret(env, "live")) { unverified += 1; continue; }
+    if (checks.some((c) => c === null)) { unverified += 1; continue; }
+    ids.push(u.user_id);
+  }
+  return { ids, legacy: legacy.length, unverified };
+}
+
 export async function testCleanup(env, { execute = false } = {}) {
   const one = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()) || {};
-  const ids = (await env.DB.prepare("SELECT user_id FROM users WHERE stripe_customer_mode = 'test'").all()).results.map((r) => r.user_id);
+  const { ids, legacy, unverified } = await testUsers(env);
   const live = await one(
     "SELECT COUNT(*) n FROM users WHERE plan = 'paid' AND stripe_customer_mode = 'live'");
   const livePay = await one(
@@ -29,7 +64,7 @@ export async function testCleanup(env, { execute = false } = {}) {
   const testMoney = await one(
     `SELECT COUNT(*) n FROM events WHERE type IN ${inList(MONEY)} AND COALESCE(json_extract(detail, '$.livemode'), 0) = 0`, ...MONEY);
   const counts = {
-    users_test: ids.length,
+    users_test: ids.length, users_no_mode_checked: legacy, users_unverified: unverified,
     users_test_paid: 0, rewards: 0, rewards_confirmed_yen: 0, old_rewards: 0, paid_counts: 0, contract_events: 0,
     money_events: testMoney.n || 0, live_paid_users: live.n || 0, live_money_events: livePay.n || 0,
   };
@@ -48,7 +83,7 @@ export async function testCleanup(env, { execute = false } = {}) {
   const resetKpi = !counts.live_paid_users && !counts.live_money_events;
   counts.kpi_days = resetKpi ? (await one("SELECT COUNT(*) n FROM kpi_daily WHERE paid > 0 OR revenue > 0 OR refunds > 0 OR trial_starts > 0 OR paid_starts > 0 OR cancels > 0")).n || 0 : 0;
   counts.kpi_months = resetKpi ? (await one("SELECT COUNT(*) n FROM kpi_monthly WHERE paid > 0 OR revenue > 0 OR refunds > 0 OR paid_new > 0 OR paid_canceled > 0")).n || 0 : 0;
-  if (!execute) return json({ mode: "check", counts, reset_kpi: resetKpi });
+  if (!execute) return json({ mode: "check", counts, reset_kpi: resetKpi, operator: await operatorCheck(env) });
 
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);
@@ -59,7 +94,7 @@ export async function testCleanup(env, { execute = false } = {}) {
     await env.DB.prepare(
       "UPDATE users SET plan = 'free', cycle = NULL, sub_status = NULL, period_end = NULL, stripe_subscription = NULL, cancel_at_period_end = 0, " +
       "stripe_customer = NULL, stripe_customer_mode = NULL, paid_count = 0, ref_paid = 0, ref_sub = NULL, paid_started_at = NULL, canceled_at = NULL " +
-      `WHERE stripe_customer_mode = 'test' AND user_id IN ${w}`
+      `WHERE COALESCE(stripe_customer_mode, 'test') = 'test' AND user_id IN ${w}`
     ).bind(...part).run();
   }
   await env.DB.prepare(
