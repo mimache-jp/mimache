@@ -1,0 +1,16 @@
+{
+ "id": "imp-gmo-research-ai-6349687fb2f1e114",
+ "result": "no_fixed_amount",
+ "official_url": "https://gmo-research.ai/pressroom/notice/notice-20261111",
+ "quotes": [
+  "不正に交換されたポイントは、当社が全額を補填いたします。",
+  "11月18日のサービス再開時に対象の会員さまのアカウントへ付与し、付与が完了した方には個別にメールでお知らせいたします。"
+ ],
+ "amount_yen": null,
+ "compensation_text": "不正に交換されたポイントの全額補填（一律の見舞金ではない）",
+ "who": "ポイントを不正に交換された会員",
+ "procedure": "不要（アカウントへ付与）",
+ "deadline": null,
+ "checked_at": "2026-12-13",
+ "method": "Claude がブラウザで確認"
+}

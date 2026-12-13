@@ -1,0 +1,16 @@
+{
+ "id": "imp-matsuyafoods-co-jp-0fe6cd79ee88d1d3",
+ "result": "no_fixed_amount",
+ "official_url": "https://www.matsuyafoods.co.jp/_static/info/261105_info.pdf",
+ "quotes": [
+  "アプリポイントに代わり券売機で使用できる割引クーポンを公式Xで配信しました。",
+  "アプリ会員の皆様のステイタスのランクアップ（11月、12月に適用予定です）。"
+ ],
+ "amount_yen": null,
+ "compensation_text": "割引クーポンの配信、会員ランクのアップ（現金の見舞金の記載なし）",
+ "who": "松屋公式アプリの会員",
+ "procedure": "不要（公式Xでクーポンを配信）",
+ "deadline": null,
+ "checked_at": "2026-12-13",
+ "method": "Claude がブラウザで確認"
+}
