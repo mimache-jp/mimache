@@ -39,14 +39,16 @@ def main() -> int:
             if not prop:
                 print(f"× {iid}：登録できる会社ではない")
                 continue
+            # 送り直し：同じ事案のまだ開いている確認待ちを、すべて取り消す（ボタンも使えなくなる）。そのあと新しい id で知らせる
+            opened = [r["id"] for r in (review._worker("GET", "/api/reviews").get("reviews") or [])
+                      if r.get("incident_id") == iid and r.get("status") == "open"]
+            for old in opened:
+                review._worker("POST", "/api/reviews/done", {"id": old, "status": "canceled"})
+                print(f"   前の確認待ち {old} を取り消し")
             res = review.put(prop)
             if res.get("exists"):
-                # 送り直し：前の確認待ちを取り消し（ボタンも使えなくなる）、新しい id で知らせる
-                old = prop["id"]
-                review._worker("POST", "/api/reviews/done", {"id": old, "status": "canceled"})
                 prop["id"] = review.review_id("test" if test else "amount", f"{iid}:{t.isoformat()}")
                 res = review.put(prop)
-                print(f"   前の確認待ち {old} を取り消して送り直し")
             if not test:
                 inc.update(review=prop["id"], review_at=t.isoformat())
             v = prop["proposal"]
