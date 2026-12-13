@@ -662,6 +662,7 @@ def main() -> int:
     try:
         review.sync(services, incidents, t)            # 運営者が決めたものを送る・知らせ直し・24時間の案内
         review.find_new(p, services, incidents, t)     # 新しい確認待ちを運営者に知らせる
+        review.write_pending_checks()                  # Claude（チャット側）が確認する一覧（data/pending_checks.json。ワークフローがコミットする）
     except Exception as e:
         log_event("error", stage="review", error=str(e)[:300])
         traceback.print_exc()

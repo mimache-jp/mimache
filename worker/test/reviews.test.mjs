@@ -19,26 +19,48 @@ const REVIEW = {
   proposal: { amount_yen: 500, amount_text: "おわびとして500円分のQUOカードを送付する", who: "対象の会員", procedure: "申請は不要という",
     url_kind: "list", domains: ["sample-shop.co.jp"], press: [{ outlet: "NHK", url: "https://www3.nhk.or.jp/n/1" }, { outlet: "朝日新聞", url: "https://www.asahi.com/a/1" }] },
 };
-const create = async (env, over = {}) => (await route(post("/api/reviews", { ...REVIEW, ...over }, auth), env)).json();
-const flexOf = (sent) => pushes(sent).at(-1).body.messages[0];
+const create0 = async (env, over = {}) => (await route(post("/api/reviews", { ...REVIEW, ...over }, auth), env)).json();
+// Claude の確認と合わなかったとき（card）：合わない点とボタンつきのカード。ボタンの試験はこの形で
+const card = async (env, id = REVIEW.id, extra = {}) => (await route(post("/api/reviews", { id, card: true, note: "合わない点：金額", ...extra }, auth), env)).json();
+const create = async (env, over = {}) => { const r = await create0(env, over); await card(env, over.id || REVIEW.id); return r; };
+const flexOf = (sent) => pushes(sent).at(-1).body.messages.find((m) => m.type === "flex");
 const dataOf = (flex, label) => flex.contents.footer.contents.find((b) => b.action.label === label).action;
 
-test("作ると運営者にだけ Flex（ボタン3つ・候補URL・報道2件）が届く。同じ id は作り直さない", async () => {
+test("作ると運営者にだけ短い知らせ（リンクもボタンもなし）。Claude の確認と合わないときだけ、合わない点とカード（ボタン3つ・候補URL・報道2件）", async () => {
   const { env, sent } = setup({ env: { DRY_RUN: "1" } });
-  const r = await create(env);
+  const r = await create0(env);
   assert.equal(r.created, true);
-  const p = pushes(sent);
+  let p = pushes(sent);
   assert.equal(p.length, 1);
   assert.equal(p[0].body.to, "Uoperator");                                             // 試運転中も運営者には届く
-  const flex = p[0].body.messages[0];
+  assert.deepEqual(p[0].body.messages, [{ type: "text", text: "確認待ち：サンプル通販。Claude が確認します（急ぐときはチャットに『確認』と送ってください）" }]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM review_tokens").first()).n, 0);   // ボタンの合図も作らない
+  await route(post("/api/reviews", { id: REVIEW.id, renotify: true }, auth), env);
+  assert.match(pushes(sent)[1].body.messages[0].text, /^（1回目の知らせ直し）確認待ち：サンプル通販。/);
+  const c = await card(env, REVIEW.id, { patch: { amount_yen: 5000, amount_text: "現金5,000円", who: "対象の人", procedure: "個別に案内", deadline: null, official_url: "https://evil.example.com/x" } });
+  assert.equal(c.card, true);
+  p = pushes(sent);
+  assert.equal(p.length, 3);
+  assert.deepEqual(p[2].body.messages[0], { type: "text", text: "合わない点：金額" });
+  const flex = p[2].body.messages[1];
+  assert.ok(JSON.stringify(flex.contents.body).includes("現金5,000円"));                   // Claude が読んだ内容をカードに出す
+  assert.ok(!JSON.stringify(flex.contents.body).includes("evil.example.com"));             // 公式ドメインでない URL は差し替えない
+  await route(post("/api/reviews/done", { id: REVIEW.id, status: "canceled" }, auth), env);
+  assert.equal((await card(env)).skipped, "not_open");
+});
+
+test("カードの中身（ボタン3つ・候補URL・報道2件）。同じ id は作り直さない", async () => {
+  const { env, sent } = setup({ env: { DRY_RUN: "1" } });
+  await create(env);
+  const flex = flexOf(sent);
   assert.equal(flex.type, "flex");
   assert.ok(flex.altText.length <= 400);
   assert.deepEqual(flex.contents.footer.contents.map((b) => b.action.label), ["合っている・送る", "金額を直す", "違う・送らない"]);
   assert.match(dataOf(flex, "金額を直す").uri, /^https:\/\/liff\.line\.me\/[^/]+\/review\.html\?t=/);
   const body = JSON.stringify(flex.contents.body);
   for (const s of ["サンプル通販", "500円", "おわびとして500円分", "対象の会員", "申請は不要という", "https://www.sample-shop.co.jp/news/", "NHK", "朝日新聞", "公式ドメインのお知らせ一覧", "そのまま送ります"]) assert.ok(body.includes(s), s);
-  assert.equal((await create(env)).exists, true);
-  assert.equal(pushes(sent).length, 1);
+  assert.equal((await create0(env)).exists, true);
+  assert.equal(pushes(sent).length, 2);
 });
 
 test("公式URLは公式ドメインの https だけ", () => {
@@ -116,7 +138,7 @@ test("pipeline からの終わり：review_pending を外す。知らせ直し�
   await create(env);
   assert.equal((await env.DB.prepare("SELECT review_pending FROM incidents").first()).review_pending, 1);
   for (let i = 0; i < 5; i++) await route(post("/api/reviews", { id: REVIEW.id, renotify: true }, auth), env);
-  assert.equal(pushes(sent).length, 4);
+  assert.equal(pushes(sent).length, 5);                                                // 作る・カード（2回）のあと、知らせ直しは4回まで
   await route(post("/api/reviews/done", { id: REVIEW.id, status: "canceled" }, auth), env);
   assert.equal((await env.DB.prepare("SELECT review_pending FROM incidents").first()).review_pending, 0);
   const tokens = (await env.DB.prepare("SELECT used_at FROM review_tokens").all()).results;

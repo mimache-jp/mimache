@@ -1,5 +1,6 @@
 // 運営者の確認待ち（公式ページを自動で読めない「金額あり」の事案）。
-// - pipeline が見つけたら POST /api/reviews で置き、ここが運営者の LINE に Flex で知らせる（静かな時間でも送る）
+// - pipeline が見つけたら POST /api/reviews で置き、運営者の LINE には短い知らせだけを送る（公式ページの確認は Claude（チャット側）が行う。静かな時間でも送る）
+// - Claude の確認と合わなかったとき（card）だけ、ボタンつきの Flex を送る（予備の確かめ方）
 // - ボタンは3つ：合っている・送る／金額を直す（LIFF の小さな画面）／違う・送らない
 // - ボタンと LIFF は運営者の LINE ユーザーIDだけ。合図は署名つき・1回だけ・72時間まで
 // - 決めた内容はここに置くだけ。利用者への配信は pipeline が templates.py のひな形で行う（決めたらすぐ巡回を起動する）
@@ -111,23 +112,54 @@ export function reviewFlex(r, tokens, { renotify = 0 } = {}) {
   };
 }
 
-async function notify(env, r, renotify = 0) {
-  const tokens = {};
-  for (const a of Object.keys(ACTIONS)) tokens[a] = await newToken(env, r.id, a);
+// 運営者への知らせ。ふだんは短い文だけ（公式ページの確認は Claude（チャット側）が行う）。
+// card=1（Claude の確認と合わなかった・公式URLを貼った）のときだけ、ボタンつきのカード（予備の確かめ方）
+export const shortText = (r, renotify = 0) =>
+  `${r.test ? "【試し】" : ""}${renotify ? `（${renotify}回目の知らせ直し）` : ""}確認待ち：${r.company}。Claude が確認します（急ぐときはチャットに『確認』と送ってください）`;
+
+async function notify(env, r, renotify = 0, note = "", count = true) {
+  let messages;
+  if (r.card) {
+    const tokens = {};
+    for (const a of Object.keys(ACTIONS)) tokens[a] = await newToken(env, r.id, a);
+    messages = [...(note ? [{ type: "text", text: note.slice(0, 1000) }] : []), reviewFlex(r, tokens, { renotify })];
+  } else {
+    messages = [{ type: "text", text: shortText(r, renotify) }];
+  }
   // 運営者あての知らせは試運転中も届ける。静かな時間（0〜7時）でも送る（見舞金は早さが大事）
-  const res = env.OPERATOR_USER_ID ? await lineCall(env, "/message/push", { to: env.OPERATOR_USER_ID, messages: [reviewFlex(r, tokens, { renotify })] }) : null;
-  await env.DB.prepare("UPDATE reviews SET notified_at = ?, notify_count = notify_count + 1 WHERE id = ?").bind(nowIso(), r.id).run();
+  const res = env.OPERATOR_USER_ID ? await lineCall(env, "/message/push", { to: env.OPERATOR_USER_ID, messages }) : null;
+  // カード（合わなかった・URLを貼った）は知らせ直しの回数に数えない
+  if (count) await env.DB.prepare("UPDATE reviews SET notified_at = ?, notify_count = notify_count + 1 WHERE id = ?").bind(nowIso(), r.id).run();
   return !!(res && res.ok);
+}
+
+// 金額などの項目を、受け付けてよい形にそろえる（作るとき・Claude の確認と合わなかったときの差し替え）
+function cleanValues(p) {
+  return {
+    amount_yen: Number.isInteger(p.amount_yen) && p.amount_yen > 0 && p.amount_yen < 1e7 ? p.amount_yen : null,
+    amount_text: String(p.amount_text || "").slice(0, 120), who: String(p.who || "").slice(0, 200),
+    procedure: String(p.procedure || "").slice(0, 200), deadline: /^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") ? p.deadline : null,
+  };
 }
 
 // ---- pipeline から（DELIVER_TOKEN が要る） ----
 
 // POST /api/reviews：新しい確認待ちを置いて運営者に知らせる／renotify：知らせ直す
+// card：Claude の確認と合わなかった。合わない点（note）とボタンつきのカードを送る（patch：Claude が読んだ内容をカードに出す）
 export async function putReview(req, env) {
   const b = await req.json().catch(() => ({}));
   const id = String(b.id || "");
   if (!ID_RE.test(id)) return json({ error: "bad id" }, 400);
   const cur = await env.DB.prepare("SELECT * FROM reviews WHERE id = ?").bind(id).first();
+  if (b.card) {
+    if (!cur || cur.status !== OPEN) return json({ skipped: "not_open" });
+    const p = parse(cur.proposal, {});
+    const next = b.patch ? { ...p, ...cleanValues(b.patch) } : p;
+    const official = b.patch && b.patch.official_url && officialUrlOk(b.patch.official_url, p.domains) ? String(b.patch.official_url).slice(0, 500) : cur.official_url;
+    await env.DB.prepare("UPDATE reviews SET card = 1, proposal = ?, official_url = ? WHERE id = ?").bind(JSON.stringify(next), official, id).run();
+    const r = await env.DB.prepare("SELECT * FROM reviews WHERE id = ?").bind(id).first();
+    return json({ notified: await notify(env, r, 0, String(b.note || ""), false), card: true });
+  }
   if (b.renotify) {
     if (!cur || cur.status !== OPEN) return json({ skipped: "not_open" });
     if (cur.notify_count >= MAX_NOTIFY) return json({ skipped: "max" });
@@ -228,7 +260,8 @@ export async function reviewUrlPaste(env, uid, raw) {
   const v = reviewValues(r);
   if (!officialUrlOk(m[0], v.domains)) return `公式ドメイン（${(v.domains || []).join("・")}）のURLではないため、受け付けませんでした。`;
   await env.DB.prepare("UPDATE reviews SET official_url = ? WHERE id = ?").bind(m[0].slice(0, 500), r.id).run();
-  await notify(env, { ...r, official_url: m[0] }, r.notify_count);
+  await env.DB.prepare("UPDATE reviews SET card = 1 WHERE id = ?").bind(r.id).run();
+  await notify(env, { ...r, card: 1, official_url: m[0] }, r.notify_count, "", false);
   return `${r.company}の公式URLとして受け付けました。新しいボタンで確認してください。`;
 }
 

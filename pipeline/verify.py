@@ -315,6 +315,7 @@ def merge(old: dict, new: dict) -> dict:
 #   2. 引用元の URL が、同じ答えの検索結果の一覧（web_search_tool_result）に実在する
 # 取り出した本文に対して、直接読んだときと同じ照合（金額・期限・件数などが本文にそのまま有るか）を行う。
 METHOD_DIRECT, METHOD_SEARCH, METHOD_OPERATOR = "直接", "検索結果", "運営者の確認"
+METHOD_CLAUDE = "Claude がブラウザで確認"     # チャット側の Claude が公式ページを読み、システムが二重にチェックして合ったもの（pipeline/claude_check.py）
 
 
 def leak_word(text: str) -> str:

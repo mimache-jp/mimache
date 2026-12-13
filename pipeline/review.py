@@ -437,14 +437,14 @@ def find_new(polite, services: dict, incidents: dict, t: datetime | None = None)
 
 # ---- 決まったものを送る・期限を見る ----
 
-def money_record(values: dict) -> dict:
+def money_record(values: dict, by: str = verify.METHOD_OPERATOR) -> dict:
     """運営者が確かめた内容（カードに表示した、または LIFF で直した 金額・書き方・対象・手続き・期限・公式URL）を
     まとめて配信に使う。カードに無い項目は入れない（空欄の項目は送らない）。"""
     yen = values.get("amount_yen")
     proc = (values.get("procedure") or "").strip()
     rec = {"official_url": values["official_url"], "compensation_status": "あり", "has_compensation": True,
            "amount_yen": yen, "amount_text": (values.get("amount_text") or "").strip()[:120] or f"{yen:,}円",
-           "deadline": values.get("deadline") or None, "verified_by": verify.METHOD_OPERATOR,
+           "deadline": values.get("deadline") or None, "verified_by": by,
            "application_required": (False if re.search(r"不要|必要(は)?(ありません|ない)", proc)
                                     else (True if "必要" in proc or "申請" in proc else None)),
            "eligibility": (values.get("who") or "").strip()[:120] or None,
@@ -463,7 +463,7 @@ def valid(values: dict, domains: list[str]) -> list[str]:
     return errs
 
 
-def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
+def send_decided(r: dict, services: dict, incidents: dict, t: datetime, by: str = verify.METHOD_OPERATOR) -> str:
     """運営者が「合っている」「直した」ものを送る（同じ事案は2回送らない）。結果の status を返す。"""
     from . import run
     values = r["values"]
@@ -475,7 +475,7 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
     sids = [s for s in r["service_ids"] if s in services]
     if not sids:
         return "canceled"
-    money = money_record(values)
+    money = money_record(values, by)
     keep = {k: v for k, v in money.items() if v is not None}
     card = keep                                       # 送るのはカードの項目だけ（公式ページから読んだほかの項目は足さない）
     name = services[sids[0]]["name"]
@@ -494,15 +494,15 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
     else:
         iid = r.get("incident_id") or f"{sids[0]}-press-{sha(r['id'])[:12]}"
         inc = incidents.get(iid) or {"id": iid, "service_id": sids[0], "published": t.date().isoformat(), "errors": 0}
-        inc.update(url=values["official_url"], title=f"{r['company']}の見舞金・補償（運営者の確認）", status="tracking",
+        inc.update(url=values["official_url"], title=f"{r['company']}の見舞金・補償（{'運営者の確認' if by == verify.METHOD_OPERATOR else 'Claude の確認'}）", status="tracking",
                    record={**(inc.get("record") or {}), "service_id": sids[0], "company": r["company"], **keep},
-                   service_ids=sids, last_check=t.isoformat(), verified_by=verify.METHOD_OPERATOR)
+                   service_ids=sids, last_check=t.isoformat(), verified_by=by)
         incidents[iid] = inc
-        _resolve_case(r, iid, t)
+        _resolve_case(r, iid, t, by)
         url = values["official_url"]
         if urllib.parse.urlsplit(url).path in ("", "/") or url in ((services.get(sids[0]) or {}).get("news_pages") or []):
             inc["reread_after"] = "9999"                # お知らせ一覧・トップは本文として見張らない（一覧の見張りで続報を拾う）
-    inc["operator_checked"] = {"at": t.isoformat(), "by": verify.METHOD_OPERATOR, "url": values["official_url"], "review": r["id"]}
+    inc["operator_checked"] = {"at": t.isoformat(), "by": by, "url": values["official_url"], "review": r["id"]}
     if inc.get("review_sent") == r["id"]:
         return "sent"                                  # 送ったあとで止まった：2回は送らない
     run.deliver(inc, "followup_compensation", free, paid, inc["record"], review_pending=False, service_ids=sids)
@@ -511,11 +511,11 @@ def send_decided(r: dict, services: dict, incidents: dict, t: datetime) -> str:
     return "sent"
 
 
-def _resolve_case(r: dict, iid: str, t: datetime) -> None:
+def _resolve_case(r: dict, iid: str, t: datetime, by: str = verify.METHOD_OPERATOR) -> None:
     store = load_json(official.spath(official.PENDING), {})
     for c in store.values():
         if c.get("review") == r["id"]:
-            c.update(status="confirmed", incident=iid, confirmed_at=t.isoformat(), method=verify.METHOD_OPERATOR, last_check=t.isoformat())
+            c.update(status="confirmed", incident=iid, confirmed_at=t.isoformat(), method=by, last_check=t.isoformat())
     save_json(official.spath(official.PENDING), store)
 
 
@@ -605,3 +605,42 @@ def _rejected(r: dict, incidents: dict) -> None:
         if c.get("review") == r["id"]:
             c.update(review=None, review_rejected=(r.get("proposal") or {}).get("amount_yen"))
     save_json(official.spath(official.PENDING), store)
+
+
+# ---- Claude（チャット側）に確認してもらう一覧（公開リポジトリの data/pending_checks.json） ----
+
+PENDING_CHECKS = ROOT / "data" / "pending_checks.json"
+PENDING_NOTE = ("Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。"
+                "公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。"
+                "確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」")
+
+
+def pending_checks(rows: list[dict]) -> dict:
+    checks = []
+    for r in rows:
+        if r.get("status") != "open" or r.get("test") or not r.get("incident_id"):
+            continue
+        p = r.get("proposal") or {}
+        checks.append({"id": r["incident_id"], "company": r.get("company") or p.get("company") or "",
+                       "official_url_candidate": r.get("official_url") or (r.get("values") or {}).get("official_url"),
+                       "press_amount": p.get("amount_yen") if isinstance(p.get("amount_yen"), int) else None,
+                       "press_amounts": p.get("press_amounts") or "",
+                       "press": [{"outlet": x.get("outlet"), "url": x.get("url")} for x in (p.get("press") or [])][:2]})
+    return {"note": PENDING_NOTE, "checks": sorted(checks, key=lambda c: c["id"])}
+
+
+def write_pending_checks() -> bool:
+    """Worker のまだ開いている確認待ちから、data/pending_checks.json を作り直す（Worker に聞けないときは書き換えない）。変わったら True。"""
+    try:
+        rows = _worker("GET", "/api/reviews").get("reviews")
+    except Exception as e:
+        log_event("pending_checks_error", error=str(e)[:200])
+        return False
+    if rows is None:
+        return False
+    body = json.dumps(pending_checks(rows), ensure_ascii=False, indent=1) + "\n"
+    old = PENDING_CHECKS.read_text(encoding="utf-8") if PENDING_CHECKS.exists() else ""
+    if old == body:
+        return False
+    PENDING_CHECKS.write_text(body, encoding="utf-8")
+    return True

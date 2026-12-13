@@ -1,0 +1,52 @@
+name: claude-check
+# Claude（チャット側）がブラウザで公式ページを確認した結果（data/claude_checks/*.json）を、push されたら取り込む。
+# システムが二重にチェックし（pipeline/claude_check.py）、合えば運営者を通さずに送る。合わなければ運営者にボタンつきのカードを出す。
+# 同じ push に data/claude_checks/ 以外の変更が入っていたら、取り込まずに運営者に知らせる。
+# 利用者への配信は DRY_RUN（リポジトリの Variables）が "0" でない限りしない。
+on:
+  push:
+    branches: [main]
+    paths: ["data/claude_checks/**"]
+permissions:
+  contents: read
+concurrency:
+  group: pipeline            # 巡回と同時に状態を書き換えない
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+      DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BEFORE: ${{ github.event.before }}
+      AFTER: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PDF を読むための部品
+        run: |
+          pip install --only-binary=:all: "pypdf==5.4.0" || echo "pypdf を入れられませんでした（PDF の公式ページとの突き合わせは省きます）"
+      - name: changed files
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            git diff-tree --no-commit-id --name-only -r "$AFTER" > "$RUNNER_TEMP/changed"
+          else
+            git diff --name-only "$BEFORE" "$AFTER" > "$RUNNER_TEMP/changed"
+          fi
+          cat "$RUNNER_TEMP/changed"
+      - name: pull state
+        id: pull
+        run: |
+          echo "SINCE=$(date +%s)" >> "$GITHUB_ENV"
+          python -m pipeline.state_sync pull
+      - name: import
+        run: python scripts/claude_check.py --changed "$RUNNER_TEMP/changed"
+      - name: push state
+        if: always() && steps.pull.outcome == 'success'
+        run: python -m pipeline.state_sync push --since "$SINCE"
