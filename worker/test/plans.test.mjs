@@ -22,7 +22,8 @@ test("「プラン」の Flex：全部の行が、無料とみまもりプラン
   for (const r of plans.rows) for (const v of [r.label, r.free, r.paid]) assert.ok(s.includes(JSON.stringify(v)), v);
   assert.equal(f.contents.footer.contents[0].action.uri, "https://liff.line.me/x/plan.html");
   assert.ok(f.altText.length <= 400);
-  assert.ok(f.altText.includes("登録できるサービス：無料 5件まで／みまもりプラン 無制限"));
+  assert.ok(f.altText.includes("料金：無料 0円／みまもりプラン 月300円 または 年3,000円（税込）"));
+  assert.ok(f.altText.endsWith("内容を確認して申し込む：https://liff.line.me/x/plan.html"));
   assert.equal(planFlex().contents.footer, undefined);
 });
 

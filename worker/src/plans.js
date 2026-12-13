@@ -40,7 +40,8 @@ export function planFlex({ applyUrl = null, note = "" } = {}) {
     bubble.footer = { type: "box", layout: "vertical", contents: [
       { type: "button", style: "primary", color: "#0f6b6f", height: "sm", action: { type: "uri", label: "内容を確認して申し込む", uri: applyUrl } }] };
   }
-  const alt = ["無料版とみまもりプランの違い", ...compareLines(), note, applyUrl ? `内容を確認して申し込む：${applyUrl}` : ""].filter(Boolean).join("\n");
+  // 代わりの文（通知や一覧に出る）は短く：料金の行・添え書き・申し込みのリンク
+  const alt = ["無料版とみまもりプランの違い", ...compareLines(["price"]), note, applyUrl ? `内容を確認して申し込む：${applyUrl}` : ""].filter(Boolean).join("\n");
   return { type: "flex", altText: alt.slice(0, 380), contents: bubble };
 }
 
