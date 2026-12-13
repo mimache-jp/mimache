@@ -35,8 +35,10 @@ button.sub{background:var(--card);color:var(--teal);box-shadow:inset 0 0 0 2px v
 .st-note{font-size:18px;color:var(--ink)}
 .st-small{font-size:15px;color:var(--sub);margin-top:8px}
 .upsell{font-size:17px;line-height:1.7;white-space:pre-wrap;background:var(--soft);border-radius:var(--r-m);padding:12px 14px}
+.plans-box{margin:12px 0}.plans-box summary{min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--teal);cursor:pointer}
 .preview-flag{background:#fff7d6;border:1px solid #e8d48a;border-radius:var(--r-s);padding:8px 10px;font-size:15px}
 </style>
+<script src="/assets/plans.js" defer></script>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
@@ -64,6 +66,7 @@ button.sub{background:var(--card);color:var(--teal);box-shadow:inset 0 0 0 2px v
     <div id="status" class="status" hidden></div>
     <p id="done"></p>
     <p id="upsell" class="upsell" hidden></p>
+    <details id="plans-box" class="plans-box" hidden><summary>無料版とみまもりプランの違い</summary><div data-plans></div></details>
     <form id="f2" hidden>
       <h2>あと2問だけ、サービス改善のためにご協力ください（スキップできます）</h2>
       <div id="s2"></div>
@@ -79,6 +82,14 @@ const $ = (id) => document.getElementById(id);
 
 // ?preview=1 … LIFF を初期化せず、ダミーの利用者で画面だけ表示する（何も送信しない）。ブラウザで見た目を確かめる用
 const PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
+// 無料版とみまもりプランの違い（/plans.json）。上限に当たったときの一文に使う
+let PLANS = null;
+document.addEventListener("plans", (e) => (PLANS = e.detail));
+const limitMessage = (withPaid) => {
+  const r = PLANS && PLANS.rows.find((x) => x.key === "services");
+  if (!r) return "無料版で登録できるサービスの上限に達しました。";
+  return withPaid ? `登録できるサービスは、無料版は${r.free}、みまもりプランは${r.paid}です。` : `無料版で登録できるサービスは${r.free}です。`;
+};
 const FAKE = {
   "/api/me": { registered: false, stage1_done: false, minor: false, plan: "free", services: [], limit: 5 },
   "/api/register": { ok: true, open: [], ask_stage2: true, status: {
@@ -170,7 +181,7 @@ function choiceQuestion(q) {
     if (mine.plan === "paid" || !e.target.checked) return;
     if (document.querySelectorAll("input[name=svc]:checked").length > limit) {
       e.target.checked = false;
-      $("msg").textContent = `無料版は${mine.limit || 5}件までです。` + (config.features && config.features.upsell === false ? "" : "みまもりプランなら無制限に登録できます。");
+      $("msg").textContent = limitMessage(!(config.features && config.features.upsell === false));
     }
   });
   // 段階1：初めての登録のときだけ、サービスの下で3問（必須）
@@ -200,6 +211,7 @@ function choiceQuestion(q) {
     msg.textContent = "";
     $("f").hidden = true;
     $("after").hidden = false;
+    if (data.plan !== "paid" && !mine.minor && !(config.features && config.features.upsell === false)) $("plans-box").hidden = false;
     const extra = (data.matched || []).length ? "「" + data.matched.map((m) => m.name).join("」「") + "」は一覧のサービスとして登録しました。\n" : "";
     const cand = (data.candidates || []).length ? "「" + data.candidates.join("」「") + "」は一覧にないため、見張りの候補として受け付けました（公式サイトが確認できたら追加します）。\n" : "";
     $("done").textContent = extra + cand + ((data.open || []).length

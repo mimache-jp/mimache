@@ -5,6 +5,7 @@ import { matchService, normName } from "./public.js";
 import { NO_COMP_TEXT, ongoingFor, STATUS_NOTE, statusCard } from "./status.js";
 import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { config } from "./config.js";
+import { limitText } from "./plans.js";
 import { recordRefStatement, validCode } from "./affiliate.js";
 
 const UNDERAGE_MESSAGE = "みまチェは16歳以上の方がご利用いただけます。";
@@ -78,7 +79,7 @@ export async function register(req, env) {
   const had = (await env.DB.prepare("SELECT COUNT(*) n FROM user_services WHERE user_id = ?").bind(uid).first("n")) || 0;
   if (plan !== "paid" && clean.length > Math.max(limit, had)) {
     await logEvent(env, uid, "service_limit_hit", { tried: clean.length });
-    return json({ error: "limit", limit, message: `無料版は${limit}件までです。${upsellEnabled() ? "みまもりプランなら無制限に登録できます。" : ""}` }, 409);
+    return json({ error: "limit", limit, message: limitText(upsellEnabled()) }, 409);
   }
 
 

@@ -10,6 +10,7 @@ import { adminLinkFor, LINK_MINUTES } from "./admin.js";
 import { menuRows, ongoingFor, statusCard } from "./status.js";
 import { maybeUpsell, upsellEnabled } from "./upsell.js";
 import { affiliateMenu } from "./affiliate.js";
+import { limitText, planFlex, planPageUrl } from "./plans.js";
 
 const liffUrl = () => `https://liff.line.me/${config.liff_id}`;
 
@@ -107,7 +108,7 @@ export async function answerFlash(env, uid, incidentId, use) {
   await logEvent(env, uid, "flash_answer", { answer: use, incident: incidentId });
   if (use !== "not_using" && !limited) await logEvent(env, uid, "service_add", { service: inc.service_id, via: "flash" });
   if (use === "not_using") return "わかりました。この件のお知らせはここまでにします。";
-  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}${upsellEnabled() ? `\nみまもりプランなら無制限に登録できます：${liffUrl()}/plan.html` : ""}`;
+  if (limited) return `記録しました。無料版で登録できるサービスは${config.free_service_limit || 5}件までのため、このサービスは登録していません（続報は届きません）。登録の変更：${liffUrl()}${upsellEnabled() ? `\n${limitText(true)}内容を確認して申し込む：${planPageUrl()}` : ""}`;
   if (use === "unsure") return inc.unsure_text || "対象かどうかは、会社からの案内でご確認ください。続報が公式に発表されたらお知らせします。";
   return inc.answer_text || "続報が公式に発表されたらお知らせします。";
 }
@@ -177,16 +178,13 @@ export async function answerMenu(env, uid, raw) {
     const u = await env.DB.prepare("SELECT age_band, plan, cycle, sub_status, period_end, cancel_at_period_end FROM users WHERE user_id = ?").bind(uid).first();
     if (u && u.plan === "paid") return one(planStatusText(u, portal), true);
     if (u && (u.age_band === survey.minor || u.age_band === survey.underage)) {
-      // 16〜17歳には申込リンクを出さない
-      return one("みまもりプランは18歳以上の方が対象です。無料版のお知らせは、このままお使いいただけます。", true);
+      // 16〜17歳には申込リンクを出さない（違いの表だけ）
+      return { messages: [planFlex({ note: "みまもりプランは18歳以上の方が対象です。無料版のお知らせは、このままお使いいただけます。" })], button: true };
     }
     const trial = !(await trialUsed(env, uid));
-    return one(
-      "みまもりプラン：受け取りガイド・期限前のお知らせ・受け取りの記録・集団訴訟の募集のお知らせ\n" +
-      "年払い 3,000円・月払い 300円（税込）。" +
-      (trial ? "初めてお申し込みの方は、最初の14日間が無料です。" : "以前に無料期間を使ったため、お申し込みの日から料金がかかります。") +
-      "いつでもメニューから解約できます。18歳以上の方が対象です。\n" +
-      `料金・解約などの内容を確認して申し込む：${liffUrl()}/plan.html`, true);
+    const note = (trial ? "初めてお申し込みの方は、最初の14日間が無料です。" : "以前に無料期間を使ったため、お申し込みの日から料金がかかります。") +
+      "いつでもメニューから解約できます。18歳以上の方が対象です。";
+    return { messages: [planFlex({ applyUrl: planPageUrl(), note })], button: true };
   }
   if (t.includes("解約")) {
     await menu("cancel");

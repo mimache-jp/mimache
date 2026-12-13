@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>無料版とみまもりプランの違い｜みまチェ</title>
+<meta name="description" content="みまチェの無料版とみまもりプランの違い（料金・お知らせの内容・届くタイミング・対象年齢）。">
+<link rel="stylesheet" href="/assets/ui.css">
+<style>
+main{max-width:640px;margin:0 auto;padding:18px 16px 48px}
+.brand{font-size:17px;font-weight:700;color:var(--teal);margin:6px 0 10px}
+.brand a{text-decoration:none}
+h1{font-size:26px;line-height:1.4;margin:0 0 12px}
+h2{font-size:20px;margin:28px 0 8px}
+.terms{list-style:none;margin:0;padding:0;border-top:3px solid var(--teal)}
+.terms li{padding:10px 2px;border-bottom:1px solid var(--line);line-height:1.7}
+.btn{margin:18px 0 6px}
+footer{margin-top:32px;padding-top:14px;border-top:3px solid var(--teal);font-size:15px;color:var(--sub)}
+footer a{display:inline-flex;align-items:center;margin:0 16px 4px 0;min-height:44px}
+</style>
+</head>
+<body>
+<main>
+<p class="brand"><a href="/">みまチェ｜見舞金チェッカー</a></p>
+<h1>無料版とみまもりプランの違い</h1>
+<div data-plans><p class="fine">料金表を読み込んでいます…</p></div>
+<p class="fine" id="extras" hidden></p>
+
+<h2>お申し込みについて</h2>
+<ul class="terms">
+<li>お申し込みは LINE の中でできます（メニューの「プラン」）。申し込む前の画面で、料金・無料期間・初回の請求日・支払方法・更新・解約・返金を確かめられます。</li>
+<li>料金は月300円 または 年3,000円（税込）で、選んだ周期で自動で更新されます。初めてお申し込みの方は、最初の14日間が無料です。</li>
+<li>解約は LINE のメニューの「解約」から、いつでもできます。お申し込み後の返金はありません（利用規約第9条3項に当たる場合を除きます）。</li>
+<li>当サービスは公式発表をお知らせするもので、見舞金を受け取れることを保証するものではありません。対象かどうかの判定や申請の代行はしません。パスワードやカード番号、口座番号をお聞きすることはありません。</li>
+</ul>
+<a class="btn" id="apply" href="/" hidden>LINE で内容を確認して申し込む</a>
+
+<footer>
+<a href="legal/terms.html">利用規約</a>
+<a href="legal/privacy.html">プライバシーポリシー</a>
+<a href="legal/tokushoho.html">特定商取引法に基づく表記</a>
+</footer>
+</main>
+<script src="/assets/plans.js" defer></script>
+<script>
+// 申し込みの画面（LIFF）へのリンク。設定は /config.json（元は config/public.json）
+fetch("/config.json").then((r) => r.json()).then((c) => {
+  if (!c.liff_id) return;
+  const a = document.getElementById("apply");
+  a.href = `https://liff.line.me/${c.liff_id}/plan.html`;
+  a.hidden = false;
+}).catch(() => {});
+document.addEventListener("plans", (e) => {
+  const x = document.getElementById("extras");
+  if (!e.detail.paid_extras || !e.detail.paid_extras.length) return;
+  x.textContent = `みまもりプランでは、このほかに${e.detail.paid_extras.join("・")}があります。`;
+  x.hidden = false;
+});
+</script>
+</body>
+</html>

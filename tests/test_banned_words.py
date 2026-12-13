@@ -9,7 +9,7 @@ from pipeline import templates
 ROOT = Path(__file__).resolve().parent.parent
 # 利用者が目にする文面の出どころ：Worker の返事・配信、公開ページ・LIFF、配信文のひな形、法務文書の文案、設定
 SOURCES = [*ROOT.glob("worker/src/*.js"), *ROOT.glob("docs/**/*.html"), ROOT / "pipeline" / "templates.py",
-           *ROOT.glob("tools/legal/*.md"), ROOT / "config" / "public.json"]
+           *ROOT.glob("tools/legal/*.md"), ROOT / "config" / "public.json", ROOT / "config" / "plans.json"]
 
 
 class BannedWordsTest(unittest.TestCase):

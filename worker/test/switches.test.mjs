@@ -31,7 +31,7 @@ test("features.upsell = false：自動の案内も、5件の上限の案内も�
   const { env } = setup();
   await reg(env, "U2", ["amazon"]);
   const r = await reg(env, "U2", SIX);
-  assert.match((await r.json()).message, /みまもりプランなら無制限/);
+  assert.match((await r.json()).message, /みまもりプランは無制限/);
 });
 
 test("features.status_total = false：「あなたの状況」とプラン画面の数字から公表額の合計を外す", async () => {

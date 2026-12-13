@@ -14,6 +14,7 @@ import { stats } from "./stats.js";
 import { statusPreview } from "./status.js";
 import { survey } from "./survey.js";
 import { configJson, servicesJson } from "./public.js";
+import { plansJson } from "./plans.js";
 import { health } from "./health.js";
 import { admin, adminPost } from "./admin.js";
 import { affiliateJoin } from "./affiliate.js";
@@ -35,6 +36,7 @@ export async function route(req, env, ctx) {
   const p = new URL(req.url).pathname;
   if (req.method === "GET" && p === "/services.json") return servicesJson(env);
   if (req.method === "GET" && p === "/config.json") return configJson();
+  if (req.method === "GET" && p === "/plans.json") return plansJson();
   if (req.method === "GET" && p === "/health") return health(env);
   if (req.method === "GET" && (p === "/admin" || p.startsWith("/admin/"))) return admin(req, env);
   if (req.method === "POST" && p === "/admin/affiliate/paid") return adminPost(req, env);

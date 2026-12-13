@@ -15,19 +15,16 @@ h1{font-size:24px;line-height:1.4;margin:6px 0 6px}
 .plan:has(input:checked){box-shadow:inset 0 0 0 3px var(--teal);background:#f6fbfb}
 .plan b{font-size:20px}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:var(--r-m);overflow:hidden;font-size:16px;margin:14px 0}
-th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);line-height:1.65}
-th{width:7em;color:var(--sub);font-weight:700}
-table.cmp{font-size:15px;border-top:3px solid var(--teal);border-radius:0 0 var(--r-m) var(--r-m)}
-table.cmp th,table.cmp td{padding:9px 8px;width:auto}
-table.cmp tr:first-child th{color:var(--ink);background:var(--soft);font-size:16px}
-table.cmp tr.diff td:last-child{color:var(--teal-d);font-weight:700}
+.plans-cmp{margin:14px 0}
+table.terms th,table.terms td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);line-height:1.65}
+table.terms th{width:7em;color:var(--sub);font-weight:700}
 label.chk{display:flex;gap:12px;align-items:flex-start;min-height:52px;font-size:17px;line-height:1.6;margin:8px 0;padding:10px 12px;background:var(--card);border-radius:var(--r-m)}
 input[type=checkbox],input[type=radio]{width:24px;height:24px;flex:none;margin:1px 0 0;accent-color:var(--teal)}
 button{width:100%;min-height:58px;border:none;border-radius:var(--r-m);background:var(--teal);color:#fff;font:inherit;font-size:19px;font-weight:700;margin:16px 0 6px;cursor:pointer}
 button:disabled{background:#9fb4b6}
 .preview-flag{background:#fff7d6;border:1px solid #e8d48a;border-radius:var(--r-s);padding:8px 10px;font-size:15px}
-@media (max-width:400px){table.cmp{font-size:14px}table.cmp th,table.cmp td{padding:8px 5px}}
 </style>
+<script src="/assets/plans.js" defer></script>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
@@ -36,25 +33,15 @@ button:disabled{background:#9fb4b6}
   <h1>みまもりプランのお申し込み</h1>
   <p class="note">お申し込みの前に、内容をご確認ください。次の画面（Stripe）でカード情報を入れると申し込みが確定します。</p>
   <p class="note" id="mine" hidden></p>
-  <table class="cmp" aria-label="無料版とみまもりプランの違い">
-    <tr><th></th><th>無料版</th><th>みまもりプラン</th></tr>
-    <tr class="diff"><th>登録できるサービス</th><td>5件まで</td><td>無制限</td></tr>
-    <tr class="diff"><th>見舞金・補償の発表</th><td>公表額と公式リンク</td><td>＋受け取りまでの手順（公式が示す申請方法・必要なもの・期限の要約）</td></tr>
-    <tr class="diff"><th>漏えいの速報（登録したサービス）</th><td>月1件まで</td><td>すべて</td></tr>
-    <tr class="diff"><th>新しい漏えいの「使っていますか？」</th><td>大きな事案だけ</td><td>大きな事案＋登録した分野の事案</td></tr>
-    <tr class="diff"><th>お知らせの時刻</th><td>1日1回まとめて（19時）</td><td>発表されしだい</td></tr>
-    <tr class="diff"><th>申請期限のお知らせ</th><td>3日前の1回</td><td>7日前と前日</td></tr>
-    <tr class="diff"><th>続報（申請開始・条件変更・訂正）</th><td>見舞金に関わるものだけ</td><td>すべて</td></tr>
-    <tr><th>「あなたの状況」</th><td>○</td><td>○</td></tr>
-  </table>
+  <div data-plans><p class="note">料金表を読み込んでいます…</p></div>
 
   <div class="plans" role="radiogroup" aria-label="お支払い方法">
     <label class="plan"><input type="radio" name="p" value="annual" checked><span><b>年払い 3,000円</b>（税込）<br><span class="note">月払いより年600円お得です</span></span></label>
     <label class="plan"><input type="radio" name="p" value="monthly"><span><b>月払い 300円</b>（税込）</span></label>
   </div>
 
-  <table aria-label="お申し込み内容">
-    <tr><th>内容</th><td>上の比較の右側のとおり（登録できるサービスは無制限、見舞金の受け取りまでの手順、漏えいの速報はすべて、発表されしだいのお知らせ、期限前のお知らせ（7日前・前日）、すべての続報、集団訴訟の募集のお知らせ、受け取りの記録。1アカウントにつき1契約）</td></tr>
+  <table class="terms" aria-label="お申し込み内容">
+    <tr><th>内容</th><td id="content">上の表の「みまもりプラン」の欄のとおり（1アカウントにつき1契約）</td></tr>
     <tr><th>料金</th><td id="price"></td></tr>
     <tr><th>無料期間</th><td id="trial"></td></tr>
     <tr><th>支払い時期</th><td id="when"></td></tr>
@@ -84,6 +71,13 @@ const msg = document.getElementById("msg");
 document.getElementById("terms").href = SITE + "terms.html";
 document.getElementById("privacy").href = SITE + "privacy.html";
 document.getElementById("law").href = SITE + "tokushoho.html";
+
+// 「内容」の欄：上の表（/plans.json）のみまもりプランの欄と、表にないもの
+document.addEventListener("plans", (e) => {
+  const d = e.detail;
+  const items = d.rows.filter((r) => !["price", "age"].includes(r.key)).map((r) => `${r.label}：${r.paid}`);
+  document.getElementById("content").textContent = [...items, ...(d.paid_extras || [])].join("、") + "（1アカウントにつき1契約）";
+});
 
 // ?preview=1 … LIFF を初期化せず、ダミーの利用者で画面だけ表示する（記録も Stripe への移動もしない）。&trial=0 で2回目以降の表示
 const PARAMS = new URLSearchParams(location.search);

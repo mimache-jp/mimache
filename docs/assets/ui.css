@@ -46,3 +46,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .choice{display:flex;align-items:center;gap:12px;min-height:52px}
 .choice input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--teal)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
+/* 無料版とみまもりプランの違い（/assets/plans.js が作る表）。横にスクロールしない：2列で、項目名は行をまたぐ */
+.plans-cmp{width:100%;table-layout:fixed;border-collapse:collapse;background:var(--card);border-radius:var(--r-m);overflow:hidden;border-top:3px solid var(--teal);font-size:16px;line-height:1.6}
+.plans-cmp thead th{background:var(--soft);padding:10px 12px;text-align:left;font-size:16px}
+.plans-cmp thead th.paid{color:var(--teal-d)}
+.plans-cmp tr.lbl th{padding:10px 12px 2px;text-align:left;font-size:14px;color:var(--sub);font-weight:700}
+.plans-cmp td{padding:2px 12px 10px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.plans-cmp tr.diff td.paid{color:var(--teal-d);font-weight:700}
+@media (max-width:400px){.plans-cmp{font-size:15px}.plans-cmp td,.plans-cmp thead th,.plans-cmp tr.lbl th{padding-left:8px;padding-right:8px}}

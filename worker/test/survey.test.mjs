@@ -75,8 +75,9 @@ test("16〜17歳には、プランのメニューで有料プランの申込リ�
   await reg(env, "Uadult", STAGE1);
   const teen = await answerMenu(env, "Uteen", "プラン");
   const adult = await answerMenu(env, "Uadult", "プラン");
-  assert.ok(!teen.messages[0].text.includes("plan.html"));
-  assert.ok(!teen.messages[0].text.includes("https://"));
-  assert.ok(teen.messages[0].text.includes("18歳以上"));
-  assert.ok(adult.messages[0].text.includes("plan.html"));
+  assert.equal(teen.messages[0].type, "flex");
+  assert.ok(!JSON.stringify(teen.messages[0]).includes("plan.html"));
+  assert.ok(!JSON.stringify(teen.messages[0]).includes("https://"));
+  assert.ok(teen.messages[0].altText.includes("18歳以上"));
+  assert.ok(JSON.stringify(adult.messages[0]).includes("plan.html"));
 });

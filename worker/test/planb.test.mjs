@@ -64,10 +64,10 @@ test("B の1・4：メニュー「受付中」の先頭に「あなたの状況�
   const r1 = await answerMenu(env, "u", "受付中");
   assert.equal(r1.messages[0].type, "flex");
   const up = r1.messages.at(-1).text;
-  assert.match(up, /申請が必要な見舞金が1件あります（タイムズ（パーク24）・3,000円相当）。みまもりプランなら、手続きの案内と、期限の7日前・前日のお知らせが届きます。/);
+  assert.match(up, /申請が必要な見舞金が1件あります（タイムズ（パーク24）・3,000円相当）。\n・受け取り手順の案内：無料 なし／みまもりプラン あり\n・期限のリマインド：無料 3日前／みまもりプラン 7日前と前日\n/);
   assert.match(up, /14日間無料（初めての方）。解約はいつでもできます。/);
   const r2 = await answerMenu(env, "u", "受付中");
-  assert.ok(!r2.messages.some((m) => m.type === "text" && /みまもりプランなら/.test(m.text)));   // 30日に1回まで
+  assert.ok(!r2.messages.some((m) => m.type === "text" && /内容を確認して申し込む/.test(m.text)));   // 30日に1回まで
   await user(env, "p", "paid"); await reg(env, "p", "times");
   assert.equal(await maybeUpsell(env, "p", "no_comp"), null);                  // 有料の人には出さない
   await user(env, "m", "free", "16〜17歳");
@@ -81,10 +81,10 @@ test("B の3：無料版は5件まで（すでに超えている人はそのま�
   const regReq = (services) => route(post("/api/register", { idToken: "u", services }), env);
   const ok = await (await regReq(five)).json();
   assert.equal(ok.ok, true);
-  assert.ok(ok.status.upsells.some((u) => u.startsWith("無料版は5件までです。みまもりプランなら無制限に登録できます。")));
+  assert.ok(ok.status.upsells.some((u) => u.startsWith("無料版は5件までです。\n・登録できるサービス：無料 5件まで／みまもりプラン 無制限\n")));
   const r = await regReq([...five, "yahoo"]);
   assert.equal(r.status, 409);
-  assert.equal((await r.json()).message, "無料版は5件までです。みまもりプランなら無制限に登録できます。");
+  assert.equal((await r.json()).message, "登録できるサービスは、無料版は5件まで、みまもりプランは無制限です。");
   // すでに7件の人：増やさなければ入れ替えもできる
   await user(env, "old");
   for (const s of [...five, "yahoo", "line"]) await reg(env, "old", s);

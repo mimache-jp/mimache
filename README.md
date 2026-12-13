@@ -102,6 +102,7 @@ LINE で、登録したサービスの個人情報漏えい・見舞金・補償
 | `export-kpi` | 月次の数字・コホート表・売上と返金の記録を CSV にする（個人が分からない形。添付は7日で消えるので保存する） |
 | `import-incidents` | 運営者が確かめた受付中・検討中の事案（`data/import/incidents.json`、形式は `incidents.example.json`）を取り込む。だれにも送らず、受付中で見られるようにして追跡を始める。公式ページを読み込めない（403・429 など）ときは、検索結果に含まれる公式ページの本文で根拠を確かめ、確認の方法（直接／検索結果／運営者の確認）を記録する（検索は月の上限に含む）。`operator_check`（根拠の引用・確認日）を書いた事案は「運営者の確認」として取り込み、URL の形を覚えて次の報から自動で拾う。`preview` にサービスの id を入れると「あなたの状況」の文面をログに出す（docs/RUNBOOK.md の5.5） |
 | `official-check` | 自動の公式確認の診断：会社ごとに、どの段階で止まったかと、自動の仕組みだけで公式発表を確かめられるかを出す（本番の状態は書き戻さない） |
+| `official-recheck` | 運営者が公式サイトで確かめた公式ドメイン（`data/import/domains-*.json`）を記録済みドメインに入れ、その会社の「公式発表を確認中」の事案をすぐ確かめ直す（確かめられたら、ほかの事案と同じ読み取りとお金の確かめ。配信は DRY_RUN が "0" のときだけ） |
 | `announce` | 全員へのお知らせ（運営者の変更）。execute オフで文面を確認 → オンで送る |
 | `shutdown` | サービス終了（下の「サービスを終了するとき」） |
 | `backup` / `restore` | バックアップと復元（下の「バックアップと復元」） |
@@ -148,7 +149,7 @@ pipeline/ 公式発表の巡回（Python）。collect → extract（2回の読�
           巡回の状態は Worker（D1）に預け、公開リポジトリにはコミットしない
 scripts/  secrets.ps1（PC で鍵を入れる）と、Actions から動かすスクリプト（stripe_setup・stripe_clock_check・shutdown・announce・correct・
           export_kpi・backup・check_services・review_leads・richmenu）
-config/   秘密でない設定（public.json・survey.json・line_plans.json・costs.json）
+config/   秘密でない設定（public.json・survey.json・line_plans.json・costs.json）。plans.json は無料版とみまもりプランの違いの表（トップページ・plan.html・LIFF・LINE の「プラン」・有料の案内はすべてここから表示。利用規約と食い違うとテストで落ちる）
 docs/     トップページ・LIFF（liff/）・規約類（legal/）・共通のデザイン（assets/ui.css。フォントは端末の標準フォントだけ）。
           docs/ASSETS.md は資産台帳、docs/RUNBOOK.md は困ったときの手順書（どちらもサイトでは公開しない）
 ```

@@ -4,21 +4,24 @@
 import { config } from "./config.js";
 import { logEvent, nowIso } from "./util.js";
 import { survey } from "./survey.js";
+import { compareLines, planPageUrl, plans } from "./plans.js";
 
 export const UPSELL_DAYS = 30;
 export const TRIAL_NOTE = "14日間無料（初めての方）。解約はいつでもできます。";
-const planUrl = () => `https://liff.line.me/${config.liff_id}/plan.html`;
 export const upsellEnabled = () => (config.features || {}).upsell !== false;
 
+// 案内の書き出し（その人の状況）と、違いの表（config/plans.json の upsell が選んだ行）
 export function upsellText(type, v = {}) {
-  const body = {
-    status_first: "みまもりプランなら、見舞金の受け取りまでの手順（公式が示す申請方法・必要なもの・期限）と、申請期限の7日前・前日のお知らせが届き、登録したサービスの漏えいの速報もすべてお知らせします。登録できるサービスも無制限です。",
-    apply_needed: `申請が必要な見舞金が${v.count || 1}件あります（${v.label || ""}）。みまもりプランなら、手続きの案内と、期限の7日前・前日のお知らせが届きます。`,
-    no_comp: "補償はあとから発表されることがあります。みまもりプランなら、発表されしだいお知らせし、申請期限の7日前と前日にもお知らせします。",
-    limit5: `無料版は${config.free_service_limit || 5}件までです。みまもりプランなら無制限に登録できます。`,
-    flash_cap: `今月の速報は上限に達しました。ほかに${v.others || 1}件の公表があります（メニューの「受付中」で確認できます）。みまもりプランならすべてお知らせします。`,
+  const lead = {
+    status_first: "無料版とみまもりプランのおもな違いです。",
+    apply_needed: `申請が必要な見舞金が${v.count || 1}件あります（${v.label || ""}）。`,
+    no_comp: "補償はあとから発表されることがあります。",
+    limit5: `無料版は${config.free_service_limit || 5}件までです。`,
+    flash_cap: `今月の速報は上限に達しました。ほかに${v.others || 1}件の公表があります（メニューの「受付中」で確認できます）。`,
   }[type];
-  return body ? `${body}\n${TRIAL_NOTE}\n内容を確認して申し込む：${planUrl()}` : null;
+  const keys = plans.upsell[type];
+  if (!lead || !keys) return null;
+  return `${lead}\n${compareLines(keys).join("\n")}\n${TRIAL_NOTE}\n内容を確認して申し込む：${planPageUrl()}`;
 }
 
 // 出してよければ文面を返し、出したことを記録する
