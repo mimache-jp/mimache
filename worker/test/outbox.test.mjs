@@ -66,7 +66,7 @@ test("無料の速報は月1件まで。見舞金ありの速報と、見舞金�
   assert.equal(await free("flash", "L2"), 0);                                // 同じ月の2件目は送らない（受付中では見られる）
   assert.equal(await free("flash", "L3", comp), 1);                          // 見舞金ありの速報
   assert.equal(await free("followup_compensation", "L1", comp), 1);
-  assert.equal(await free("followup_application", "L1", comp), 1);
+  assert.equal(await free("followup_application", "L1", { record: { ...comp.record, application_required: true, application_url: "https://x/apply" } }), 1);   // 申請開始（中身が変わった続報）
   assert.equal(await free("followup_scam", "L1"), 0);                        // 無料版に届く続報は見舞金・申請開始だけ
   assert.equal(await free("followup_eligibility", "L1"), 0);
   assert.equal(await free("reminder", "L1"), 0);

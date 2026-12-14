@@ -48,7 +48,7 @@ test("同じ事案の続報は1日1通：2通目からはすぐ送らず、待�
   const q = await queued(env);
   assert.deepEqual(q.map((r) => r.user_id), ["f", "p"]);                                  // 1人1通
   assert.equal(q.find((r) => r.user_id === "p").text, "B：申請の受付開始\n\nC：不審なメールに注意");
-  assert.equal(q.find((r) => r.user_id === "f").text, "A：見舞金2000円\n\nB：申請の受付開始\n\nC：不審なメールに注意");
+  assert.equal(q.find((r) => r.user_id === "f").text, "A：見舞金2000円\n\nB：申請の受付開始");   // 詐欺の注意は無料版には送らない（もとの決まり）
   // 訂正は例外：同じ日でもすぐ
   await deliver(env, "followup_correction", "訂正：見舞金は1000円", rec({ amount_yen: 1000 }));
   assert.equal(pushes(sent).length, 2);
