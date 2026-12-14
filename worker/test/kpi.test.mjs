@@ -136,7 +136,8 @@ test("使用量：読み書きの行数を数え、無料枠の8割で1日1回�
   await env.DB.prepare("INSERT INTO usage_daily (day, rows_read, rows_written) VALUES ('2026-12-11', 4500000, 10)").run();
   await checkUsage(env, "2026-12-11");
   await checkUsage(env, "2026-12-11");
-  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 1);
+  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 0);   // 急ぎでないので LINE には送らず記録だけ
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM operator_notices WHERE line = 0").first("n"), 1);
 });
 
 test("JST の日付の範囲", () => {

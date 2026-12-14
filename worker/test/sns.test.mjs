@@ -26,10 +26,8 @@ test("受付中の見舞金・補償だけを渡し、素材を預かって運�
   assert.equal((await route(post("/api/sns", { kind: "weekly", title: "週", texts, image_b64: "bad", ids: ["open1"] }, auth), env)).status, 400);
   const res = await route(post("/api/sns", { kind: "weekly", title: "今週の分", texts, image_b64: PNG, ids: ["open1"] }, auth), env);
   assert.equal(res.status, 200);
-  const pushes = sent.filter((s) => s.url.endsWith("/message/push"));
-  assert.equal(pushes.length, 1);
-  assert.equal(pushes[0].body.to, "Uoperator");
-  assert.match(pushes[0].body.messages[0].text, /投稿の素材ができました/);
+  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 0);   // 急ぎでないので LINE には送らず、ダッシュボードの記録だけ
+  assert.match(await env.DB.prepare("SELECT text FROM operator_notices WHERE line = 0").first("text"), /投稿の素材ができました/);
   const src2 = await (await route(new Request("https://w/api/sns/source", { headers: auth }), env)).json();
   assert.equal(src2.week_done, true);
   assert.deepEqual(src2.new_ids, []);

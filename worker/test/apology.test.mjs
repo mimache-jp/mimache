@@ -16,7 +16,10 @@ async function seed(env) {
   await env.DB.prepare("INSERT INTO incidents (id, service_id, official_url, free_text, paid_text, kind, updated_at) VALUES ('old-1', 'rakuten-sec', 'https://sec.example/old.html', 'f', 'p', 'followup_scam', 'x')").run();
   await env.DB.prepare("INSERT INTO incidents (id, service_id, official_url, free_text, paid_text, kind, updated_at, amount_yen, amount_text, announced_at) VALUES ('new-4', 'rakuten-sec', 'https://sec.example/press-4.pdf', 'f', 'p', 'followup_compensation', 'x', 2000, 'お一人あたり2,000円の現金相当', '2026-12-11')").run();
   await env.DB.prepare("INSERT INTO incidents (id, service_id, official_url, free_text, paid_text, kind, updated_at) VALUES ('other', 'amazon', 'https://amazon.example/n', 'f', 'p', 'flash', 'x')").run();
-  for (const u of ["R-a", "R-b", "R-c"]) await env.DB.prepare("INSERT INTO incident_recipients (incident_id, user_id, at) VALUES ('old-1', ?, 'x')").bind(u).run();
+  for (const u of ["R-a", "R-b", "R-c"]) {
+    await env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked) VALUES (?, 'x', 'paid', 0)").bind(u).run();
+    await env.DB.prepare("INSERT INTO incident_recipients (incident_id, user_id, at) VALUES ('old-1', ?, 'x')").bind(u).run();
+  }
   // 同じサービスを登録しているが、前のお知らせを受け取っていない人（送らない）
   await env.DB.prepare("INSERT INTO users (user_id, created_at, plan, blocked) VALUES ('N-x', 'x', 'free', 0)").run();
   await env.DB.prepare("INSERT INTO user_services (user_id, service_id) VALUES ('N-x', 'rakuten-sec')").run();

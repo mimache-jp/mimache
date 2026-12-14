@@ -233,7 +233,8 @@ test("毎月20日だけ計算して運営者に知らせ、ダッシュボード
   assert.equal(await monthlyPlanCheck(env, new Date("2026-12-18T23:00:00Z")), null);
   const r = await monthlyPlanCheck(env, new Date("2026-12-19T23:00:00Z"));   // 12/20 の朝
   assert.match(r.text, /LINE のプラン/);
-  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 1);
+  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 0);   // 急ぎでないので LINE には送らず記録だけ
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM operator_notices WHERE line = 0").first("n"), 1);
   const html = renderDashboard(await loadDashboard(env), "q");
   for (const w of ["LINE の配信", "取り置き", "1通あたりの費用", "LINE の費用 ÷ MRR", "来月の勧め", "無料・漏えい速報"]) assert.ok(html.includes(w), w);
 });

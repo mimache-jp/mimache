@@ -38,5 +38,6 @@ test("開業の目安：直近3か月の利益×4 が20万円を超えたら1回
   }
   assert.equal(await checkKaigyo(env), true);   // (80000 - 15000) × 4 = 260,000 円
   assert.equal(await checkKaigyo(env), false);
-  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 1);
+  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 0);   // 急ぎでないので LINE には送らず記録だけ
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM operator_notices WHERE line = 0").first("n"), 1);
 });

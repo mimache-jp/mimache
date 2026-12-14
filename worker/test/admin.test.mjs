@@ -71,7 +71,8 @@ test("月次レポート：毎月1日だけ、要点5行を運営者に送る", 
   const text = await monthlyReport(env, new Date("2026-12-31T23:00:00Z"));
   assert.match(text, /2026-12/);
   for (const w of ["友だち数", "有料会員数", "MRR", "解約率", "利益"]) assert.ok(text.includes(w));
-  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 1);
+  assert.equal(sent.filter((s) => s.url.endsWith("/message/push")).length, 0);   // 急ぎでないので LINE には送らず記録だけ
+  assert.equal(await env.DB.prepare("SELECT COUNT(*) n FROM operator_notices WHERE line = 0").first("n"), 1);
   assert.equal(monthlySummary({ month: "2026-12", profit: null }).includes("未入力"), true);
 });
 
