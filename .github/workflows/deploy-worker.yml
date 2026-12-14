@@ -94,9 +94,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: push to operator
         env:
           LINE_CHANNEL_TOKEN: ${{ secrets.LINE_CHANNEL_TOKEN }}
+          DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
           OPERATOR_USER_ID: ${{ secrets.OPERATOR_USER_ID }}
           TEST: ${{ needs.test.result }}
           DEPLOY: ${{ needs.deploy.result }}
@@ -111,6 +113,12 @@ jobs:
             msg="【みまチェ】公開に失敗しました（$sha）：${REASON:-デプロイの途中の手順で失敗しました。Actions のログを確認してください}"
           fi
           echo "$msg"
+          # 公開できたときは急ぎでないので、LINE には送らずダッシュボードの「運営者への知らせ」に記録だけ（失敗は LINE に送る）
+          if [ "$TEST" = "success" ] && [ "$DEPLOY" = "success" ]; then
+            W=$(jq -r .worker_url config/public.json)
+            jq -n --arg t "$msg" '{text: $t, quiet: true}' | curl -sS -X POST "$W/api/notify-operator" -H "Authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data @- > /dev/null || true
+            echo "記録しました"; exit 0
+          fi
           if [ -z "$LINE_CHANNEL_TOKEN" ] || [ -z "$OPERATOR_USER_ID" ]; then echo "LINE の鍵が未設定のため送りません"; exit 0; fi
           jq -n --arg to "$OPERATOR_USER_ID" --arg t "$msg" '{to: $to, messages: [{type: "text", text: $t}]}' |
             curl -fsS -X POST https://api.line.me/v2/bot/message/push \

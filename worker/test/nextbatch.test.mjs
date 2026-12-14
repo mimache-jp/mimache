@@ -9,6 +9,7 @@ import { checkPipelineStale, isQuiet, notifyStops, postStops } from "../src/stop
 import { every10 } from "../src/pipeline.js";
 import { checkFeed, titlesOf } from "../src/watch.js";
 import { matchService } from "../src/public.js";
+import { correctIncident } from "../src/deliver.js";
 
 const auth = { authorization: "Bearer deliver-token" };
 const pushes = (sent) => sent.filter((s) => s.url.endsWith("/message/push"));
@@ -221,7 +222,7 @@ test("訂正：その事案のサービスを登録している人だけに、�
   assert.equal(r.dry_run, true);
   assert.equal(sent.filter((s) => s.url.includes("multicast")).length, 0);
   env.DRY_RUN = "0";
-  r = await (await route(post("/api/correct", { incident_id: "inc1", execute: true, text: "【訂正】… 公式発表：https://times.example/n/1" }, auth), env)).json();
+  r = await (await correctIncident(post("/api/correct", { incident_id: "inc1", execute: true, text: "【訂正】… 公式発表：https://times.example/n/1" }, auth), env, new Date("2026-12-14T03:00:00Z"))).json();   // 昼（夜中は7時以降に回す）
   assert.equal(r.sent, 1);
   assert.deepEqual(sent.filter((s) => s.url.includes("multicast")).at(-1).body.to, ["u1"]);
   assert.equal((await route(post("/api/correct", { incident_id: "nope" }, auth), env)).status, 404);

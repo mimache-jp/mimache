@@ -121,6 +121,18 @@ def own_correction(service_name: str, what: str, official_url: str) -> str:
             f"正しい内容は公式発表でご確認ください。\n公式発表：{official_url}")
 
 
+def apology_correction(service_name: str, announced: str, report_no: int | None, amount_yen: int, amount_text: str, official_url: str) -> str:
+    """おわびと訂正（誤った続報・訂正を送ってしまった人だけに1回。scripts/correct.py --ref から）。
+    金額・発表日・公式URLは、照合済みの最新の公式発表（D1 の事案）からだけ入れる。"""
+    m, d = int(announced[5:7]), int(announced[8:10])
+    label = f"{m}月{d}日の第{report_no}報" if report_no else f"{m}月{d}日の発表"
+    unit = "円相当" if "相当" in (amount_text or "") else "円"
+    return (f"【おわびと訂正】{service_name}\n"
+            f"先ほどお送りした{service_name}のお知らせに誤りがありました。おわびして訂正します。"
+            f"最新の公式発表（{label}）では、見舞金は{amount_yen:,}{unit}とされています。"
+            f"対象かどうかは、{service_name}の公式の案内で確かめられます。\n公式発表：{official_url}")
+
+
 def x_post(service_name: str, rec: dict) -> str:
     """X用。URLを入れると1投稿の料金が上がるので入れない（導線はプロフィールに置く）。"""
     deadline = f" 期限 {rec['deadline']}" if rec.get("deadline") else ""

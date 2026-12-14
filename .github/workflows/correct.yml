@@ -11,6 +11,14 @@ on:
         description: "誤っていたところ（amount 金額／deadline 期限／link 申請ページのリンク／eligibility 対象の条件／content 発表の内容）"
         type: choice
         options: [amount, deadline, link, eligibility, content]
+      ref_incident_id:
+        description: "おわびと訂正のときだけ：最新の公式発表の事案 id（入れると what は使わず、前のお知らせを受け取った人だけに「おわびと訂正」を送る）"
+        required: false
+        default: ""
+      report_no:
+        description: "おわびと訂正のときだけ：最新の公式発表が第何報か（分からなければ空）"
+        required: false
+        default: ""
       execute:
         description: "本当に送る（オフなら文面と人数の確認だけ）"
         type: boolean
@@ -29,7 +37,11 @@ jobs:
       - env:
           DELIVER_TOKEN: ${{ secrets.DELIVER_TOKEN }}
           INCIDENT: ${{ inputs.incident_id }}
+          REF: ${{ inputs.ref_incident_id }}
+          REPORT_NO: ${{ inputs.report_no }}
         run: |
           args=(--incident "$INCIDENT" --what "${{ inputs.what }}")
+          if [ -n "$REF" ]; then args=(--incident "$INCIDENT" --ref "$REF"); fi
+          if [ -n "$REF" ] && [ -n "$REPORT_NO" ]; then args+=(--report-no "$REPORT_NO"); fi
           if [ "${{ inputs.execute }}" = "true" ]; then args+=(--execute); fi
           python -m scripts.correct "${args[@]}"

@@ -108,7 +108,7 @@ def record(model: str, usage: dict, purpose: str, batch: bool = False, t=None) -
     for msg in msgs:
         try:
             from . import outbound
-            outbound.notify_operator(msg)
+            outbound.notify_operator(msg, quiet=True)
         except Exception as e:
             log_event("ai_alert_error", error=str(e)[:200])
     if cur >= cap:

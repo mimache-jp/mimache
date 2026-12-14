@@ -10,7 +10,7 @@ import { me, pageEvent, register, stage2 } from "./register.js";
 import { stripeWebhook } from "./stripe.js";
 import { createCheckout, planStatus } from "./checkout.js";
 import { accountInfo, createPortal } from "./portal.js";
-import { broadcast, correctIncident, deliver, notifyOperator } from "./deliver.js";
+import { broadcast, correctIncident, deliver, notifyOperator, pastReport } from "./deliver.js";
 import { stats } from "./stats.js";
 import { statusPreview } from "./status.js";
 import { survey } from "./survey.js";
@@ -73,6 +73,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/api/notify-operator") return notifyOperator(req, env);
   if (req.method === "POST" && p === "/api/broadcast") return broadcast(req, env);
   if (req.method === "POST" && p === "/api/correct") return correctIncident(req, env);
+  if (req.method === "POST" && p === "/api/past-report") return pastReport(req, env);
   if (req.method === "POST" && p === "/api/shutdown") return setShutdown(req, env);
   if (p.startsWith("/api/state/")) {
     const name = decodeURIComponent(p.slice("/api/state/".length));

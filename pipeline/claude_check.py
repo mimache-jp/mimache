@@ -250,7 +250,7 @@ def apply(c: dict, services: dict, incidents: dict, rows: list[dict], t: datetim
         review._worker("POST", "/api/reviews/done", {"id": row["id"], "status": "sent", "incident_id": cid})
     dry = "" if env("DRY_RUN") == "0" else "（試運転中のため、利用者にはまだ届いていません）"
     what = values["amount_text"] if not state else ("金額未定" if state == "未定" else f"一律の金額なし：{values['compensation_text'][:40]}")
-    outbound.notify_operator(f"【みまチェ】Claude の確認で送りました（{target['company']}・{what}・{c['official_url']}）{dry}")
+    outbound.notify_operator(f"【みまチェ】Claude の確認で送りました（{target['company']}・{what}・{c['official_url']}）{dry}", quiet=True)
     log_event("claude_check_sent", incident=cid)
     return "sent", []
 

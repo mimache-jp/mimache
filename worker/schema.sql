@@ -437,3 +437,12 @@ CREATE TABLE IF NOT EXISTS followup_sent (
   PRIMARY KEY (incident_id, grp)
 );
 CREATE INDEX IF NOT EXISTS idx_followup_sent_day ON followup_sent(incident_id, day);
+
+-- 運営者への知らせの記録（ダッシュボードに出す。line=1 は LINE にも送ったもの。90日で消す）
+CREATE TABLE IF NOT EXISTS operator_notices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  line INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_operator_notices_at ON operator_notices (at);

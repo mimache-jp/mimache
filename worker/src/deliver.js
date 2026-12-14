@@ -216,8 +216,8 @@ export async function recordDelivery(env, d) {
 }
 
 export async function notifyOperator(req, env) {
-  const { text: t } = await req.json();
-  await operatorPush(env, t);
+  const { text: t, quiet } = await req.json();
+  await operatorPush(env, t, { quiet: quiet === true });   // quiet：急ぎでない知らせ（ダッシュボードの記録だけ）
   return json({ ok: true });
 }
 
@@ -251,29 +251,79 @@ export async function broadcastText(env, { text: body, audience = "all", onceKey
 
 // 運営者の誤りの訂正（Actions の correct → scripts/correct.py）。その事案のサービスを登録している人だけに送る。
 // execute なしは送る相手の人数と事案の情報を返すだけ。文面は pipeline/templates.py の own_correction だけ（【訂正】で始まり公式発表の URL を含む）
-export async function correctIncident(req, env) {
-  const { incident_id: id, text: body, execute } = await req.json();
+export async function correctIncident(req, env, now = new Date()) {
+  const { incident_id: id, text: body, execute, ref_incident_id: refId, once_key: onceKey } = await req.json();
   // 事案の id か、送ったお知らせに載っている公式発表の URL で探す
   const inc = id ? await env.DB.prepare("SELECT id, service_id, official_url FROM incidents WHERE id = ? OR official_url = ? ORDER BY updated_at DESC LIMIT 1").bind(String(id), String(id)).first() : null;
   if (!inc) return json({ error: "not found" }, 404);
+  // 最新の公式発表（おわびと訂正で案内する。同じサービスの事案だけ）
+  const ref = refId ? await env.DB.prepare("SELECT id, service_id, official_url, amount_yen, amount_text, announced_at, published FROM incidents WHERE id = ?").bind(String(refId)).first() : null;
+  if (refId && (!ref || ref.service_id !== inc.service_id)) return json({ error: "bad ref" }, 400);
   const more = (await env.DB.prepare("SELECT service_id FROM incident_services WHERE incident_id = ?").bind(inc.id).all()).results.map((r) => r.service_id);
   const sids = [...new Set([inc.service_id, ...more])];
   // 前のお知らせを受け取った全員（無料・有料の別なく）。受け取った記録がない古い事案は、登録している人へ
   const got = (await recipientsOf(env, [inc.id])).map((r) => r.user_id);
-  const ids = got.length ? got : (await env.DB.prepare(
+  const ids = got.length || refId ? got : (await env.DB.prepare(
     `SELECT DISTINCT u.user_id FROM users u JOIN user_services s ON s.user_id = u.user_id WHERE u.blocked = 0 AND s.service_id IN (${sids.map(() => "?").join(",")})`
   ).bind(...sids).all()).results.map((r) => r.user_id);
   const names = await serviceNames(env);
-  const info = { incident_id: inc.id, service_ids: sids, service_name: names[inc.service_id] || inc.service_id, official_url: inc.official_url, users: ids.length };
+  const info = { incident_id: inc.id, service_ids: sids, service_name: names[inc.service_id] || inc.service_id, official_url: inc.official_url, users: ids.length,
+    ...(ref ? { ref: { id: ref.id, official_url: ref.official_url, amount_yen: ref.amount_yen, amount_text: ref.amount_text, announced_at: ref.announced_at, published: ref.published } } : {}) };
   if (!execute) return json(info);
-  if (typeof body !== "string" || !body.startsWith("【訂正】") || !body.includes(inc.official_url)) return json({ error: "bad text" }, 400);
+  const url = ref ? ref.official_url : inc.official_url;
+  if (typeof body !== "string" || !/^【(おわびと)?訂正】/.test(body) || !body.includes(url)) return json({ error: "bad text" }, 400);
+  const once = onceKey ? `once:correction:${String(onceKey).slice(0, 80)}` : null;
+  if (once && (await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(once).first())) return json({ ...info, skipped: "already_sent" });
+  if (!ids.length) return json({ ...info, sent: 0 });
   if (!liveDelivery(env)) {
     await recordDelivery(env, { kind: "correction", incident_id: inc.id, dry_run: 1, free_users: ids.length });
     return json({ ...info, dry_run: true });
   }
+  // 夜中（JST 0〜7時）は送らない：7時以降の見張り（10分ごと）で1回だけ送る
+  if (new Date(now.getTime() + 9 * 3600e3).getUTCHours() < 7) {
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)")
+      .bind(`held_correction:${inc.id}`, JSON.stringify({ ids, body: body.slice(0, 4900), incident_id: inc.id, once }), nowIso()).run();
+    return json({ ...info, scheduled: "07:00" });
+  }
+  await sendCorrection(env, { ids, body, incident_id: inc.id, once });
+  return json({ ...info, sent: ids.length });
+}
+
+async function sendCorrection(env, { ids, body, incident_id, once }) {
   for (let i = 0; i < ids.length; i += 500) {
     await lineCall(env, "/message/multicast", { to: ids.slice(i, i + 500), messages: [text(body.slice(0, 4900))], customAggregationUnits: ["correction"] });
   }
-  await recordDelivery(env, { kind: "correction", incident_id: inc.id, free_users: ids.length, messages: ids.length });
-  return json({ ...info, sent: ids.length });
+  await recordDelivery(env, { kind: "correction", incident_id, free_users: ids.length, messages: ids.length });
+  if (once) await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)").bind(once, String(ids.length), nowIso()).run();
+}
+
+// 夜中に頼まれた訂正を、7時以降に1回だけ送る（cron の10分ごと）
+export async function flushHeldCorrections(env, now = new Date()) {
+  if (new Date(now.getTime() + 9 * 3600e3).getUTCHours() < 7) return 0;
+  const rows = (await env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'held_correction:%'").all()).results;
+  let n = 0;
+  for (const r of rows) {
+    await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(r.key).run();     // 先に消す（2回送らない）
+    const h = JSON.parse(r.value);
+    if (h.once && (await env.DB.prepare("SELECT 1 FROM settings WHERE key = ?").bind(h.once).first())) continue;
+    if (!liveDelivery(env) || !h.ids || !h.ids.length) continue;
+    await sendCorrection(env, h);
+    n += h.ids.length;
+  }
+  return n;
+}
+
+// 過去の報（同じ漏えいの、記録済みの最新の発表より古い公式ページ）：「受付中」「あなたの状況」などから外し、待っているお知らせも送らない。
+// 受け取った人の記録（incident_recipients）は残す（おわびと訂正の送り先にするため）
+export async function pastReport(req, env) {
+  const b = await req.json().catch(() => null);
+  const id = b && typeof b.incident_id === "string" && ID_OK.test(b.incident_id) ? b.incident_id : null;
+  if (!id) return json({ error: "bad request" }, 400);
+  const skipped = await env.DB.prepare("UPDATE outbox SET status = 'skipped' WHERE status = 'queued' AND incident_id = ?").bind(id).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM incident_services WHERE incident_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM followup_sent WHERE incident_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM incidents WHERE id = ?").bind(id),
+  ]);
+  return json({ ok: true, skipped_queued: (skipped.meta && skipped.meta.changes) || 0 });
 }

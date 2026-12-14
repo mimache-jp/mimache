@@ -136,7 +136,7 @@ export async function monthlyPlanCheck(env, now = new Date()) {
   r.month = month;
   await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('line_recommendation', ?, ?)").bind(JSON.stringify(r), now.toISOString()).run();
   const text = planMessage(r);
-  await operatorPush(env, text);
+  await operatorPush(env, text, { quiet: !r.urgent });
   return { recommendation: r, text };
 }
 

@@ -638,10 +638,11 @@ def _rejected(r: dict, incidents: dict) -> None:
 PENDING_CHECKS = ROOT / "data" / "pending_checks.json"
 PENDING_NOTE = ("Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。"
                 "公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。"
-                "確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」")
+                "確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」。type が downgrade のものは、確認済みの見舞金を下げる・なくす読み取り："
+                "公式で確かめて data/downgrade_decisions.json に {事案ID: \"send\"（訂正を送る）| \"discard\"（捨てる）} を書く")
 
 
-def pending_checks(rows: list[dict]) -> dict:
+def pending_checks(rows: list[dict], downgrades: list[dict] | None = None) -> dict:
     checks = []
     for r in rows:
         if r.get("status") != "open" or r.get("test") or not r.get("incident_id"):
@@ -652,7 +653,28 @@ def pending_checks(rows: list[dict]) -> dict:
                        "press_amount": p.get("amount_yen") if isinstance(p.get("amount_yen"), int) else None,
                        "press_amounts": p.get("press_amounts") or "",
                        "press": [{"outlet": x.get("outlet"), "url": x.get("url")} for x in (p.get("press") or [])][:2]})
-    return {"note": PENDING_NOTE, "checks": sorted(checks, key=lambda c: c["id"])}
+    return {"note": PENDING_NOTE, "checks": sorted(checks, key=lambda c: c["id"]) + list(downgrades or [])}
+
+
+def downgrade_checks(incidents: dict) -> list[dict]:
+    """金額を下げる訂正（run.hold_if_downgrade で止めたもの）。Claude が公式で確かめ、data/downgrade_decisions.json に send／discard を書く。"""
+    out = []
+    for iid, inc in (incidents or {}).items():
+        h = inc.get("held_downgrade")
+        if not h or inc.get("status") == "past_report":
+            continue
+        rec, new = inc.get("record") or {}, h.get("record") or {}
+        out.append({"id": iid, "type": "downgrade", "company": rec.get("company") or "", "official_url_candidate": h.get("url"),
+                    "recorded": {"compensation_status": rec.get("compensation_status"), "amount_yen": rec.get("amount_yen")},
+                    "read": {"compensation_status": new.get("compensation_status"), "amount_yen": new.get("amount_yen"),
+                             "retracted": bool(new.get("retracted"))}})
+    return sorted(out, key=lambda c: c["id"])
+
+
+def _held_incidents() -> dict:
+    from . import state_sync
+    status, body = state_sync._req("GET", "/api/state/incidents.json")
+    return json.loads(body.decode("utf-8")) if status == 200 and body else {}
 
 
 def write_pending_checks() -> bool:
@@ -664,7 +686,12 @@ def write_pending_checks() -> bool:
         return False
     if rows is None:
         return False
-    body = json.dumps(pending_checks(rows), ensure_ascii=False, indent=1) + "\n"
+    try:
+        held = downgrade_checks(_held_incidents())
+    except Exception as e:
+        log_event("pending_checks_error", error=str(e)[:200])
+        return False
+    body = json.dumps(pending_checks(rows, held), ensure_ascii=False, indent=1) + "\n"
     old = PENDING_CHECKS.read_text(encoding="utf-8") if PENDING_CHECKS.exists() else ""
     if old == body:
         return False

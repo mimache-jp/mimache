@@ -237,7 +237,7 @@ def add_auto_service(company: str, url: str, t, operator: str = "") -> tuple[str
         common.bump_metric("auto_added", 1, t)
         try:
             from . import outbound
-            outbound.notify_operator(f"{autos[sid]['name']}（{domain}）を登録できる会社に自動追加しました。根拠：{url}")
+            outbound.notify_operator(f"{autos[sid]['name']}（{domain}）を登録できる会社に自動追加しました。根拠：{url}", quiet=True)
         except Exception as e:
             log_event("notify_error", error=str(e)[:200])
     return sid, autos[sid]

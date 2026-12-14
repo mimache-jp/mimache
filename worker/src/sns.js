@@ -58,7 +58,7 @@ export async function postSns(req, env, now = new Date()) {
       .bind(now.toISOString(), b.kind, title, JSON.stringify(texts), img).run();
     await env.DB.prepare("DELETE FROM sns_materials WHERE id NOT IN (SELECT id FROM sns_materials ORDER BY id DESC LIMIT ?)").bind(KEEP).run();
     if (b.kind === "weekly") await setSetting(env, "sns_week", weekKey(now));
-    await operatorPush(env, `【みまチェ】投稿の素材ができました（${title}）\nダッシュボードの「SNS 投稿の素材」から、投稿文の案と画像をダウンロードできます。自動では投稿しません。`);
+    await operatorPush(env, `【みまチェ】投稿の素材ができました（${title}）\nダッシュボードの「SNS 投稿の素材」から、投稿文の案と画像をダウンロードできます。自動では投稿しません。`, { quiet: true });
   }
   const seen = new Set(JSON.parse((await getSetting(env, "sns_seen_ids")) || "[]"));
   for (const id of ids) seen.add(id);

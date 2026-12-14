@@ -52,7 +52,7 @@ def main() -> int:
         lines.append("登録サービス外の漏えい報道（追加候補）：" + " / ".join(list(unmatched)[:5]))
     text = "\n".join(lines)
     print(text)
-    notify_operator(text)
+    notify_operator(text, quiet=True)
     return 0
 
 

@@ -137,6 +137,14 @@ function exitLine(monthly, cur) {
   return `<section class="exit"><h2>撤退ライン</h2><p>開始 ${esc(start)} → 判定は ${esc(fourth)}（開始4か月目）に黒字かどうか。いまは ${elapsed}か月目・今月は ${esc(state)}。</p></section>`;
 }
 
+// 運営者への知らせ（直近30件。LINE に送らなかったものは「記録だけ」）
+export function noticesSection(rows) {
+  if (!rows || !rows.length) return `<section id="notices"><h2>運営者への知らせ</h2><p class="empty">まだありません</p></section>`;
+  const jst = (s) => new Date(Date.parse(s) + 9 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
+  return `<section id="notices"><h2>運営者への知らせ（直近30件）</h2><table class="bars">` + rows.map((r) =>
+    `<tr><th style="width:24%">${esc(jst(r.at))}${r.line ? "・LINE" : "・記録だけ"}</th><td style="white-space:pre-wrap">${esc(r.text)}</td></tr>`).join("") + `</table></section>`;
+}
+
 export function renderDashboard(d, qs) {
   const { cur, prev, monthly, daily, latest } = d;
   const names = { ...Object.fromEntries(publicServices().map((s) => [s.id, s.name])), ...Object.fromEntries(((d.tracking || {}).autos || []).map((s) => [s.id, s.name])) };
@@ -182,6 +190,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}.bars th{text-align:lef
 <h1>みまチェ ダッシュボード（${esc(d.month)}）</h1>
 <div class="tiles">${tiles}</div>
 ${exitLine(monthly, cur)}
+${noticesSection(d.notices)}
 ${lineSection(d.line)}
 ${trackingSection(d.tracking, names)}
 ${planFunnelSection(d.plans)}
@@ -196,7 +205,7 @@ ${barList("解約理由（直近12か月・解約手続きへ進んだ人が選�
 ${barList("よく登録されるサービス 上位20", Object.fromEntries(Object.entries(breakdown.services || {}).map(([k, v]) => [names[k] || k, v])), 20)}
 <p class="foot">ダウンロード：<a href="/admin/report.html?${qs}">月次レポート（HTML）</a>・<a href="/admin/report.csv?${qs}">月次の数字（CSV）</a>・<a href="/admin/finance.csv?${qs}">売上・返金の記録（CSV）</a>・<a href="/admin/affiliate.csv?${qs}">紹介報酬の支払い一覧（CSV・今月15日払い）</a><br>
 巡回の最後の成功：${esc(d.pipelineLast ? new Date(Date.parse(d.pipelineLast) + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + "（JST）" : "まだありません")}（6時間止まると LINE に通知）<br>
-D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割で LINE に通知）<br>
+D1 の使用量（${esc(usage.day || "—")}）：読み取り ${usagePct("rows_read")}・書き込み ${usagePct("rows_written")}・容量 ${usagePct("size_bytes")}（8割でこのページの「運営者への知らせ」に記録）<br>
 このページのURLは発行から${LINK_MINUTES}分で使えなくなります。LINE で「ダッシュボード」と送ると新しいURLが届きます。</p>
 </main></body></html>`;
 }
@@ -228,6 +237,7 @@ export async function admin(req, env) {
   const pm = /^\d{4}-\d{2}$/.test(url.searchParams.get("pay_month") || "") ? url.searchParams.get("pay_month") : jstMonth();
   d.affiliatePay = { month: pm, list: await payouts(env, pm) };
   d.sns = await snsList(env);
+  d.notices = (await env.DB.prepare("SELECT at, text, line FROM operator_notices ORDER BY id DESC LIMIT 30").all()).results;
   if (url.pathname.startsWith("/admin/sns/")) return (await snsFile(env, url.pathname)) || notFound();
   const html = (body) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
   const csv = (body, name) => new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });

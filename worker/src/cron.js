@@ -10,6 +10,7 @@ import { shutdownEve } from "./shutdown.js";
 import { flushOutbox, pruneOutbox } from "./outbox.js";
 import { monthlyPlanCheck } from "./lineplan.js";
 import { dispatch, dispatchWorkflow, every10 } from "./pipeline.js";
+import { flushHeldCorrections } from "./deliver.js";
 
 import { confirmDue } from "./affiliate.js";
 import { paidMonthlySummary } from "./monthly.js";
@@ -54,7 +55,7 @@ export async function checkUsage(env, day) {
   if (!over.length) return [];
   if ((await getSetting(env, "usage_alert_day")) === day) return over;
   const names = { rows_read: "読み取り行数", rows_written: "書き込み行数", size_bytes: "容量" };
-  await operatorPush(env, `【みまチェ】D1 の無料枠の8割を超えました（${day}）：${over.map((k) => names[k]).join("・")}。ダッシュボードで確認してください。`);
+  await operatorPush(env, `【みまチェ】D1 の無料枠の8割を超えました（${day}）：${over.map((k) => names[k]).join("・")}。ダッシュボードで確認してください。`, { quiet: true });
   await setSetting(env, "usage_alert_day", day);
   return over;
 }
@@ -70,7 +71,10 @@ export async function scheduled(event, env) {
     return monthlyReport(env, now);
   }
   if (event.cron === "0 10 * * *") return flushOutbox(env, new Date(event.scheduledTime));
-  if (event.cron === "*/10 * * * *" || event.cron === "*/30 * * * *") return every10(env, new Date(event.scheduledTime));
+  if (event.cron === "*/10 * * * *" || event.cron === "*/30 * * * *") {
+    try { await flushHeldCorrections(env, new Date(event.scheduledTime)); } catch (e) { console.error(e); }   // 夜中に頼まれた訂正を7時以降に1回
+    return every10(env, new Date(event.scheduledTime));
+  }
 }
 
 // 開業届と青色申告の検討を知らせる（1回だけ）
@@ -79,7 +83,7 @@ export async function checkKaigyo(env) {
   const months = (await env.DB.prepare("SELECT month, revenue, refunds, costs FROM kpi_monthly ORDER BY month DESC LIMIT 3").all()).results.reverse();
   const est = yearlyProfitEstimate(months);
   if (est === null || est <= KAIGYO_LINE) return false;
-  await operatorPush(env, `【みまチェ】年間の利益の見込み（直近3か月×4）が ${est.toLocaleString("ja-JP")}円 になり、20万円を超えました。開業届と青色申告の検討をおすすめします（売上・費用・返金の記録は Actions の export-kpi で CSV にできます）。`);
+  await operatorPush(env, `【みまチェ】年間の利益の見込み（直近3か月×4）が ${est.toLocaleString("ja-JP")}円 になり、20万円を超えました。開業届と青色申告の検討をおすすめします（売上・費用・返金の記録は Actions の export-kpi で CSV にできます）。`, { quiet: true });
   await setSetting(env, "kaigyo_notified", est);
   return true;
 }
@@ -92,6 +96,6 @@ export async function monthlyReport(env, now = new Date()) {
   let m = await env.DB.prepare("SELECT * FROM kpi_monthly WHERE month = ?").bind(month).first();
   if (!m) m = await kpiMonthly(env, month);
   const text = monthlySummary(m);
-  await operatorPush(env, text);
+  await operatorPush(env, text, { quiet: true });
   return text;
 }

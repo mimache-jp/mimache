@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 
 from . import ai, archive, candidates, common, coverage, extract, official, outbound, review, stops, templates, verify
 from .collect import Polite, collect
-from .common import STATE, html_to_text, load_json, log_event, now, save_json, sha
+from .common import ROOT, STATE, html_to_text, load_json, log_event, now, save_json, sha
 from .confirm import confirm, core_name
 from .discover import discover
 
@@ -240,6 +240,95 @@ def queue_sns(inc: dict, rec: dict, company: str, cause: str = "", leak: bool = 
         log_event("sns_queue_error", incident=inc.get("id"), error=str(e)[:200])
 
 
+# ---- 再発防止：過去の報と、確認済みの金額を下げる訂正 ----
+
+PAST_REPORTS = ROOT / "data" / "past_reports.json"          # 運営が過去の報と確かめた事案（公開してよい事案IDと理由だけ）
+DOWNGRADE_DECISIONS = ROOT / "data" / "downgrade_decisions.json"   # Claude（チャット側）が公式で確かめた結果：{事案ID: "send" | "discard"}
+HELD_KEYS = ("compensation_status", "has_compensation", "amount_yen", "amount_text", "retracted")
+
+
+def announced_day(rec: dict | None) -> str:
+    v = (rec or {}).get("announced_at")
+    return str(v)[:10] if v else ""
+
+
+def is_past_report(inc: dict, rec: dict, incidents: dict) -> bool:
+    """同じ会社で、記録済みの最新の発表日より古い発表日の公式ページ（過去の報）。発表日が読めないときは決めない。"""
+    day = announced_day(rec)
+    if not day:
+        return False
+    newest = max((announced_day(o.get("record")) for o in incidents.values()
+                  if o is not inc and o.get("service_id") == inc["service_id"] and o.get("record")
+                  and o.get("status") not in ("dropped", "past_report")), default="")
+    return bool(newest) and day < newest
+
+
+def mark_past_report(inc: dict, why: str = "") -> None:
+    """過去の報：記録だけ（新しい事案・続報・訂正のきっかけにしない）。Worker の「受付中」「あなたの状況」からも外す。"""
+    first = inc.get("status") != "past_report"
+    inc.update(status="past_report", ended=True)
+    inc.pop("held_downgrade", None)
+    if first:
+        log_event("past_report", incident=inc["id"], announced_at=announced_day(inc.get("record")), why=why[:100])
+        if inc.get("sent_kinds"):
+            try:
+                outbound.past_report(inc["id"])
+            except Exception as e:
+                log_event("past_report_error", incident=inc["id"], error=str(e)[:200])
+
+
+def apply_past_reports(incidents: dict) -> None:
+    for iid, why in load_json(PAST_REPORTS, {}).items():
+        if iid in incidents and incidents[iid].get("status") != "past_report":
+            mark_past_report(incidents[iid], str(why))
+
+
+def is_downgrade(old: dict, new: dict) -> bool:
+    """確認済みの見舞金を「検討中」「なし」に戻す・金額を下げる・金額を消す・発表の撤回（見舞金ありの事案）。"""
+    old = old or {}
+    had = old.get("compensation_status") == "あり" or isinstance(old.get("amount_yen"), int)
+    if not had:
+        return False
+    if new.get("retracted") and not old.get("retracted"):
+        return True
+    if new.get("compensation_status") in ("なし", "検討中"):
+        return True
+    oa, na = old.get("amount_yen"), new.get("amount_yen")
+    return isinstance(oa, int) and (not isinstance(na, int) or na < oa)
+
+
+def hold_if_downgrade(inc: dict, old: dict, new: dict) -> dict:
+    """金額を下げる訂正は自動で送らない：読み取りは held_downgrade に預け、確認済みの金額のまま記録する。
+    Claude（チャット側）が data/pending_checks.json を見て公式で確かめ、data/downgrade_decisions.json に結果を書く。"""
+    if not is_downgrade(old, new):
+        return new
+    inc["held_downgrade"] = {"record": new, "url": inc.get("url"), "at": now().isoformat()}
+    log_event("downgrade_held", incident=inc["id"])
+    try:
+        outbound.notify_operator(f"【みまチェ】確認待ち：{inc['service_id']} の公式ページの読み取りで、確認済みの見舞金が"
+                                 f"「{new.get('compensation_status') or '金額なし'}」に変わりました。誤りのおそれがあるため自動では送らず、"
+                                 f"Claude の確認待ち（data/pending_checks.json）に回しました。{inc.get('url')}")
+    except Exception as e:
+        log_event("notify_error", error=str(e)[:200])
+    return {**new, **{k: (old or {}).get(k) for k in HELD_KEYS}}
+
+
+def apply_downgrade_decisions(incidents: dict, services: dict) -> None:
+    """Claude が公式で確かめた結果：send は預けた読み取りで訂正を送る、discard は預けた読み取りを捨てる。"""
+    for iid, what in load_json(DOWNGRADE_DECISIONS, {}).items():
+        inc = incidents.get(iid)
+        if not inc or not inc.get("held_downgrade") or inc["service_id"] not in services:
+            continue
+        held = inc.pop("held_downgrade")
+        if what == "send":
+            rec = held["record"]
+            inc["record"] = rec
+            send_follow_up(inc, rec, services, "retraction" if rec.get("retracted") else "correction")
+            log_event("downgrade_sent", incident=iid)
+        else:
+            log_event("downgrade_discarded", incident=iid)
+
+
 def follow_up_conditions(old: dict, new: dict, kinds: list[str] | None = None) -> list[str]:
     """前回の読み取りと比べて、続報を送る条件を返す（tracking-design.md 6. B・next-batch.md 追加 A の5・6）。"""
     conds = []
@@ -287,6 +376,9 @@ def process_new(inc: dict, services: dict, call=None, incidents: dict | None = N
         inc["money_pending"] = False
     parent = inc.get("parent")
     inc.update(record=rec, last_check=t.isoformat(), status="tracking")
+    if incidents is not None and is_past_report(inc, rec, incidents):
+        mark_past_report(inc, "記録済みの最新の発表より古い発表日")   # 過去の報：新しい事案・続報・訂正のきっかけにしない
+        return
     if rec.get("is_vendor"):
         # 委託先・外部サービスの発表：影響先を調査中として熱い状態で見張る。委託先の名前だけでは知らせない
         inc.update(vendor=True, affected=inc.get("affected", []))
@@ -297,6 +389,8 @@ def process_new(inc: dict, services: dict, call=None, incidents: dict | None = N
         link_vendor(inc, rec, incidents)
     if parent:
         # 同じ会社の続きの発表：速報ではなく、前の事案と比べた続報だけ
+        rec = hold_if_downgrade(inc, parent.get("record") or {}, rec)
+        inc["record"] = rec
         for cond in follow_up_conditions(parent.get("record") or {}, rec):
             send_follow_up(inc, rec, services, cond)
     else:
@@ -389,10 +483,12 @@ def recheck_money(inc: dict, services: dict, t: datetime, text: str | None = Non
         return
     old = inc.get("record") or {}
     new = keep_operator_money(inc, d["record"])
+    held = is_downgrade(old, new)
+    new = hold_if_downgrade(inc, old, new)
     inc.update(record=new, money_pending=False, money_retry=[])
     inc.pop("money_since", None)
     log_event("money_confirmed", incident=inc["id"])
-    if new.get("compensation_status") in ("あり", "なし", "検討中") and (inc.get("sent_kinds") or inc.get("imported")):
+    if new.get("compensation_status") in ("あり", "なし", "検討中") and (inc.get("sent_kinds") or inc.get("imported")) and not held:
         send_follow_up(inc, new, services, "confirmed")
     if new.get("has_compensation"):
         archive.write_incident(inc, service["name"])
@@ -487,6 +583,7 @@ def keep_operator_money(inc: dict, new: dict) -> dict:
 def apply_new_record(inc: dict, new: dict, services: dict, kinds: list[str] | None = None) -> None:
     old = inc.get("record") or {}
     new = keep_operator_money(inc, new)
+    new = hold_if_downgrade(inc, old, new)
     conds = follow_up_conditions(old, new, kinds)
     inc["record"] = new
     if any(w in "".join(new.get("steps") or []) for w in ("受付を終了", "受付は終了")):
@@ -602,6 +699,11 @@ def main() -> int:
     incidents = load_json(STATE / "incidents.json", {})
     p = polite()
     try:
+        apply_past_reports(incidents)                 # 運営が過去の報と確かめた事案（data/past_reports.json）
+        apply_downgrade_decisions(incidents, services)   # Claude が確かめた「金額を下げる訂正」（data/downgrade_decisions.json）
+    except Exception as e:
+        log_event("error", stage="guards", error=str(e)[:300])
+    try:
         discover(p)   # ① 発見：手がかりを集める（AI なし）
     except Exception as e:
         log_event("error", stage="discover", error=str(e)[:300])
@@ -667,7 +769,7 @@ def main() -> int:
             log_event("error", incident=inc["id"], error=str(e)[:300])
             traceback.print_exc()
             if inc["errors"] == 3:
-                outbound.notify_operator(f"自動処理で3回続けて失敗した事案があります：{inc['id']}（自動で再試行を続けます）")
+                outbound.notify_operator(f"自動処理で3回続けて失敗した事案があります：{inc['id']}（自動で再試行を続けます）", quiet=True)
     try:
         review.sync(services, incidents, t)            # 運営者が決めたものを送る・知らせ直し・24時間の案内
         review.find_new(p, services, incidents, t)     # 新しい確認待ちを運営者に知らせる

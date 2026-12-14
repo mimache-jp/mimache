@@ -33,11 +33,13 @@ def deliver(incident_id: str, service_id: str, free_text: str, paid_text: str,
     return res
 
 
-def notify_operator(text: str) -> None:
+def notify_operator(text: str, quiet: bool = False) -> None:
+    """quiet=True：急ぎでない知らせ（LINE には送らず、ダッシュボードの「運営者への知らせ」に記録だけ）。
+    LINE に送るのは、停止アラート・確認待ち・X の再許可・誤送信のおそれだけ。"""
     url, token = worker_url(), env("DELIVER_TOKEN")
     # 試運転中も運営者への通知だけは届ける（next-batch.md 追加 D の6）。利用者への配信は止めたまま
     if url and token:
-        http_post_json(url + "/api/notify-operator", {"text": text},
+        http_post_json(url + "/api/notify-operator", {"text": text, **({"quiet": True} if quiet else {})},
                        headers={"Authorization": f"Bearer {token}"})
 
 
@@ -72,3 +74,10 @@ def post_instagram(image_url: str, caption: str) -> None:
     created = http_post_json(f"{base}/media", {"image_url": image_url, "caption": caption, "access_token": token})
     http_post_json(f"{base}/media_publish", {"creation_id": created["id"], "access_token": token})
     log_event("instagram_posted")
+
+
+def past_report(incident_id: str) -> None:
+    """過去の報と分かった事案を、Worker の「受付中」「あなたの状況」から外し、まだ送っていない分を止める（受け取った人の記録は残す）。"""
+    url, token = worker_url(), env("DELIVER_TOKEN")
+    if url and token:
+        http_post_json(url + "/api/past-report", {"incident_id": incident_id}, headers={"Authorization": f"Bearer {token}"})

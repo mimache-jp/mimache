@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 点検の結果（preflight.json）と、公開の瞬間に送られるものの件数（launch-audit.json）を運営者の LINE に送る。ログには件数を出さない
+# 点検の結果（preflight.json）と、公開の瞬間に送られるものの件数（launch-audit.json）を、ダッシュボードの「運営者への知らせ」に記録する（急ぎでないので LINE には送らない）。ログには件数を出さない
 set -u
 title="$1"
 url=$(jq -r .worker_url config/public.json)
@@ -15,4 +15,4 @@ if [ -f "$a" ]; then
 fi
 msg="【みまチェ】${title}：${res}${aud}"
 curl -sS -f -X POST "$url/api/notify-operator" -H "authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" \
-  --data "$(jq -n --arg t "$msg" '{text: $t}')" > /dev/null || echo "運営者への知らせを送れませんでした"
+  --data "$(jq -n --arg t "$msg" '{text: $t, quiet: true}')" > /dev/null || echo "運営者への知らせを記録できませんでした"
