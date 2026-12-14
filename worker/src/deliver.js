@@ -1,13 +1,15 @@
 // 配信（GitHub Actions の pipeline から）。だれに何を届けるかは tracking-design.md 6. のとおり
-// A 速報：そのサービスを登録している人にはすぐ。登録していない人には大きな事案だけ「使っていますか」と聞く
+// A 速報：そのサービスを登録している人にはすぐ。登録していない人への「使っていますか」は、みまもりプランの人だけ（大きな事案と、登録した分野の事案）
 // B 続報：登録している人だけ、5つの条件のときだけ（見舞金の発表・申請開始・期限前・対象者の変更や訂正・詐欺の注意喚起）
 // D 無料：速報は月1件まで（見舞金ありの速報と B の1・2は無制限）、期限前は3日前に1回。有料：A・B すべて、期限は7日前と前日
 // E 1人1日1通まで（同じ日の分は1通にまとめる）。有料の期限前日と訂正だけは例外
+// F 続報：中身（金額・対象・手続き・期限・件数）が前に送ったものと同じなら送らない。同じ事案の2通目からはその日は送らず、
+//   当日分を1通にまとめて次に回す（訂正は例外で、すぐ送る）
 import { json, jstDate, jstMonth, nowIso } from "./util.js";
 import { lineCall, liveDelivery, operatorPush, text } from "./line.js";
 import { AFTER_LAUNCH_OK, beforeLaunch, ensureLaunched } from "./launch.js";
 import { deliveryGate, shutdownState } from "./shutdown.js";
-import { enqueue, pushNow } from "./outbox.js";
+import { enqueue, enqueueMerged, pushNow } from "./outbox.js";
 import { sameCategoryIds, serviceNames } from "./public.js";
 
 // kind ごとの届け先。free: 無料の人に届けるか（"capA"＝月1件まで）、prio: 無料の人の順位（A13）、exempt: 1日1通の例外
@@ -33,6 +35,14 @@ export const KINDS = {
 };
 // 訂正：無料・有料にかかわらず、前のお知らせを受け取った全員に送る（受け取った記録がない古い事案は、登録している人へ）
 export const CORRECTION_KINDS = new Set(["followup_correction", "correction"]);
+// 続報のまとまり（F）。同じまとまりで中身が同じなら送らない。訂正・速報・期限前の知らせは入れない
+export const FOLLOWUP_GROUP = {
+  alert: "money", followup_compensation: "money", followup_application: "money", followup_eligibility: "money", press_notice: "money",
+  followup_scam: "scam", followup_lawsuit: "lawsuit",
+};
+// 続報の中身：金額・対象・手続き・期限・件数（と見舞金の有無）
+const CONTENT_FIELDS = ["compensation_status", "amount_yen", "amount_text", "eligibility", "who_is_affected", "application_required", "application_url", "deadline", "affected_count"];
+export const followupPrint = (record = {}) => JSON.stringify(CONTENT_FIELDS.map((f) => record[f] ?? null));
 const ID_OK = /^[A-Za-z0-9_.:-]{1,120}$/;
 
 // 前のお知らせを受け取った人（19時のまとめ送りを待っている人を含む。ブロックした人を除く）
@@ -132,6 +142,19 @@ export async function deliver(req, env) {
       return json({ paid: entries.filter((e) => e.paid).length, free: entries.filter((e) => !e.paid).length, to: "recipients", ...r });
     }
   }
+  // F：中身が変わらない続報は送らない。同じ事案の続報をきょうすでに送っていたら、当日分は1通にまとめて次に回す
+  const grp = FOLLOWUP_GROUP[kind];
+  let mergeDay = false;
+  if (grp) {
+    const fp = followupPrint(record);
+    const prev = await env.DB.prepare("SELECT fp FROM followup_sent WHERE incident_id = ? AND grp = ?").bind(incident_id, grp).first("fp");
+    if (prev === fp) return json({ paid: 0, free: 0, skipped: "unchanged" });
+    const today = jstDate();
+    mergeDay = !!(await env.DB.prepare("SELECT 1 FROM followup_sent WHERE incident_id = ? AND day = ?").bind(incident_id, today).first());
+    await env.DB.prepare("INSERT INTO followup_sent (incident_id, grp, fp, day, at) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT(incident_id, grp) DO UPDATE SET fp = excluded.fp, day = excluded.day, at = excluded.at")
+      .bind(incident_id, grp, fp, today, nowIso()).run();
+  }
   const month = jstMonth();
   const compensation =record.compensation_status === "あり" || record.has_compensation === true;
   const capA = k.free === "capA" && !compensation;       // 見舞金ありの速報は B-1 と同じく無制限
@@ -150,11 +173,11 @@ export async function deliver(req, env) {
     else if (r.plan !== "paid" && freeOk(r) && free_text) entries.push({ user_id: r.user_id, priority: freePrio, text: free_text, qr: null, capA });
   }
   // 登録していない人に「使っていますか」と聞く（答えた人・登録を済ませていない人には聞かない）
-  // 無料版：大きな事案だけ。みまもりプラン：大きな事案＋登録した分野（同じ category）の事案（追加 B の3）
+  // みまもりプランの人だけ：大きな事案＋登録した分野（同じ category）の事案（追加 B の3）。無料版には聞かない（通知を減らすため）
   if (k.ask && b.ask_text) {
     const cat = b.big ? [] : await sameCategoryIds(env, sids);
     if (b.big || cat.length) {
-      const catSql = b.big ? "" : ` AND u.plan = 'paid' AND EXISTS (SELECT 1 FROM user_services c WHERE c.user_id = u.user_id AND c.service_id IN (${cat.map(() => "?").join(",")}))`;
+      const catSql = b.big ? " AND u.plan = 'paid'" : ` AND u.plan = 'paid' AND EXISTS (SELECT 1 FROM user_services c WHERE c.user_id = u.user_id AND c.service_id IN (${cat.map(() => "?").join(",")}))`;
       const others = (await env.DB.prepare(
         "SELECT u.user_id, u.plan, u.free_leak_month FROM users u WHERE u.blocked = 0 AND u.registered_at IS NOT NULL " +
         `AND NOT EXISTS (SELECT 1 FROM user_services s WHERE s.user_id = u.user_id AND s.service_id IN ${inList}) ` +
@@ -162,15 +185,15 @@ export async function deliver(req, env) {
       ).bind(...sids, incident_id, ...cat).all()).results;
       for (const r of others) {
         if (r.plan === "paid") entries.push({ user_id: r.user_id, priority: 1, text: b.ask_text, qr: `ask:${incident_id}`, paid: true });
-        else if (freeOk(r)) entries.push({ user_id: r.user_id, priority: freePrio, text: b.ask_text, qr: `ask:${incident_id}`, capA });
       }
     }
   }
   // 有料の人と訂正はすぐ。無料版は1日1回まとめて（19時。追加 B の3）。A13 の順位と枠のルールはまとめ送りでもそのまま
-  const immediate = entries.filter((e) => e.paid || k.exempt);
-  const later = entries.filter((e) => !e.paid && !k.exempt);
-  const r = await pushNow(env, immediate, { kind, incident_id, service_id, exempt: !!k.exempt });
-  if (later.length) await enqueue(env, later, { kind, incident_id });
+  // F：同じ事案の続報をきょうすでに送っていたら、だれにもすぐには送らず、待っている分に1通にまとめる
+  const immediate = mergeDay ? [] : entries.filter((e) => e.paid || k.exempt);
+  const later = mergeDay ? entries : entries.filter((e) => !e.paid && !k.exempt);
+  const r = await pushNow(env, immediate, { kind, incident_id, service_id, exempt: !!k.exempt, merge: !!grp });
+  if (later.length) await (grp ? enqueueMerged : enqueue)(env, later, { kind, incident_id });
 
   // 無料の速報は月1件まで：実際に届けた人（またはまとめ送りに入れた人）の月を記録する
   const capped = entries.filter((e) => e.capA).map((e) => e.user_id);

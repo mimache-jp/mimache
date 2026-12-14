@@ -73,7 +73,7 @@ test("無料の速報は月1件まで。見舞金ありの速報と、見舞金�
   assert.equal(await free("reminder_free", "L1"), 1);
 });
 
-test("大きな事案は、登録していない人に「使っていますか」と聞く。対象者かどうかは聞かない", async () => {
+test("大きな事案は、登録していないみまもりプランの人だけに「使っていますか」と聞く（無料版には聞かない）。対象者かどうかは聞かない", async () => {
   const { env, sent } = setup();
   await users(env, [["reg", "free"]]);
   await users(env, [["other", "free"], ["otherp", "paid"]], null);
@@ -84,7 +84,7 @@ test("大きな事案は、登録していない人に「使っていますか�
   const asked = m.filter((x) => x.body.messages[0].text.startsWith("【漏えいの公式発表】"));
   assert.deepEqual(asked.flatMap((x) => x.body.to).sort(), ["otherp"]);          // 有料はすぐ
   const q = (await env.DB.prepare("SELECT user_id, qr FROM outbox WHERE status = 'queued' ORDER BY user_id").all()).results;
-  assert.deepEqual(q.map((x) => [x.user_id, x.qr]), [["other", "ask:B1"], ["reg", null]]);   // 無料は19時（ボタンつき）
+  assert.deepEqual(q.map((x) => [x.user_id, x.qr]), [["reg", null]]);   // 無料版は登録した人の速報だけ（19時）。「使っていますか」は送らない
   const qr = asked[0].body.messages[0].quickReply.items.map((x) => [x.action.label, x.action.data]);
   assert.deepEqual(qr, [["使っている", "u=yes&i=B1"], ["以前使っていた", "u=past&i=B1"], ["分からない", "u=unsure&i=B1"], ["使っていない", "u=no&i=B1"]]);
   assert.ok(!JSON.stringify(m).includes("対象者ですか"));

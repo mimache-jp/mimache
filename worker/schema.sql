@@ -426,3 +426,14 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   sealed TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- 続報の重複を防ぐ（worker/src/deliver.js の F）。事案と続報のまとまりごとに、最後に送った中身（金額・対象・手続き・期限・件数）と日付
+CREATE TABLE IF NOT EXISTS followup_sent (
+  incident_id TEXT NOT NULL,
+  grp TEXT NOT NULL,                      -- money（見舞金・申請・対象）/ scam（詐欺の注意）/ lawsuit（集団訴訟）
+  fp TEXT NOT NULL,                       -- 中身の指紋（同じなら送らない）
+  day TEXT NOT NULL,                      -- その事案の続報を最後に送った日（JST。同じ日の2通目からはまとめる）
+  at TEXT NOT NULL,
+  PRIMARY KEY (incident_id, grp)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_sent_day ON followup_sent(incident_id, day);

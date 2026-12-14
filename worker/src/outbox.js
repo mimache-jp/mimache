@@ -46,6 +46,22 @@ export async function enqueue(env, entries, { kind, incident_id }) {
   }
 }
 
+// 続報（F）：同じ人・同じ事案の待っている続報があれば、1通にまとめる（新しい文を足す。長すぎるときは新しい文だけにする）
+const MERGE_KINDS = ["alert", "followup_compensation", "followup_application", "followup_eligibility", "press_notice", "followup_scam", "followup_lawsuit"];
+export async function enqueueMerged(env, entries, { kind, incident_id }) {
+  const fresh = [];
+  for (const e of entries) {
+    const row = await env.DB.prepare(
+      `SELECT id, text FROM outbox WHERE status = 'queued' AND user_id = ? AND incident_id = ? AND kind IN (${MERGE_KINDS.map(() => "?").join(",")}) ORDER BY id DESC LIMIT 1`
+    ).bind(e.user_id, incident_id || "", ...MERGE_KINDS).first();
+    if (!row) { fresh.push(e); continue; }
+    const joined = row.text.includes(e.text) ? row.text : `${row.text}\n\n${e.text}`;
+    await env.DB.prepare("UPDATE outbox SET text = ?, kind = ?, priority = MIN(priority, ?), qr = COALESCE(?, qr) WHERE id = ?")
+      .bind(joined.length > 4900 ? e.text : joined, kind, e.priority, e.qr || null, row.id).run();
+  }
+  if (fresh.length) await enqueue(env, fresh, { kind, incident_id });
+}
+
 async function inChunks(env, sql, ids, ...head) {
   const out = [];
   for (let i = 0; i < ids.length; i += 90) {
@@ -56,7 +72,7 @@ async function inChunks(env, sql, ids, ...head) {
 }
 
 // すぐに送る（1日1通の決まりと枠の配分のうえで）。entries: [{ user_id, priority, text, qr }]
-export async function pushNow(env, entries, { kind, incident_id, service_id, exempt = false }, now = new Date()) {
+export async function pushNow(env, entries, { kind, incident_id, service_id, exempt = false, merge = false }, now = new Date()) {
   if (!entries.length) {
     await recordDelivery(env, { incident_id, service_id, kind });
     return { sent_now: 0, queued: 0 };
@@ -115,7 +131,7 @@ export async function pushNow(env, entries, { kind, incident_id, service_id, exe
       await env.DB.prepare(`UPDATE users SET last_push_day = ? WHERE user_id IN (${part.map(() => "?").join(",")})`).bind(today, ...part).run();
     }
   }
-  if (later.length) await enqueue(env, later, { kind, incident_id });
+  if (later.length) await (merge ? enqueueMerged : enqueue)(env, later, { kind, incident_id });
   const top = ready.length ? Math.min(...ready.map((e) => e.priority)) : null;
   await recordDelivery(env, { incident_id, service_id, kind, priority: top, paid_users: paidUsers, free_users: freeUsers, messages: byUser.size, queued: later.length });
   return { sent_now: byUser.size, queued: later.length };
