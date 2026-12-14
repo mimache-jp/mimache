@@ -688,9 +688,13 @@ def write_pending_checks() -> bool:
         return False
     try:
         held = downgrade_checks(_held_incidents())
-    except Exception as e:
+    except Exception as e:                            # 状態を読めないときは、前の一覧の downgrade をそのまま残す
         log_event("pending_checks_error", error=str(e)[:200])
-        return False
+        try:
+            prev = json.loads(PENDING_CHECKS.read_text(encoding="utf-8")) if PENDING_CHECKS.exists() else {}
+        except ValueError:
+            prev = {}
+        held = [c for c in prev.get("checks", []) if c.get("type") == "downgrade"]
     body = json.dumps(pending_checks(rows, held), ensure_ascii=False, indent=1) + "\n"
     old = PENDING_CHECKS.read_text(encoding="utf-8") if PENDING_CHECKS.exists() else ""
     if old == body:

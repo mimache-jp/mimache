@@ -54,7 +54,7 @@ class ClaudeCheckTest(Base):
         worker, sent, notes = [], [], []
         with mock.patch.object(review, "_worker", side_effect=lambda m, p, b=None: worker.append((m, p, b)) or {}), \
                 mock.patch("pipeline.outbound.deliver", side_effect=lambda *a, **k: sent.append((a, k))), \
-                mock.patch("pipeline.outbound.notify_operator", side_effect=notes.append):
+                mock.patch("pipeline.outbound.notify_operator", side_effect=lambda t, **k: notes.append(t)):
             res = claude_check.apply(c, SERVICES, incidents, [ROW] if rows is None else rows, T,
                                      polite=pages if pages is not None else Pages({URL: PAGE}), call=call or haiku(), source="data/claude_checks/x.json")
         return res, worker, sent, notes
