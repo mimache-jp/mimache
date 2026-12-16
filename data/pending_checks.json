@@ -1,22 +1,4 @@
 {
  "note": "Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」。type が downgrade のものは、確認済みの見舞金を下げる・なくす読み取り：公式で確かめて data/downgrade_decisions.json に {事案ID: \"send\"（訂正を送る）| \"discard\"（捨てる）} を書く",
- "checks": [
-  {
-   "id": "sagawa-press-a639dd7f2817",
-   "company": "佐川急便株式会社",
-   "official_url_candidate": "https://www2.sagawa-exp.co.jp/information/list/",
-   "press_amount": 2000,
-   "press_amounts": "日本経済新聞 100,000円・ITmedia 2,000円・時事通信 2,000円",
-   "press": [
-    {
-     "outlet": "ITmedia",
-     "url": "https://www.itmedia.co.jp/news/article/2610/01/2000001933/"
-    },
-    {
-     "outlet": "時事通信",
-     "url": "https://www.jiji.com/jc/article?k=2026100200986&g=eco"
-    }
-   ]
-  }
- ]
+ "checks": []
 }
