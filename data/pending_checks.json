@@ -1,37 +1,4 @@
 {
  "note": "Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」。type が downgrade のものは、確認済みの見舞金を下げる・なくす読み取り：公式で確かめて data/downgrade_decisions.json に {事案ID: {\"decision\": \"send\"（訂正を送る）| \"discard\"（捨てる）, \"held_at\": その held_at, \"official_url\": 確かめたURL, \"checked_at\": 日付}} を書く",
- "checks": [
-  {
-   "id": "imp-satudora-co-jp-6d28ec0f1d7c1a35",
-   "type": "downgrade",
-   "company": "",
-   "official_url_candidate": "https://satudora.co.jp/news",
-   "held_at": "2026-12-19T08:25:41.674852+09:00",
-   "recorded": {
-    "compensation_status": "あり",
-    "amount_yen": 500
-   },
-   "read": {
-    "compensation_status": "不明",
-    "amount_yen": null,
-    "retracted": false
-   }
-  },
-  {
-   "id": "times-fff49569973c6ee7",
-   "type": "downgrade",
-   "company": "パーク２４株式会社",
-   "official_url_candidate": "https://www.park24.co.jp/news/2026/12/20261217-1.html",
-   "held_at": "2026-12-17T10:08:33.212703+09:00",
-   "recorded": {
-    "compensation_status": "あり",
-    "amount_yen": 3000
-   },
-   "read": {
-    "compensation_status": "不明",
-    "amount_yen": null,
-    "retracted": false
-   }
-  }
- ]
+ "checks": []
 }
