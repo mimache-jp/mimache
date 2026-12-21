@@ -8,8 +8,8 @@
   "monthly_searches": 300,
   "yen_per_usd": 155,
   "discovery": {
-   "note": "検索での発見（pipeline/discover.py）。every_hours ごとに searches_per_run 回検索する（quiet_hours_jst の間は休む。月に約130回・約3ドル）。確認に使う検索 reserve_searches 回分は残す。月の費用の上限（monthly_usd）は変えない",
-   "enabled": true,
+   "note": "検索での発見（pipeline/discover.py）。Google アラートの取り込み（tools/alerts）で足りるので止めている（費用を抑えるため）。有効にすると every_hours ごとに searches_per_run 回検索する",
+   "enabled": false,
    "every_hours": 4,
    "searches_per_run": 1,
    "reserve_searches": 60,

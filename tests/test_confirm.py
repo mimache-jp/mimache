@@ -132,6 +132,11 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(notify.call_count, 1)
         self.assertIn("correct", notify.call_args.args[0])
 
+    def test_self_voice_ignores_news_with_operator_footer(self):
+        news = "見本損保で不正アクセス、顧客情報が流出か。同社によると…同社は調査中。" + "…" * 50 + "運営会社：当社は情報セキュリティの記事を配信しています"
+        self.assertFalse(confirm.self_voice(news))
+        self.assertTrue(confirm.self_voice("外部委託先への不正アクセスによるお客さま情報の漏えいについて。当社が利用する…当社は"))
+
     def test_site_name_from_title(self):
         self.assertEqual(confirm.site_name("<title>【公式】損保ジャパン</title>"), "損保ジャパン")
         self.assertEqual(confirm.site_name("<title>見本商事 | 公式サイト</title>"), "見本商事")

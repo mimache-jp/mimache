@@ -33,7 +33,9 @@ NOT_OFFICIAL = ["security-next.com", "netsecurity.ne.jp", "prtimes.jp", "atpress
                 "businessinsider.jp", "toyokeizai.net", "diamond.jp", "president.jp", "cnet.com", "techcrunch.com",
                 "gov-online.go.jp", "wordpress.com", "ameblo.jp", "line.me", "bit.ly", "t.co",
                 "iid.co.jp", "newsnext.co.jp",   # 手がかりの取得元（専門ニュース）の運営会社のサイト
-                "techno-edge.net", "xn--u9jugla0b3c4ai9yif2582a27xa.jp"]   # 2026-12 に公式と取り違えた報道・まとめのサイト
+                "techno-edge.net", "xn--u9jugla0b3c4ai9yif2582a27xa.jp",   # 2026-12 に公式と取り違えた報道・まとめのサイト
+                "security-karte.jp", "rocket-boys.co.jp", "bsrweb.jp", "smartscope.blog", "atsoho.com", "st-hakky.com",
+                "selectra.jp", "cybersecurity-jp.com", "securityaffairs.com"]
 # 公式と取り違えて自動追加した根拠（報道ではないが、何年も前の別の事案のページなど）。見つけたら取り消す
 REJECTED_EVIDENCE = {"https://www.capcom.co.jp/ir/english/news/html/e201116.html"}
 # 会社が自分で出したお知らせの言い方（報道は「同社」と書く）。未登録の会社を公式と認めるときに使う
@@ -129,10 +131,18 @@ def page_confirms(text: str, company: str) -> bool:
     return core_name(company) in t and any(w in head for w in LEAK_WORDS)
 
 
+OTHER_WORDS = ("同社", "同行", "同グループ", "同法人", "同機構", "同協会", "同院", "同校", "同大学", "同市", "同町", "同店")
+
+
 def self_voice(text: str) -> bool:
-    """会社が自分で出した文か（「当社」「弊社」など）。報道・まとめのサイトを公式と取り違えないため。"""
+    """会社が自分で出した文か。漏えいの語が出てから先の本文で、「当社・弊社」などが「同社」などより多いこと。
+    報道・まとめのサイト（「同社によると」と書き、運営会社の「当社」がフッターにだけある）を公式と取り違えないため。"""
     t = nfkc(text)
-    return any(w in t for w in SELF_WORDS)
+    hits = [t.find(w) for w in LEAK_WORDS if w in t]
+    body = t[max(0, min(hits) - 400):] if hits else t
+    own = sum(body.count(w) for w in SELF_WORDS)
+    other = sum(body.count(w) for w in OTHER_WORDS)
+    return own > 0 and own > other
 
 
 def recent_head(text: str, t: datetime | None = None) -> bool:
