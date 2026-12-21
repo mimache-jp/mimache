@@ -116,6 +116,22 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(lead["status"], "confirmed")                                     # 次の確認で、その会社の公式ページとして確かめた
         self.assertTrue(incidents[lead["incident"]]["url"].startswith("https://www.mihon-sonpo.co.jp/"))
 
+    def test_sent_incident_from_a_news_site_is_withdrawn_and_rechecked(self):
+        common.save_json(common.STATE / "services_auto.json", {
+            "auto-techno-edge-net": {"name": "食べログ", "domains": ["techno-edge.net"], "auto_added": True,
+                                     "evidence_url": "https://www.techno-edge.net/"}})
+        incidents = {"x": {"id": "x", "service_id": "auto-techno-edge-net", "status": "tracking", "sent_kinds": ["flash"], "lead_id": "L"}}
+        leads = {"L": {"status": "confirmed", "incident": "x", "checks": 5, "searched": True}}
+        with mock.patch("pipeline.outbound.dry_run", return_value=False), mock.patch("pipeline.outbound.notify_operator") as notify:
+            confirm.purge_bad_autos({"auto-techno-edge-net": {}}, incidents, leads)
+            confirm.purge_bad_autos({"auto-techno-edge-net": {}}, incidents, leads)       # 2回目は知らせない
+        self.assertEqual(incidents["x"]["status"], "withdrawn")                              # これ以上は送らない
+        self.assertTrue(incidents["x"]["ended"])
+        self.assertEqual(leads["L"]["status"], "checking")                                   # 本当の公式ページを探し直す
+        self.assertNotIn("searched", leads["L"])
+        self.assertEqual(notify.call_count, 1)
+        self.assertIn("correct", notify.call_args.args[0])
+
     def test_site_name_from_title(self):
         self.assertEqual(confirm.site_name("<title>【公式】損保ジャパン</title>"), "損保ジャパン")
         self.assertEqual(confirm.site_name("<title>見本商事 | 公式サイト</title>"), "見本商事")

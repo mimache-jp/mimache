@@ -1,4 +1,8 @@
-"""① 発見：漏えい事案の「手がかり」を広く集める（tracking-design.md 2.）。AI は使わない。
+"""① 発見：漏えい事案の「手がかり」を広く集める（tracking-design.md 2.）。
+
+- 専門ニュースの RSS だけでは、大きな会社の発表（2026-12 の損保ジャパン・大和証券など、委託先の事案）を取りこぼす。
+  config/costs.json の ai.discovery を有効にすると、決まった間隔で検索 API（小さいモデル＋ウェブ検索）を使い、
+  会社が自社サイトに出した漏えいのお知らせを直接探して手がかりにする（見出しと URL だけ。事実としては使わない）
 
 - 取得元は data/lead_sources.json（セキュリティ専門ニュースの RSS など）。30分ごとに、条件付き取得（ETag / If-Modified-Since）で読む
 - 見出しのキーワードで、漏えいと関係ない記事（キャンペーン・採用・脆弱性の修正だけの記事など）を落とす
@@ -10,7 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import urllib.parse
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from . import common
 from .common import html_to_text, load_json, log_event, now, save_json, sha
@@ -124,6 +128,66 @@ def items_from(kind: str, url: str, body: str) -> list[tuple[str, str]]:
     return [(urllib.parse.urljoin(url, h), tx) for h, tx in links if h and tx]
 
 
+DISCOVERY_SYSTEM = """あなたは、日本の企業・団体が自社のウェブサイトに出した「個人情報の漏えい・不正アクセス」のお知らせを探す係です。
+報道やまとめではなく、会社・団体自身の公式サイトのお知らせ（お詫び・お知らせ・プレスリリース・PDF）を探します。
+指定の検索語を参考に、ウェブ検索を使ってください。返事は短く「見つかった」または「見つからない」だけで構いません。"""
+DISCOVERY_QUERIES = ["個人情報 漏えい お詫び {d}", "不正アクセス お客様情報 お知らせ {d}", "委託先 不正アクセス 個人情報 流出 {d}",
+                     "ランサムウェア 被害 個人情報 お知らせ {d}", "情報漏えいの可能性 お詫び {d}"]
+
+
+def discovery_cfg() -> dict:
+    cfg = (load_json(common.ROOT / "config" / "costs.json", {}).get("ai") or {}).get("discovery") or {}
+    return {"enabled": bool(cfg.get("enabled")), "every_hours": float(cfg.get("every_hours", 2)),
+            "per_run": int(cfg.get("searches_per_run", 2)), "reserve": int(cfg.get("reserve_searches", 40)),
+            "quiet": cfg.get("quiet_hours_jst", [1, 6])}
+
+
+def search_discovery(state: dict, t, call=None) -> list[str]:
+    """検索 API で、会社の公式サイトに出た漏えいのお知らせを直接探す。手がかり（direct_urls つき）の id を返す。
+    確認（confirm）に使う検索の分（reserve）は残す。"""
+    from . import ai
+    from .confirm import not_official, notice_url
+    call = call or ai.call
+    c = discovery_cfg()
+    if not c["enabled"]:
+        return []
+    meta = state.setdefault("discovery", {})
+    last = meta.get("at")
+    if last and t < datetime.fromisoformat(last) + timedelta(hours=c["every_hours"]):
+        return []
+    if c["quiet"] and c["quiet"][0] <= t.hour < c["quiet"][1]:
+        return []
+    meta["at"] = t.isoformat()
+    new_ids = []
+    d = f"{t.year}年{t.month}月{t.day}日"
+    start = int(meta.get("next", 0))
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]
+    for i in range(c["per_run"]):
+        if ai.searches_left(t) <= c["reserve"]:
+            break
+        q = DISCOVERY_QUERIES[(start + i) % len(DISCOVERY_QUERIES)].format(d=d)
+        try:
+            res = call(ai.SMALL, DISCOVERY_SYSTEM, f"検索語：{q}", purpose="discovery", max_tokens=400, tools=tools, effort="low")
+        except Exception as e:
+            log_event("discovery_error", error=str(e)[:200])
+            continue
+        for block in res.get("content", []):
+            if block.get("type") != "web_search_tool_result" or not isinstance(block.get("content"), list):
+                continue
+            for r in block["content"]:
+                url, title = (r or {}).get("url") or "", (r or {}).get("title") or ""
+                if not url.startswith("https://") or not is_lead_title(title):
+                    continue
+                lid, is_new = add_lead(state, title, url, "web-search", t)
+                if is_new:
+                    if notice_url(url) and not not_official(url):
+                        state["leads"][lid]["direct_urls"] = [url]      # 会社自身のページかもしれない：まずそのページで確かめる
+                    new_ids.append(lid)
+    meta["next"] = (start + c["per_run"]) % len(DISCOVERY_QUERIES)
+    print(f"- 検索での発見：新しい手がかり {len(new_ids)}件")
+    return new_ids
+
+
 def discover(polite, t=None) -> list[str]:
     """取得元を読み、新しい手がかりの id を返す。状態は state/leads.json。"""
     t = t or now()
@@ -156,6 +220,10 @@ def discover(polite, t=None) -> list[str]:
         feeds[src["id"]] = {"at": t.isoformat(), "ok": True, "note": "", "etag": res.get("etag"),
                             "last_modified": res.get("last_modified"), "items": len(items)}
         print(f"- {src['name']}：{len(items)}件・漏えいの手がかり {hits}件（うち新しい事案 {sum(1 for i in new_ids if src['id'] in state['leads'][i]['sources'])}件）")
+    try:
+        new_ids += search_discovery(state, t)
+    except Exception as e:
+        log_event("discovery_error", error=str(e)[:200])
     prune(state, t)
     save_json(common.STATE / "leads.json", state)
     common.bump_metric("leads", len(new_ids), t)

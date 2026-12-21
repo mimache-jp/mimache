@@ -409,8 +409,9 @@ TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 
 
 def is_vendor_notice(text: str) -> bool:
-    head = nfkc(text)[:HEAD_CHARS * 2]
-    return "提供" in head and any(w in head for w in VENDOR_WORDS)
+    # サイトのメニューが本文の前に長く入ることがあるので、冒頭に限らず全体で見る
+    body = nfkc(text)
+    return "提供" in body and any(w in body for w in VENDOR_WORDS) and any(w in body for w in LEAK_WORDS)
 
 
 def site_name(html: str) -> str:
@@ -434,7 +435,7 @@ def vendor_leads(polite, leads: dict, inc: dict, text: str, company: str, t: dat
     if t < first + timedelta(hours=VENDOR_SEARCH_AFTER[len(done)]):
         return 0
     done.append(t.isoformat())
-    products = PRODUCT_RE.findall(nfkc(text)[:HEAD_CHARS * 2])
+    products = PRODUCT_RE.findall(nfkc(text))
     name = products[0] if products else company
     vendor_dom = verify.registrable_domain(inc["url"])
     urls = search_candidates(name, call, VENDOR_SEARCH_SYSTEM,
@@ -486,7 +487,9 @@ def vendor_pass(polite, leads: dict, incidents: dict, services: dict, t: datetim
             inc["vendor"] = is_vendor_notice(page)
             if not inc["vendor"]:
                 continue
-            inc["vendor_head"] = nfkc(page)[:HEAD_CHARS * 2]
+            body = nfkc(page)
+            at = min([body.find(w) for w in VENDOR_WORDS if w in body] or [0])
+            inc["vendor_head"] = body[max(0, at - 1500):at + 1500]       # 利用企業の言葉のまわり（サービス名「〜」を取る）
         if not inc.get("vendor"):
             continue
         company = (services.get(inc.get("service_id")) or {}).get("name", "")
@@ -494,20 +497,46 @@ def vendor_pass(polite, leads: dict, incidents: dict, services: dict, t: datetim
     return total
 
 
-def purge_bad_autos(services: dict, incidents: dict) -> list[str]:
-    """根拠がお知らせのページではない（問い合わせ・方針のページ、手がかりの取得元のサイトなど）自動追加を取り消す。
-    まだ利用者に送っていない事案だけを消す（送ったものは訂正の扱いにするため残す）。"""
+def purge_bad_autos(services: dict, incidents: dict, leads: dict | None = None) -> list[str]:
+    """根拠が会社のお知らせのページではない（報道・まとめのサイト、問い合わせ・方針のページなど）自動追加を取り消す。
+    まだ利用者に送っていない事案は消す。すでに送った事案は、それ以上送らないように止め（withdrawn）、運営者に訂正を頼む。
+    どちらも、もとの手がかりを確認し直しに戻す（厳しくした条件で、本当の公式ページを探し直す）。"""
     path = common.STATE / "services_auto.json"
     autos = load_json(path, {})
-    bad = [sid for sid, s in autos.items() if s.get("auto_added") and (
+    bad = [sid for sid, s in autos.items() if s.get("auto_added") and not s.get("withdrawn") and (
         not notice_url(s.get("evidence_url") or "") or not_official(s.get("evidence_url") or "")
         or (s.get("evidence_url") or "") in REJECTED_EVIDENCE)]
     from .outbound import dry_run
+    t = now()
+
+    def recheck(inc: dict) -> None:
+        lead = (leads or {}).get(inc.get("lead_id") or "")
+        if lead:
+            lead.update(status="checking", checks=0, next_check=t.isoformat(), rechecked_after_withdraw=True)
+            lead.pop("incident", None)
+            lead.pop("searched", None)
+
     for sid in bad:
-        # 本当に送った事案があるときは残す（試運転で記録だけしたものは送っていないので消してよい）
-        if not dry_run() and any(i.get("service_id") == sid and i.get("sent_kinds") for i in incidents.values()):
+        mine = [k for k, i in incidents.items() if i.get("service_id") == sid]
+        sent = [k for k in mine if incidents[k].get("sent_kinds")]
+        if sent and not dry_run():
+            # 送ってしまった事案：これ以上は送らない。運営者に、送った人への訂正（correct の link）を頼む
+            for iid in mine:
+                incidents[iid].update(status="withdrawn", ended=True, withdrawn_at=t.isoformat())
+                recheck(incidents[iid])
+            autos[sid]["withdrawn"] = True
+            log_event("auto_withdrawn", service_id=sid, evidence_url=autos[sid].get("evidence_url"), incidents=sent)
+            print(f"自動追加を止めました（送ったお知らせあり）：{autos[sid].get('name')}（根拠：{autos[sid].get('evidence_url')}）")
+            try:
+                from . import outbound
+                outbound.notify_operator(
+                    f"【要対応】{autos[sid].get('name')}の件で、公式ではないページ（{autos[sid].get('evidence_url')}）を公式としてお知らせしていました。"
+                    f"これ以上は送りません。送った人への訂正は Actions の correct（what：link）で：{'、'.join(sent)}", quiet=True)
+            except Exception:
+                pass
             continue
-        for iid in [k for k, i in incidents.items() if i.get("service_id") == sid]:
+        for iid in mine:
+            recheck(incidents[iid])
             del incidents[iid]
         services.pop(sid, None)
         log_event("auto_removed", service_id=sid, evidence_url=autos[sid].get("evidence_url"))
@@ -521,10 +550,10 @@ def purge_bad_autos(services: dict, incidents: dict) -> list[str]:
 def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, call=ai.call) -> list[str]:
     """手がかりを確かめ、公式ページが見つかったものを incidents に足す。足した事案の id を返す。"""
     t = t or now()
-    purge_bad_autos(services, incidents)
     path = common.STATE / "leads.json"
     state = load_json(path, {})
-    leads = state.get("leads", {})
+    leads = state.setdefault("leads", {})
+    purge_bad_autos(services, incidents, leads)
     fresh = sorted(((lid, l) for lid, l in leads.items() if l.get("status") == "new"), key=lambda x: x[1]["first_seen"])
     if fresh:
         classify(fresh, call)
