@@ -143,7 +143,7 @@ def x_post(service_name: str, rec: dict) -> str:
 
 def lint(*texts: str) -> list[str]:
     """配信前の最終点検。禁止語があれば配信しない（決まった注意書きの文は除いて調べる）。"""
-    cleaned = [t.replace(NO_JUDGE, "").replace(NOT_GUARANTEED, "") for t in texts]
+    cleaned = [t.replace(NO_JUDGE, "").replace(NOT_GUARANTEED, "").replace(LAWSUIT_NOTE, "") for t in texts]
     return verify.banned_words_in(*cleaned) + message_banned(*cleaned)
 
 
@@ -357,9 +357,19 @@ def no_amount(company: str, service_name: str, rec: dict, today: date, paid: boo
     return "\n".join(lines)
 
 
-def lawsuit(company: str, group: str, url: str) -> str:
-    """集団訴訟・原告募集（next-batch.md 追加 A の10）。事実と公式ページだけ。参加を勧めない・判断しない。"""
-    return f"【お知らせ】{company}の件で、{group}が原告の募集を公表しています（公式ページ）。\n公式ページ：{url}"
+LAWSUIT_NOTE = ("※表は弁護団の公式ページの記載です。請求額は弁護団が会社に求める額で、受け取れる額ではありません。"
+                "参加するかどうか、費用、敗訴したときの負担は、弁護団にご確認ください。"
+                "みまチェは弁護団と関係がなく、参加をおすすめするものではありません。")
+
+
+def lawsuit(company: str, group: str, url: str, terms: list[dict] | None = None) -> str:
+    """集団訴訟・原告募集（next-batch.md 追加 A の10。有料プランの人だけ）。事実と公式ページだけ。参加を勧めない・判断しない。
+    terms：弁護団の公式ページの引用で確かめた条件（confirm.lawsuit_terms）。あれば表にし、小さな注意書きを添える。"""
+    head = f"【お知らせ】{company}の件で、{group}が原告の募集を公表しています（公式ページ）。"
+    if not terms:
+        return f"{head}\n公式ページ：{url}"
+    rows = "\n".join(f"・{r['label']}：{r['value']}" for r in terms)
+    return f"{head}\n――――――――\n{rows}\n――――――――\n{LAWSUIT_NOTE}\n公式ページ：{url}"
 
 
 def press_reported(company: str, url: str) -> str:

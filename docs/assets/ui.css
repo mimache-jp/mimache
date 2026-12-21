@@ -75,4 +75,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .plans-cmp tr.same+tr.lbl th,.plans-cmp tr.lbl:has(+tr.same) th{background:none}
 .plans-cmp .ck{display:inline-block;margin-right:4px;color:var(--teal)}
 .pc-fine{margin:0}
-@media (max-width:400px){.plans-cmp{font-size:15px}.plans-cmp td,.plans-cmp thead th,.plans-cmp tr.lbl th{padding-left:8px;padding-right:8px}.pc-paid{padding:14px}.pc-price b{font-size:30px}}
+/* 料金表の上の見出しの帯（濃い地に白の太字・アクセントの短い線）と、表の下の小さな注意書き（左に縦線） */
+.pc-hero{background:#14262a;color:#fff;border-radius:var(--r-l);padding:18px 20px 16px;margin:0 0 14px}
+.pc-kicker{margin:0 0 6px;font-size:14px;font-weight:700;letter-spacing:.04em;color:#7fd3d6}
+.pc-title{margin:0;font-size:24px;font-weight:800;line-height:1.45}
+.pc-bar{display:block;width:28px;height:3px;margin:12px 0 8px;background:#ff7a59;border-radius:2px}
+.pc-sub{margin:0;font-size:15px;color:#dce7e8}
+.plans-cmp td.paid{font-size:17px}
+.pc-tag{display:block;width:max-content;margin-top:4px;padding:1px 8px;border-radius:999px;background:#fff;border:1px solid var(--teal);color:var(--teal-d);font-size:12px;font-weight:700}
+.pc-note{margin:10px 0 0;padding-left:10px;border-left:3px solid #ff7a59;font-size:13px;line-height:1.6;color:var(--sub)}
+@media (max-width:400px){.pc-title{font-size:21px}.plans-cmp{font-size:15px}.plans-cmp td,.plans-cmp thead th,.plans-cmp tr.lbl th{padding-left:8px;padding-right:8px}.pc-paid{padding:14px}.pc-price b{font-size:30px}}

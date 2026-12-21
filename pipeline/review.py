@@ -639,7 +639,7 @@ PENDING_CHECKS = ROOT / "data" / "pending_checks.json"
 PENDING_NOTE = ("Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。"
                 "公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。"
                 "確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」。type が downgrade のものは、確認済みの見舞金を下げる・なくす読み取り："
-                "公式で確かめて data/downgrade_decisions.json に {事案ID: \"send\"（訂正を送る）| \"discard\"（捨てる）} を書く")
+                "公式で確かめて data/downgrade_decisions.json に {事案ID: {\"decision\": \"send\"（訂正を送る）| \"discard\"（捨てる）, \"held_at\": その held_at, \"official_url\": 確かめたURL, \"checked_at\": 日付}} を書く")
 
 
 def pending_checks(rows: list[dict], downgrades: list[dict] | None = None) -> dict:
@@ -665,6 +665,7 @@ def downgrade_checks(incidents: dict) -> list[dict]:
             continue
         rec, new = inc.get("record") or {}, h.get("record") or {}
         out.append({"id": iid, "type": "downgrade", "company": rec.get("company") or "", "official_url_candidate": h.get("url"),
+                    "held_at": h.get("at"),
                     "recorded": {"compensation_status": rec.get("compensation_status"), "amount_yen": rec.get("amount_yen")},
                     "read": {"compensation_status": new.get("compensation_status"), "amount_yen": new.get("amount_yen"),
                              "retracted": bool(new.get("retracted"))}})

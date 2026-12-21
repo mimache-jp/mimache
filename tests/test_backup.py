@@ -40,12 +40,28 @@ class BackupContentTest(unittest.TestCase):
     def test_check_command_stops_without_printing_the_value(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "d1.sql"
-            p.write_text("'hanako@example.jp'", encoding="utf-8")
+            p.write_text("INSERT INTO users VALUES('U1','hanako@example.jp');", encoding="utf-8")
             out = io.StringIO()
             with redirect_stdout(out):
                 code = backup.main(["check", str(p)])
             self.assertEqual(code, 1)
             self.assertNotIn("hanako", out.getvalue())
+
+
+class PublicTablesTest(unittest.TestCase):
+    def test_official_notice_contacts_are_not_user_data(self):
+        dump = ("CREATE TABLE users (user_id TEXT);\n"
+                "INSERT INTO \"incident_evidence\" VALUES('a','お問い合わせ：privacy-support@example.co.jp 0120-049-904');\n"
+                "INSERT INTO archive_pages VALUES('/a','<p>support@example.com</p>','t');\n"
+                "INSERT INTO users VALUES('U1','2026-12-12');\n")
+        self.assertEqual(backup.find_personal(backup.user_part(dump)), {})
+        self.assertIn("メールアドレス", backup.find_personal(backup.user_part(dump + "INSERT INTO survey_answers VALUES('U1','a@b.jp');")))
+
+    def test_user_tables_are_checked(self):
+        users = set(tables())
+        for t in ("users", "user_services", "survey_answers", "flash_answers", "statuses", "affiliates", "referrers"):
+            if t in users:
+                self.assertNotIn(t, backup.PUBLIC_TABLES)
 
 
 class RotationTest(unittest.TestCase):
@@ -63,6 +79,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("scripts.backup check", b)
         self.assertLess(b.index("scripts.backup check"), b.index("r2 object put"))   # 調べてから保存する
         self.assertNotIn("wc -l", b)                                                    # 件数を公開のログに出さない
+        self.assertIn("URLは伏せる", b)                                                  # 書き出しのダウンロード URL を公開のログに出さない
+        self.assertIn("steps.check.outcome", b)                                          # 止まった段階を書く（いつも R2 のせいにしない）
         r = (ROOT / ".github" / "workflows" / "restore.yml").read_text(encoding="utf-8")
         self.assertIn("d1 create", r)                                                   # いつも新しいデータベースに復元する
         self.assertNotIn("DROP", r.upper().replace("DROPPED", ""))

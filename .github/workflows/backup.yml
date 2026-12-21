@@ -25,13 +25,19 @@ jobs:
         with:
           python-version: "3.12"
       - name: export D1
+        id: export
         run: |
+          set -o pipefail
           export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
           cd worker
-          npx --yes wrangler@4 d1 export "$(jq -r .d1_name ../config/public.json)" --remote --output "$RUNNER_TEMP/d1.sql"
+          # wrangler は書き出しのダウンロード URL（1時間有効）を表示する。リポジトリは公開でログも誰でも読めるので、URLは伏せる
+          npx --yes wrangler@4 d1 export "$(jq -r .d1_name ../config/public.json)" --remote --output "$RUNNER_TEMP/d1.sql" 2>&1 \
+            | sed -E 's#https?://[^[:space:]]+#[URLは伏せました]#g'
       - name: check no personal data
+        id: check
         run: python -m scripts.backup check "$RUNNER_TEMP/d1.sql"
       - name: upload to R2
+        id: upload
         run: |
           export CLOUDFLARE_ACCOUNT_ID=$(jq -r .cloudflare_account_id config/public.json)
           BUCKET=$(jq -r .r2_backup_bucket config/public.json)
@@ -52,5 +58,9 @@ jobs:
           [ -n "$DELIVER_TOKEN" ] || exit 0
           URL=$(jq -r .worker_url config/public.json)
           RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          jq -n --arg t "【みまチェ】週1回のバックアップに失敗しました。R2 が有効か、CLOUDFLARE_API_TOKEN に R2 の権限があるか確認してください。$RUN" '{text:$t}' \
+          if [ "${{ steps.export.outcome }}" = "failure" ]; then WHY="D1 の書き出しで止まりました（CLOUDFLARE_API_TOKEN に D1 の権限があるか確認してください）"
+          elif [ "${{ steps.check.outcome }}" = "failure" ]; then WHY="利用者の表にユーザーID以外の個人情報らしきものが見つかったので、保存を止めました（ログに種類と件数が出ています）"
+          elif [ "${{ steps.upload.outcome }}" = "failure" ]; then WHY="R2 への保存で止まりました（R2 が有効か、CLOUDFLARE_API_TOKEN に R2 の権限があるか確認してください）"
+          else WHY="準備の段階で止まりました"; fi
+          jq -n --arg t "【みまチェ】週1回のバックアップに失敗しました。$WHY $RUN" '{text:$t}' \
             | curl -sS -X POST "$URL/api/notify-operator" -H "Authorization: Bearer $DELIVER_TOKEN" -H "content-type: application/json" --data @- > /dev/null

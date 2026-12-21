@@ -256,8 +256,8 @@ def apply(c: dict, services: dict, incidents: dict, rows: list[dict], t: datetim
 
 
 def outside(changed: list[str]) -> list[str]:
-    """同じ push で data/claude_checks/ 以外が変わっていたら、そのファイル。"""
-    return [p for p in changed if p.strip() and not p.strip().startswith(PREFIX)]
+    """同じ push で data/claude_checks/ 以外が変わっていたら、そのファイル（金額を下げる読み取りへの判断 data/downgrade_decisions.json は一緒でよい）。"""
+    return [p for p in changed if p.strip() and not p.strip().startswith(PREFIX) and p.strip() != "data/downgrade_decisions.json"]
 
 
 def load_checks(path) -> list[dict]:

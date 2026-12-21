@@ -319,6 +319,17 @@ def apply_downgrade_decisions(incidents: dict, services: dict) -> None:
         inc = incidents.get(iid)
         if not inc or not inc.get("held_downgrade") or inc["service_id"] not in services:
             continue
+        # {"decision": "send|discard", "held_at": "..."}：その時に預けた読み取りにだけ効かせる（あとで別の訂正が来たら、また確かめる）。
+        # 文字列だけの古い書き方は、預けた時刻を問わずに効く
+        if isinstance(what, dict):
+            if what.get("held_at") and what["held_at"] != inc["held_downgrade"].get("at"):
+                continue
+            # held_at がないときは、確かめた日（checked_at）までに預けた読み取りにだけ効かせる
+            if not what.get("held_at") and what.get("checked_at") and (inc["held_downgrade"].get("at") or "")[:10] > what["checked_at"]:
+                continue
+            what = what.get("decision")
+        if what not in ("send", "discard"):
+            continue
         held = inc.pop("held_downgrade")
         if what == "send":
             rec = held["record"]
@@ -659,7 +670,7 @@ def remind(inc: dict, services: dict) -> None:
 def send_lawsuit(inc: dict, services: dict) -> None:
     """集団訴訟・原告募集：弁護団・法律事務所（または裁判所）の公式ページの事実だけを、そのサービスを登録している人へ。"""
     name = services[inc["service_id"]]["name"]
-    msg = templates.lawsuit(name, inc.get("group") or "弁護団", inc["url"])
+    msg = templates.lawsuit(name, inc.get("group") or "弁護団", inc["url"], inc.get("terms"))
     deliver(inc, "followup_lawsuit", "", msg, None)
     inc.update(status="lawsuit_sent", ended=True)
 

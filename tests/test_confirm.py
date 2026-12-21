@@ -10,7 +10,7 @@ from pipeline import common, confirm, discover
 T = datetime(2026, 12, 12, 9, 0, tzinfo=common.JST)
 SERVICES = {"shop": {"name": "サンプル通販", "domains": ["sample-shop.co.jp"], "keywords": ["サンプル通販"]}}
 
-LEAK_PAGE = "<h1>不正アクセスによる個人情報漏えいに関するお詫び</h1><p>株式会社見本商事は…お客様の個人情報が流出した可能性…</p>"
+LEAK_PAGE = "<h1>不正アクセスによる個人情報漏えいに関するお詫び</h1><p>株式会社見本商事は…当社が管理するお客様の個人情報が流出した可能性…</p>"
 SHOP_PAGE = "<h1>不正アクセスによるお客様情報の流出について</h1><p>サンプル通販をご利用のお客様…</p>"
 
 
@@ -73,6 +73,61 @@ class ConfirmTest(unittest.TestCase):
 
     def leads(self):
         return common.load_json(common.STATE / "leads.json", {})["leads"]
+
+    def test_news_site_or_old_page_is_not_taken_as_the_official_site(self):
+        # 報道・まとめのサイト（「同社」と書く）や、何年も前の別の事案のページを、公式と取り違えない
+        for page in ("<h1>見本商事で個人情報が流出</h1><p>同社によると、不正アクセスにより顧客情報が漏えいした。</p>",
+                     "<h1>2020年11月16日 不正アクセスによる個人情報漏えいに関するお詫び</h1><p>当社は見本商事…</p>"):
+            with self.subTest(page=page[:20]):
+                common.save_json(common.STATE / "leads.json", {})
+                self.lead("顧客情報が流出 - 見本商事", "https://www.security-next.com/1")
+                pages = Pages({"https://www.security-next.com/1": '<a href="https://www.matome.example.jp/a.html">記事</a>',
+                               "https://www.matome.example.jp/a.html": page,
+                               "https://www.matome.example.jp/": "<title>見本商事の話題 まとめ</title>"})
+                call = fake_call({"見本商事": {"leak": True, "company": "株式会社見本商事", "kind": "company"}})
+                with mock.patch("pipeline.outbound.notify_operator"):
+                    added = confirm.confirm(pages, dict(SERVICES), {}, T, call)
+                self.assertEqual(added, [])
+
+    def test_vendor_incident_finds_client_company_notices(self):
+        # 提供会社の発表（利用企業の名前なし）→ 検索で利用企業自身のお知らせを見つけ、その会社の事案として確かめる
+        vendor = ("<h1>当社連結子会社のアンケートフォームシステムへの不正アクセスによる個人情報流出に関するお詫び</h1>"
+                  "<p>当社の子会社が提供する「i-entry」が不正アクセスを受け、i-entryの利用企業のうち一部の企業の情報が流出しました。</p>")
+        client = ("<h1>外部委託先システムへの不正アクセスによるお客さま情報の漏えいについて（2026年12月21日）</h1>"
+                  "<p>見本損保株式会社　当社が利用しているアンケートフォームシステム「i-entry」への不正アクセスにより…</p>")
+        pages = Pages({"https://www.vendor-example.co.jp/news/1": vendor,
+                       "https://www.mihon-sonpo.co.jp/announce/1": client,
+                       "https://www.mihon-sonpo.co.jp/": "<title>【公式】見本損保｜保険</title>",
+                       "https://www.news-example.co.jp/a": "<p>同社によると i-entry が不正アクセス</p>"})
+        call = fake_call(search_urls=["https://www.news-example.co.jp/a", "https://www.mihon-sonpo.co.jp/announce/1",
+                                      "https://www.vendor-example.co.jp/news/1"])
+        incidents = {"auto-vendor-1": {"id": "auto-vendor-1", "service_id": "auto-vendor", "url": "https://www.vendor-example.co.jp/news/1",
+                                       "noticed_at": T.isoformat(), "status": "tracking"}}
+        services = {**SERVICES, "auto-vendor": {"name": "見本コミュニケーションズ", "domains": ["vendor-example.co.jp"]}}
+        common.save_json(common.STATE / "leads.json", {"leads": {}})
+        with mock.patch("pipeline.ai.searches_left", return_value=5):
+            confirm.confirm(pages, services, incidents, T, call)
+            leads = self.leads()
+            self.assertEqual([l["company"] for l in leads.values()], ["見本損保"])          # 報道・提供会社自身のページは足さない
+            self.assertTrue(incidents["auto-vendor-1"]["vendor"])
+            confirm.confirm(pages, services, incidents, T, call)                           # 同じ時刻にもう一度：検索は2回目まで（3日後）
+        self.assertEqual(call.calls.count("search"), 1)
+        lead = next(iter(self.leads().values()))
+        self.assertEqual(lead["status"], "confirmed")                                     # 次の確認で、その会社の公式ページとして確かめた
+        self.assertTrue(incidents[lead["incident"]]["url"].startswith("https://www.mihon-sonpo.co.jp/"))
+
+    def test_site_name_from_title(self):
+        self.assertEqual(confirm.site_name("<title>【公式】損保ジャパン</title>"), "損保ジャパン")
+        self.assertEqual(confirm.site_name("<title>見本商事 | 公式サイト</title>"), "見本商事")
+
+    def test_auto_added_from_a_news_site_is_removed(self):
+        common.save_json(common.STATE / "services_auto.json", {
+            "auto-techno-edge-net": {"name": "食べログ", "domains": ["techno-edge.net"], "auto_added": True,
+                                     "evidence_url": "https://www.techno-edge.net/article/2026/12/15/6018.html"}})
+        incidents = {"auto-techno-edge-net-1": {"id": "auto-techno-edge-net-1", "service_id": "auto-techno-edge-net"}}
+        services = {"auto-techno-edge-net": {}}
+        self.assertEqual(confirm.purge_bad_autos(services, incidents), ["auto-techno-edge-net"])
+        self.assertEqual(incidents, {})
 
     def test_unknown_company_is_confirmed_on_its_official_site_and_auto_added(self):
         lid = self.lead("顧客情報が流出 - 見本商事", "https://www.security-next.com/1")

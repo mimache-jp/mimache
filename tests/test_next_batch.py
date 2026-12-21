@@ -40,6 +40,32 @@ class LawsuitTest(unittest.TestCase):
         self.assertIsNone(confirm.check_lawsuit(pages, {**lead, "company": "登録のない会社"}, services))
         self.assertTrue(confirm.is_lawsuit("サンプル通販の漏えいで集団訴訟、原告を募集"))
 
+    def test_terms_table_only_with_quotes_found_on_the_page(self):
+        page = ("サンプル通販集団訴訟ですが、資産年収等の漏洩のある方は11万円、それ以外の方は1万1000円請求いたします。"
+                "訴訟参加費用は、11万請求の方は2500円、1万1000円請求の方は、1200円とさせていただきました。"
+                "成功報酬ですが、回収した金額の16%(税別)とさせていただきました。")
+        rows = [{"label": "請求額", "value": "資産年収等の漏洩のある方：11万円／それ以外：1万1000円",
+                 "quote": "資産年収等の漏洩のある方は11万円、それ以外の方は1万1000円請求いたします。"},
+                {"label": "参加費用", "value": "2500円または1200円",
+                 "quote": "訴訟参加費用は、11万請求の方は2500円、1万1000円請求の方は、1200円とさせていただきました。"},
+                {"label": "成功報酬", "value": "回収額の20%",                                     # 引用にない数字
+                 "quote": "成功報酬ですが、回収した金額の16%(税別)とさせていただきました。"},
+                {"label": "着手金", "value": "無料", "quote": "着手金は無料です。"}]          # 引用がページにない
+
+        def call(model, system, user, purpose, **kw):
+            self.assertEqual(purpose, "lawsuit_terms")
+            return {"content": [{"type": "text", "text": json.dumps({"rows": rows}, ensure_ascii=False)}]}
+        terms = confirm.lawsuit_terms(page, "サンプル通販", call)
+        self.assertEqual([r["label"] for r in terms], ["請求額", "参加費用"])
+        msg = templates.lawsuit("サンプル通販", "見本弁護団", "https://www.mihon-law.jp/case", terms)
+        self.assertIn("・請求額：資産年収等の漏洩のある方：11万円／それ以外：1万1000円", msg)
+        self.assertIn("受け取れる額ではありません", msg)
+        self.assertIn("参加をおすすめするものではありません", msg)
+        self.assertTrue(msg.endswith("公式ページ：https://www.mihon-law.jp/case"))
+        self.assertEqual(templates.lint("", msg), [])
+        for w in ("すべき", "もらえ", "必ず"):
+            self.assertNotIn(w, msg)
+
     def test_news_page_alone_is_not_enough(self):
         services = {"shop": {"name": "サンプル通販", "domains": ["sample-shop.co.jp"], "keywords": ["サンプル通販"]}}
         pages = Pages({"https://www.security-next.com/law": "<p>サンプル通販に集団訴訟</p>"})

@@ -56,7 +56,7 @@ class TermsMatchTest(unittest.TestCase):
 class DataTest(unittest.TestCase):
     def test_rows_in_order(self):
         self.assertEqual([r["key"] for r in PLANS["rows"]],
-                         ["price", "official", "services", "flash", "timing", "reminder", "followup", "guide", "age"])
+                         ["price", "official", "services", "flash", "timing", "reminder", "followup", "guide", "lawsuit", "age"])
 
     def test_words_not_only_marks_and_no_banned_words(self):
         for r in PLANS["rows"]:

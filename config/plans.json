@@ -1,5 +1,5 @@
 {
- "note": "無料版とみまもりプランの違い。display_order は表の並び（大事な順）、points はみまもりプランの主な違い、price_display は料金の見出し（config/public.json の price と食い違うとテストで落ちる）。トップページ・plan.html・LIFF・LINE の「プラン」への返信・有料の案内は、すべてここから表示する。利用規約（tools/legal/terms.md の第3条・第4条）・config/public.json の price と free_service_limit と食い違うとテストで落ちる。受け取れることを約束する言葉や、お金が増えるような言葉は使わない（tests/test_banned_words.py）",
+ "note": "無料版とみまもりプランの違い。display_order は表の並び（大事な順）、points はみまもりプランの主な違い、price_display は料金の見出し（config/public.json の price と食い違うとテストで落ちる）。トップページ・plan.html・LIFF・LINE の「プラン」への返信・有料の案内は、すべてここから表示する。利用規約（tools/legal/terms.md の第3条・第4条）・config/public.json の price と free_service_limit と食い違うとテストで落ちる。受け取れることを約束する言葉や、お金が増えるような言葉は使わない（tests/test_banned_words.py）。hero は料金表の上の見出し（黒い帯）、foot_note は表の下の小さな注意書き、rows の tag はみまもりプランの欄に付ける小さな印",
  "names": {
   "free": "無料",
   "paid": "みまもりプラン"
@@ -51,7 +51,15 @@
    "key": "guide",
    "label": "受け取り手順の案内",
    "free": "なし",
-   "paid": "あり"
+   "paid": "あり",
+   "tag": "みまもりプランだけ"
+  },
+  {
+   "key": "lawsuit",
+   "label": "集団訴訟の募集",
+   "free": "なし",
+   "paid": "あり（公式ページの請求額・費用を表に）",
+   "tag": "みまもりプランだけ"
   },
   {
    "key": "age",
@@ -63,6 +71,7 @@
  "display_order": [
   "timing",
   "guide",
+  "lawsuit",
   "reminder",
   "followup",
   "flash",
@@ -92,10 +101,13 @@
   {
    "key": "services",
    "text": "登録できるサービスは無制限"
+  },
+  {
+   "key": "lawsuit",
+   "text": "集団訴訟の募集も表でお知らせ"
   }
  ],
  "paid_extras": [
-  "集団訴訟の募集のお知らせ",
   "受け取りの記録"
  ],
  "upsell": {
@@ -119,5 +131,14 @@
   "flash_cap": [
    "flash"
   ]
- }
+ },
+ "hero": {
+  "kicker": "みまもりプラン",
+  "lines": [
+   "公式発表を、確認したらすぐ。",
+   "受け取り手順も、訴訟の表も。"
+  ],
+  "sub": "月300円または年3,000円（税込）・初めての方は14日間無料"
+ },
+ "foot_note": "集団訴訟の表は、弁護団の公式ページに載っている内容だけです。請求額は受け取れる額ではなく、参加をおすすめするものでもありません。"
 }

@@ -111,6 +111,23 @@ class DowngradeTest(unittest.TestCase):
         self.assertEqual(inc["record"]["amount_yen"], 2000)
 
 
+    def test_decision_only_applies_to_the_reading_it_was_made_for(self):
+        inc = {"id": "a", "service_id": "sec", "record": dict(FOURTH), "held_downgrade": {"record": {}, "at": "2026-12-22T00:00:00+09:00"}}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "dec.json"
+            p.write_text(json.dumps({"a": {"decision": "discard", "held_at": "2026-12-20T00:00:00+09:00"}}), encoding="utf-8")
+            with mock.patch("pipeline.run.DOWNGRADE_DECISIONS", p), mock.patch("pipeline.run.send_follow_up"):
+                run.apply_downgrade_decisions({"a": inc}, {"sec": {"name": "証券"}})
+                self.assertIn("held_downgrade", inc)                     # 前の読み取りへの判断は、新しい訂正には効かない
+                p.write_text(json.dumps({"a": {"decision": "discard", "held_at": "2026-12-22T00:00:00+09:00"}}), encoding="utf-8")
+                run.apply_downgrade_decisions({"a": inc}, {"sec": {"name": "証券"}})
+        self.assertNotIn("held_downgrade", inc)
+
+    def test_downgrade_check_carries_held_at(self):
+        checks = review.downgrade_checks({"a": {"record": {}, "held_downgrade": {"record": {}, "url": "https://x.jp/", "at": "T1"}}})
+        self.assertEqual(checks[0]["held_at"], "T1")
+
+
 class ApologyTest(unittest.TestCase):
     def test_template(self):
         t = templates.apology_correction("楽天証券", "2026-12-11", 4, 2000, "お一人あたり2,000円の現金相当", "https://sec.example/press-4.pdf")

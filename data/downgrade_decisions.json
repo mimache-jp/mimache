@@ -1,1 +1,14 @@
-{}
+{
+ "times-fff49569973c6ee7": {
+  "decision": "discard",
+  "checked_at": "2026-12-21",
+  "official_url": "https://www.park24.co.jp/news/2026/11/20261125-1.html",
+  "reason": "12/17 のお知らせ（行政指導への見解）には見舞金の記載がないだけ。第6報（11/25）に現金3,000円または3,000円分のカーシェアeチケットが載ったまま"
+ },
+ "imp-satudora-co-jp-6d28ec0f1d7c1a35": {
+  "decision": "discard",
+  "checked_at": "2026-12-21",
+  "official_url": "https://satudora.co.jp/news/ps_information_1125",
+  "reason": "第二報（12/4）にEZOポイント500ポイント（500円相当）の付与完了と書かれ、取り消し・減額の記載なし"
+ }
+}

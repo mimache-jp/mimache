@@ -135,6 +135,7 @@ class ClaudeCheckTest(Base):
     def test_other_files_in_the_same_push(self):
         self.assertEqual(claude_check.outside(["data/claude_checks/a.json"]), [])
         self.assertEqual(claude_check.outside(["data/claude_checks/a.json", "pipeline/verify.py"]), ["pipeline/verify.py"])
+        self.assertEqual(claude_check.outside(["data/claude_checks/a.json", "data/downgrade_decisions.json"]), [])
 
 
 class PendingChecksTest(Base):

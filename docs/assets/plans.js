@@ -1,6 +1,6 @@
 // 無料版とみまもりプランの違い。/plans.json（元は config/plans.json）を読み、[data-plans] の場所に出す。
-// 上：みまもりプランの主な違い（points）を、料金とあわせて大きく。下：くわしい違いの表（display_order の大事な順）。
-// 表はスマホで横にスクロールしないよう、項目名の行と「無料｜みまもりプラン」の2列の行を交互に並べる。
+// 上：見出しの帯（hero）。次に、みまもりプランの主な違い（points）を、料金とあわせて大きく。下：くわしい違いの表（display_order の大事な順）。
+// 表の下に小さな注意書き（foot_note）。表はスマホで横にスクロールしないよう、項目名の行と「無料｜みまもりプラン」の2列の行を交互に並べる。
 // 読み込めたら document に "plans" のイベント（detail に中身）を出す（plan.html の「内容」の欄が使う）
 (async () => {
   const boxes = [...document.querySelectorAll("[data-plans]")];
@@ -22,6 +22,16 @@
 
   for (const box of boxes) {
     const wrap = el("div", { class: "pc" });
+
+    // 見出しの帯（hero）：みまもりプランで変わることを、2行の大きな文字で
+    if (d.hero) {
+      const h = d.hero;
+      wrap.append(el("section", { class: "pc-hero", "aria-label": h.kicker || d.names.paid },
+        h.kicker ? el("p", { class: "pc-kicker" }, h.kicker) : "",
+        el("p", { class: "pc-title" }, ...(h.lines || []).flatMap((l, i) => (i ? [el("br"), l] : [l]))),
+        el("span", { class: "pc-bar", "aria-hidden": "true" }),
+        h.sub ? el("p", { class: "pc-sub" }, h.sub) : ""));
+    }
 
     // みまもりプランの主な違い（料金・無料期間と、大事な違い3〜4つ）
     const pts = el("ul", { class: "pc-points" });
@@ -52,7 +62,8 @@
       } else {
         body.append(el("tr", { class: "diff" },
           el("td", { "data-name": d.names.free }, r.free),
-          el("td", { class: "paid", "data-name": d.names.paid }, el("span", { class: "ck", "aria-hidden": "true" }, "✓"), r.paid)));
+          el("td", { class: "paid", "data-name": d.names.paid }, el("span", { class: "ck", "aria-hidden": "true" }, "✓"), r.paid,
+            r.tag ? el("span", { class: "pc-tag" }, r.tag) : "")));
       }
     }
     t.append(body);
@@ -64,6 +75,7 @@
     if (price) fine.push(`${price.label}：${d.names.free}版 ${price.free}／${d.names.paid} ${price.paid}`);
     if (age) fine.push(`${age.label}：${d.names.free}版 ${age.free}／${d.names.paid} ${age.paid}`);
     for (const f of fine) wrap.append(el("p", { class: "fine pc-fine" }, f));
+    if (d.foot_note) wrap.append(el("p", { class: "pc-note" }, d.foot_note));
 
     box.replaceChildren(wrap);
   }
