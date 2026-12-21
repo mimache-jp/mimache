@@ -254,7 +254,7 @@ def search_domain(company: str, call=None, aliases: list[str] | None = None) -> 
         return {}
     call = call or ai.call
     # 基本の検索（20250305）：20260318 ではドメインの検索の検索語が誤った形になることがあった（2026-12-13 の診断）
-    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}]
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}"
     # effort が low だと検索を省くことがある。検索を強制する指定（tool_choice）を付けると、Haiku が検索語を誤った形で送った（2026-12-13 の診断）
@@ -405,7 +405,7 @@ def search_cited(company: str, domains: list[str], title: str = "", url: str | N
         LAST["over"] = True
         return None, "", []
     call = call or ai.call
-    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": domains}]
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1, "allowed_domains": domains}]
     names = "・".join([company, *(aliases or [])][:3])
     user = f"組織名：{names}\n公式ドメイン：{'、'.join(domains)}\n" + (f"お知らせのURL：{url}\n" if url else "") + (f"題名・事案：{title}" if title else "")
     try:

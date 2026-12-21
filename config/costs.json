@@ -5,17 +5,17 @@
   "note": "Claude API の月の上限（ドル）。Anthropic Console の上限（10ドル）の手前に置く。8割で運営者に LINE を1回、上限に達したら AI を止め、AI を使わない部分（発見・ルールでの確認・追跡・速報の事実部分）だけ続ける。お金に関わる項目は「公式ページでご確認ください（確認中）」として送る。monthly_searches はウェブ検索の月の回数の上限",
   "monthly_usd": 9,
   "alert_ratio": 0.8,
-  "monthly_searches": 200,
+  "monthly_searches": 300,
   "yen_per_usd": 155,
   "discovery": {
-   "note": "検索での発見（pipeline/discover.py）。enabled を true にすると、every_hours ごとに searches_per_run 回検索する（quiet_hours_jst の間は休む）。確認に使う検索 reserve_searches 回分は残す。有効にするときは monthly_searches と monthly_usd、Anthropic Console の上限も上げる",
-   "enabled": false,
-   "every_hours": 2,
-   "searches_per_run": 2,
-   "reserve_searches": 40,
+   "note": "検索での発見（pipeline/discover.py）。every_hours ごとに searches_per_run 回検索する（quiet_hours_jst の間は休む。月に約130回・約3ドル）。確認に使う検索 reserve_searches 回分は残す。月の費用の上限（monthly_usd）は変えない",
+   "enabled": true,
+   "every_hours": 4,
+   "searches_per_run": 1,
+   "reserve_searches": 60,
    "quiet_hours_jst": [
-    1,
-    6
+    0,
+    7
    ]
   }
  },

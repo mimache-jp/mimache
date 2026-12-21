@@ -28,6 +28,7 @@ INTERIM_HOURS = 24
 RENOTIFY_HOURS = 12
 MAX_NOTIFY = 4                  # 最初の1回＋知らせ直し3回（Worker も同じ数で止める）
 SCAN_EVERY_HOURS = 12           # 報道を読み直す間隔
+PRESS_SEARCHES_PER_CASE = 2     # 報道の検索は1事案につき2回まで（費用を抑える。報道は手がかりでしかない）
 MAX_PRESS_READ = 6
 MIN_OUTLETS = 2
 COMP_WORDS = ("見舞", "おわび", "お詫び", "補償", "返金", "ポイント", "クーポン", "QUOカード", "クオカード", "商品券", "ギフト")
@@ -202,7 +203,7 @@ def search_press(company: str, title: str = "", call=None) -> tuple[list[str], d
     user = f"組織名：{company}\n" + (f"事案：{title}\n" if title else "") + "見舞金・補償の金額を報じた記事を探してください。"
     res = None
     for _ in range(2):
-        tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": doms}]
+        tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1, "allowed_domains": doms}]
         try:
             res = call(ai.SMALL, PRESS_SEARCH_SYSTEM, user, purpose="search_press", max_tokens=900, tools=tools, effort="medium")
             break
@@ -234,10 +235,12 @@ def gather_press(polite, holder: dict, company: str, t: datetime, *, search: boo
     cited = dict(holder.get("press_cited") or {})
     press = read_press(polite, urls, cited)
     if search and outlets_with_money(press) < MIN_OUTLETS and official.search_allowed(holder, t) \
-            and (holder.get("press_searched") or "") <= (t - timedelta(hours=SCAN_EVERY_HOURS)).isoformat():
+            and (holder.get("press_searched") or "") <= (t - timedelta(hours=SCAN_EVERY_HOURS)).isoformat() \
+            and int(holder.get("press_search_count", 0)) < PRESS_SEARCHES_PER_CASE:
         found, more = search_press(company, holder.get("title") or "", call)
         official.count_search(holder, t)
         holder["press_searched"] = t.isoformat()
+        holder["press_search_count"] = int(holder.get("press_search_count", 0)) + 1
         if found:
             cited.update({u: x[:600] for u, x in more.items() if u in found})
             urls = list(dict.fromkeys(urls + found))

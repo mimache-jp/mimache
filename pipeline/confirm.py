@@ -176,7 +176,7 @@ def classify(leads: list[tuple[str, dict]], call=ai.call) -> None:
 
 def search_candidates(company: str, call=ai.call, system: str = SEARCH_SYSTEM, user: str | None = None) -> list[str]:
     """小さいモデルにウェブ検索を1回だけ使わせ、検索結果の URL だけを候補にする（モデルが書いた URL は使わない）。"""
-    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}]   # 基本の検索（20260318 では検索語が誤った形になることがあった）
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]   # 基本の検索（20260318 では検索語が誤った形になることがあった）
     try:
         res = call(ai.SMALL, system, user or f"組織名：{company}\n検索の例：{company} 不正アクセス 個人情報 お知らせ",
                    purpose="search", max_tokens=600, tools=tools, effort="medium")

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 
 from . import ai
 
@@ -147,11 +148,29 @@ CHANGE_SCHEMA = {
     "required": ["meaningful", "kinds"], "additionalProperties": False,
 }
 
-MAX_CHARS = 15000
+MAX_CHARS = 9000
+# お金に関わる言葉。これがない発表は、小さいモデルで読む（標準モデルの約3分の1の費用）。ある発表は標準モデルで読み、小さいモデルの2回目と照らす
+MONEY_WORDS = ("見舞", "補償", "賠償", "返金", "円", "ポイント", "QUO", "クオ", "商品券", "ギフト", "お詫びの品", "おわびの品",
+               "金券", "クーポン", "割引", "減額", "無料")
+LEAK_HINTS = ("漏えい", "漏洩", "流出", "不正アクセス", "不正ログイン", "ランサム", "サイバー攻撃", "情報漏れ", "閲覧可能", "お詫び", "おわび")
+
+
+def trim(text: str) -> str:
+    """サイトのメニューなど本文の前の部分を落とし、上限の長さにする（読む量を減らして費用を抑える）。
+    漏えい・お詫びの語が最初に出るところの少し前から読む。見つからなければ先頭から。"""
+    t = text or ""
+    hits = [t.find(w) for w in LEAK_HINTS if w in t]
+    start = max(0, min(hits) - 400) if hits else 0
+    return t[start:start + MAX_CHARS]
+
+
+def has_money(text: str) -> bool:
+    t = unicodedata.normalize("NFKC", text or "")
+    return any(w in t for w in MONEY_WORDS)
 
 
 def user_text(instruct: str, text: str, url: str, extra: str = "") -> str:
-    return f"{instruct}\n{extra}\n公式発表（URL: {url}）:\n<<<\n{text[:MAX_CHARS]}\n>>>"
+    return f"{instruct}\n{extra}\n公式発表（URL: {url}）:\n<<<\n{trim(text)}\n>>>"
 
 
 def request(instruct: str, text: str, url: str, extra: str = "") -> dict:
@@ -160,8 +179,10 @@ def request(instruct: str, text: str, url: str, extra: str = "") -> dict:
 
 
 def read_one(instruct: str, text: str, url: str, urgent: bool = False, call=ai.call, extra: str = "") -> dict:
-    res = call(ai.LARGE, SYSTEM, user_text(instruct, text, url, extra), purpose="read", max_tokens=3000,
-               schema=SCHEMA, urgent=urgent)
+    # お金の言葉がない発表は小さいモデルで読む（金額・補償は「なし／不明」になり、送る判断は verify が決める）
+    model = ai.LARGE if has_money(text) else ai.SMALL
+    res = call(model, SYSTEM, user_text(instruct, text, url, extra), purpose="read" if model == ai.LARGE else "read_small",
+               max_tokens=3000, schema=SCHEMA, urgent=urgent)
     return ai.json_of(res)
 
 

@@ -196,7 +196,7 @@ def search_evidence(item: dict, domains: list[str], call=None) -> tuple[str, lis
         print("   検索の月の上限に達しているため、検索結果での確認はしません")
         return "", []
     call = call or ai.call
-    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2, "allowed_domains": domains}]
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1, "allowed_domains": domains}]
     user = (f"組織名：{item.get('company') or ''}\n公式ドメイン：{'、'.join(domains)}\n"
             f"お知らせのURL：{item['official_url']}\n題名：{item.get('title') or ''}")
     try:

@@ -57,5 +57,21 @@ class SearchDiscoveryTest(unittest.TestCase):
         self.assertEqual(call.calls, [])
 
 
+class ReadCostTest(unittest.TestCase):
+    def test_small_model_for_notices_without_money(self):
+        from pipeline import ai, extract
+        used = []
+
+        def call(model, system, user, purpose, **kw):
+            used.append((model, purpose, len(user)))
+            return {"content": [{"type": "text", "text": "{}"}]}
+        menu = "メニュー " * 2000
+        extract.read(menu + "不正アクセスによる個人情報漏えいのお詫び。当社は…", "https://x.co.jp/1", call=call)
+        extract.read("不正アクセスのお詫び。お見舞いとしてQUOカード500円分をお送りします。", "https://x.co.jp/2", call=call)
+        self.assertEqual(used[0][:2], (ai.SMALL, "read_small"))
+        self.assertEqual(used[1][:2], (ai.LARGE, "read"))
+        self.assertLess(used[0][2], 2000)                    # 本文の前のメニューは読まない
+
+
 if __name__ == "__main__":
     unittest.main()
