@@ -40,6 +40,11 @@ def main() -> int:
     for c in load_json(official.spath(official.PENDING), {}).values():
         if hit(c.get("company") or "", *(c.get("aliases") or [])):
             print(f"\n== 確認中の記録 {c.get('company')}：{c.get('status')}・理由 {c.get('reason')}・確認 {c.get('checks')}回・事案 {c.get('incident')}")
+    for lid, l in (load_json(common.STATE / "leads.json", {}).get("leads") or {}).items():
+        if hit(l.get("company") or "", l.get("title") or ""):
+            print(f"\n== 手がかり {lid}：{l.get('title')}・会社 {l.get('company')}・状態 {l.get('status')}・理由 {l.get('reason') or ''}")
+            for u in (l.get("urls") or [])[:3]:
+                print(f"  {u}")
     for sid, s in load_json(common.STATE / "services_auto.json", {}).items():
         if hit(sid, s.get("name") or ""):
             print(f"\n== 自動で足した会社 {sid}：{s.get('name')}（{'・'.join(s.get('domains') or [])}）根拠 {s.get('evidence_url')}")
