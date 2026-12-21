@@ -188,6 +188,38 @@ def search_discovery(state: dict, t, call=None) -> list[str]:
     return new_ids
 
 
+def fetch_alert_items() -> list[dict]:
+    """Google アラートのメールから取り出した手がかり（Worker の /api/alert-leads。渡されたものは Worker 側で印が付く）。"""
+    import json as _json
+    import urllib.request
+    token = common.env("DELIVER_TOKEN")
+    if not token:
+        return []
+    req = urllib.request.Request(common.worker_url() + "/api/alert-leads",
+                                 headers={"Authorization": f"Bearer {token}", "User-Agent": common.UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return (_json.loads(r.read().decode("utf-8")) or {}).get("items") or []
+
+
+def alert_discovery(state: dict, t, items: list[dict] | None = None) -> list[str]:
+    """Google アラート（運営用の Gmail に届くメール）の見出しと URL を手がかりにする。費用はかからない。"""
+    from .confirm import not_official, notice_url
+    items = fetch_alert_items() if items is None else items
+    new_ids, hits = [], 0
+    for it in items:
+        url, title = it.get("url") or "", it.get("title") or ""
+        if not url.startswith("https://") or not is_lead_title(title):
+            continue
+        hits += 1
+        lid, is_new = add_lead(state, title, url, "google-alert", t)
+        if is_new:
+            if notice_url(url) and not not_official(url):
+                state["leads"][lid]["direct_urls"] = [url]      # 会社自身のページかもしれない：まずそのページで確かめる
+            new_ids.append(lid)
+    print(f"- Google アラート：{len(items)}件・漏えいの手がかり {hits}件（うち新しい事案 {len(new_ids)}件）")
+    return new_ids
+
+
 def discover(polite, t=None) -> list[str]:
     """取得元を読み、新しい手がかりの id を返す。状態は state/leads.json。"""
     t = t or now()
@@ -220,6 +252,11 @@ def discover(polite, t=None) -> list[str]:
         feeds[src["id"]] = {"at": t.isoformat(), "ok": True, "note": "", "etag": res.get("etag"),
                             "last_modified": res.get("last_modified"), "items": len(items)}
         print(f"- {src['name']}：{len(items)}件・漏えいの手がかり {hits}件（うち新しい事案 {sum(1 for i in new_ids if src['id'] in state['leads'][i]['sources'])}件）")
+    try:
+        new_ids += alert_discovery(state, t)
+    except Exception as e:
+        log_event("alert_leads_error", error=str(e)[:200])
+        print(f"- Google アラート：取れない（{str(e)[:80]}）")
     try:
         new_ids += search_discovery(state, t)
     except Exception as e:

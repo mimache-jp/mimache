@@ -57,6 +57,18 @@ class SearchDiscoveryTest(unittest.TestCase):
         self.assertEqual(call.calls, [])
 
 
+class AlertDiscoveryTest(unittest.TestCase):
+    def test_alert_items_become_leads(self):
+        state = {}
+        items = [{"title": "外部委託先システムへの不正アクセスによるお客さま情報の漏えいについて", "url": "https://www.sompo-japan.example.co.jp/a.pdf"},
+                 {"title": "見本社、不正アクセスで顧客情報流出の可能性", "url": "https://www.nikkei.com/article/1"},
+                 {"title": "年末年始の営業のお知らせ", "url": "https://www.example.co.jp/info"}]
+        ids = discover.alert_discovery(state, T, items)
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(sum(1 for l in state["leads"].values() if l.get("direct_urls")), 1)   # 報道は公式の候補にしない
+        self.assertTrue(all("google-alert" in l["sources"] for l in state["leads"].values()))
+
+
 class ReadCostTest(unittest.TestCase):
     def test_small_model_for_notices_without_money(self):
         from pipeline import ai, extract

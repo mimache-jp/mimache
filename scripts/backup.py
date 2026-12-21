@@ -27,7 +27,7 @@ PUBLIC_TABLES = {"archive_pages", "incidents", "incident_evidence", "incident_se
                  "review_tokens", "sns_materials", "sns_posts", "operator_notices", "settings", "kpi_daily", "kpi_monthly",
                  "events_monthly", "usage_daily", "followup_sent", "stripe_events", "oauth_tokens", "cohorts",
                  "line_demographic", "cancel_reasons",
-                 "outbox"}   # outbox：送る文面（ひな形と公式発表の窓口だけ。利用者のメールアドレスは持たない）
+                 "outbox", "alert_leads"}   # alert_leads：Google アラートの見出しと URL。outbox：送る文面（ひな形と公式発表の窓口だけ。利用者のメールアドレスは持たない）
 INSERT = re.compile(r'^INSERT INTO\s+"?([A-Za-z0-9_]+)"?', re.M)
 
 

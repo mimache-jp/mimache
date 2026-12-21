@@ -446,3 +446,12 @@ CREATE TABLE IF NOT EXISTS operator_notices (
   line INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_operator_notices_at ON operator_notices (at);
+
+-- Google アラートのメールから取り出した手がかり（見出しと URL だけ。事実としては使わない）。巡回が取りに来たら taken = 1。14日で消す
+CREATE TABLE IF NOT EXISTS alert_leads (
+  id TEXT PRIMARY KEY,                    -- URL のハッシュ
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  taken INTEGER NOT NULL DEFAULT 0
+);
