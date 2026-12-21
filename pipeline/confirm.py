@@ -474,9 +474,11 @@ def vendor_leads(polite, leads: dict, inc: dict, text: str, company: str, t: dat
         lid = "v-" + sha(url)
         if not client or lid in leads:
             continue
-        leads[lid] = {"title": f"{client}（{name}への不正アクセス）", "company": client, "urls": [url], "direct_urls": [url],
-                      "status": "checking", "first_seen": t.isoformat(), "next_check": t.isoformat(), "checks": 0,
-                      "source": "vendor", "vendor_incident": inc["id"]}
+        from .discover import normalize_url, title_key
+        title = f"{client}（{name}への不正アクセス）"
+        leads[lid] = {"title": title, "key": title_key(title), "company": client, "urls": [url], "norm_urls": [normalize_url(url)],
+                      "sources": ["vendor"], "direct_urls": [url], "status": "checking", "first_seen": t.isoformat(),
+                      "next_check": t.isoformat(), "checks": 0, "source": "vendor", "vendor_incident": inc["id"]}
         log_event("vendor_lead", incident=inc["id"], url=url)
         added += 1
     return added

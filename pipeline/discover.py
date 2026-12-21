@@ -91,6 +91,12 @@ def add_lead(state: dict, title: str, url: str, source: str, t) -> tuple[str, bo
     leads = state.setdefault("leads", {})
     norm = normalize_url(url)
     for lid, l in leads.items():
+        # 委託先の事案から足した手がかりなど、形の違う手がかりがあっても止まらないように、足りない項目を補う
+        l.setdefault("urls", [])
+        l.setdefault("norm_urls", [normalize_url(u) for u in l["urls"]])
+        l.setdefault("key", title_key(l.get("title") or ""))
+        l.setdefault("sources", [l.get("source") or "unknown"])
+        l.setdefault("first_seen", t.isoformat())
         if norm in l["norm_urls"]:
             return lid, False
     key = title_key(title)
@@ -252,8 +258,11 @@ def discover(polite, t=None) -> list[str]:
         feeds[src["id"]] = {"at": t.isoformat(), "ok": True, "note": "", "etag": res.get("etag"),
                             "last_modified": res.get("last_modified"), "items": len(items)}
         print(f"- {src['name']}：{len(items)}件・漏えいの手がかり {hits}件（うち新しい事案 {sum(1 for i in new_ids if src['id'] in state['leads'][i]['sources'])}件）")
+    alert_ids = []
     try:
-        new_ids += alert_discovery(state, t)
+        items = fetch_alert_items()
+        new_ids += alert_discovery(state, t, items)
+        alert_ids = [it["id"] for it in items if it.get("id")]
     except Exception as e:
         log_event("alert_leads_error", error=str(e)[:200])
         print(f"- Google アラート：取れない（{str(e)[:80]}）")
@@ -263,5 +272,11 @@ def discover(polite, t=None) -> list[str]:
         log_event("discovery_error", error=str(e)[:200])
     prune(state, t)
     save_json(common.STATE / "leads.json", state)
+    if alert_ids:
+        try:   # 手がかりとして保存してから、Worker に受け取りの印を付けてもらう
+            common.http_post_json(common.worker_url() + "/api/alert-leads/ack", {"ids": alert_ids},
+                                  headers={"Authorization": f"Bearer {common.env('DELIVER_TOKEN')}"})
+        except Exception as e:
+            log_event("alert_ack_error", error=str(e)[:200])
     common.bump_metric("leads", len(new_ids), t)
     return new_ids

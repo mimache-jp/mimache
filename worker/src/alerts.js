@@ -90,11 +90,18 @@ export async function receiveAlerts(req, env, opts = {}) {
   return json({ ok: true, added });
 }
 
-// GET /api/alert-leads（巡回から）：まだ渡していない手がかりを渡し、渡した印を付ける。古いものは消す
+// GET /api/alert-leads（巡回から）：まだ受け取りの済んでいない手がかりを渡す。古いものは消す
 export async function takeAlertLeads(env) {
   const old = new Date(Date.now() - KEEP_DAYS * 86400_000).toISOString();
   await env.DB.prepare("DELETE FROM alert_leads WHERE received_at < ?").bind(old).run();
   const { results } = await env.DB.prepare("SELECT id, title, url, received_at FROM alert_leads WHERE taken = 0 ORDER BY received_at LIMIT 300").all();
-  for (const r of results) await env.DB.prepare("UPDATE alert_leads SET taken = 1 WHERE id = ?").bind(r.id).run();
-  return json({ items: results.map(({ title, url, received_at }) => ({ title, url, at: received_at })) });
+  return json({ items: results.map(({ id, title, url, received_at }) => ({ id, title, url, at: received_at })) });
+}
+
+// POST /api/alert-leads/ack（巡回から）{ ids }：手がかりとして保存し終えたものに印を付ける（途中で止まったら、次の回にもう一度渡す）
+export async function ackAlertLeads(req, env) {
+  const body = await req.json().catch(() => ({}));
+  const ids = Array.isArray(body.ids) ? body.ids.slice(0, 300).map(String) : [];
+  for (const id of ids) await env.DB.prepare("UPDATE alert_leads SET taken = 1 WHERE id = ?").bind(id).run();
+  return json({ ok: true, acked: ids.length });
 }

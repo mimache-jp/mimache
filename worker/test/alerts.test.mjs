@@ -53,6 +53,9 @@ test("受け口：最初のスクリプトだけ受け付け、見出しと URL 
   assert.equal((await route(new Request("https://w.example/api/alert-leads"), env)).status, 401);
   const got = await (await take()).json();
   assert.deepEqual(got.items.map((x) => x.url), ["https://www.example.co.jp/news/1.pdf"]);
+  assert.equal((await (await take()).json()).items.length, 1);                            // 受け取りの印がなければ、もう一度渡す
+  await route(new Request("https://w.example/api/alert-leads/ack", { method: "POST", headers: { authorization: "Bearer deliver-token", "content-type": "application/json" },
+    body: JSON.stringify({ ids: got.items.map((x) => x.id) }) }), env);
   assert.equal((await (await take()).json()).items.length, 0);
   globalThis.fetch = prev;
 });

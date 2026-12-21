@@ -69,6 +69,14 @@ class AlertDiscoveryTest(unittest.TestCase):
         self.assertTrue(all("google-alert" in l["sources"] for l in state["leads"].values()))
 
 
+class OddLeadTest(unittest.TestCase):
+    def test_leads_without_all_fields_do_not_stop_intake(self):
+        state = {"leads": {"v-1": {"title": "見本（i-entryへの不正アクセス）", "urls": ["https://www.mihon.co.jp/a"], "status": "checking",
+                                   "first_seen": T.isoformat(), "source": "vendor"}}}
+        ids = discover.alert_discovery(state, T, [{"title": "見本社に不正アクセス、顧客情報が流出", "url": "https://www.example.co.jp/n/1"}])
+        self.assertEqual(len(ids), 1)
+
+
 class ReadCostTest(unittest.TestCase):
     def test_small_model_for_notices_without_money(self):
         from pipeline import ai, extract

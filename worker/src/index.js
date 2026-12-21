@@ -31,7 +31,7 @@ import { countingDB, flushUsage } from "./usage.js";
 import { scheduled } from "./cron.js";
 import { testCleanup } from "./testcleanup.js";
 import { launchAudit } from "./launch.js";
-import { receiveAlerts, takeAlertLeads } from "./alerts.js";
+import { ackAlertLeads, receiveAlerts, takeAlertLeads } from "./alerts.js";
 
 function authorized(req, env) {
   const got = req.headers.get("authorization") || "";
@@ -72,6 +72,7 @@ export async function route(req, env, ctx) {
   if (req.method === "POST" && p === "/inbox/alerts") return receiveAlerts(req, env);   // 運営用 Gmail の Apps Script（Google の ID トークンで確かめる）
   if (p.startsWith("/api/") && !authorized(req, env)) return json({ error: "unauthorized" }, 401);
   if (req.method === "GET" && p === "/api/alert-leads") return takeAlertLeads(env);
+  if (req.method === "POST" && p === "/api/alert-leads/ack") return ackAlertLeads(req, env);
   if (req.method === "POST" && p === "/api/deliver") return deliver(req, env);
   if (req.method === "POST" && p === "/api/notify-operator") return notifyOperator(req, env);
   if (req.method === "POST" && p === "/api/broadcast") return broadcast(req, env);
