@@ -35,6 +35,8 @@ def main() -> int:
         for u in inc.get("extra_urls") or []:
             print(f"  関連：{u}")
         print("  " + "・".join(f"{f}={rec.get(f)}" for f in FIELDS if f in rec))
+        if inc.get("sent_kinds"):
+            print(f"  送った種類：{inc['sent_kinds']}")
         if inc.get("service_ids"):
             print(f"  サービス：{inc['service_ids']}")
     for c in load_json(official.spath(official.PENDING), {}).values():
