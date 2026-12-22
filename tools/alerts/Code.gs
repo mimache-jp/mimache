@@ -5,8 +5,9 @@
  * 使い方は tools/alerts/README.md。最初に setup を1回だけ実行する。
  */
 var WORKER = "https://mimache-worker.mimache-support.workers.dev/inbox/alerts";
-var LABEL = "mimache-送信済み";
-var QUERY = 'from:googlealerts-noreply@google.com newer_than:3d -label:"' + LABEL + '"';
+var QUERY = "from:googlealerts-noreply@google.com newer_than:2d";
+// Gmail は同じアラートのメールを1つのスレッドにまとめるので、スレッドではなくメール1通ずつ、
+// 前回送ったメールの時刻（スクリプトのプロパティ last）より新しいものだけを送る。同じ URL はみまチェの側で1回にまとめる
 
 /** 最初に1回だけ実行：10分ごとに run が動くようにする（同じものが2つできないよう、前のものを消してから作る） */
 function setup() {
@@ -14,35 +15,37 @@ function setup() {
     if (t.getHandlerFunction() === "run") ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger("run").timeBased().everyMinutes(10).create();
-  GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
   run();
 }
 
-/** 10分ごと：まだ送っていないアラートのメールから、見出しと URL を取り出して送る */
+/** 10分ごと：前回より新しいアラートのメールから、見出しと URL を取り出して送る */
 function run() {
-  var label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
-  var threads = GmailApp.search(QUERY, 0, 30);
-  if (!threads.length) return;
+  var props = PropertiesService.getScriptProperties();
+  var last = Number(props.getProperty("last") || 0);
+  var newest = last;
   var items = [];
-  threads.forEach(function (th) {
+  GmailApp.search(QUERY, 0, 50).forEach(function (th) {
     th.getMessages().forEach(function (m) {
+      var t = m.getDate().getTime();
+      if (t <= last) return;
       items = items.concat(extract(m.getBody(), m.getDate()));
+      if (t > newest) newest = t;
     });
   });
-  if (items.length) {
+  for (var i = 0; i < items.length; i += 100) {
     var res = UrlFetchApp.fetch(WORKER, {
       method: "post",
       contentType: "application/json",
       headers: { Authorization: "Bearer " + ScriptApp.getIdentityToken() },
-      payload: JSON.stringify({ items: items.slice(0, 100) }),
+      payload: JSON.stringify({ items: items.slice(i, i + 100) }),
       muteHttpExceptions: true,
     });
     if (res.getResponseCode() !== 200) {
       console.log("みまチェに送れませんでした：" + res.getResponseCode());
-      return;                                   // 送れなかったものは、次の回にもう一度送る
+      return;                                   // 送れなかったものは、次の回にもう一度送る（last を進めない）
     }
   }
-  threads.forEach(function (th) { th.addLabel(label); });
+  if (newest > last) props.setProperty("last", String(newest));
 }
 
 /** アラートのメールの本文から、記事の見出しと URL（Google の転送 URL の中の url=）を取り出す */

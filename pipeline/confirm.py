@@ -203,8 +203,21 @@ def search_candidates(company: str, call=ai.call, system: str = SEARCH_SYSTEM, u
     return urls
 
 
+# 手がかりの URL でも、ページを開かないサイト（利用条件でプログラムからの利用を認めていない・ログインが要る SNS など）。
+# 見出しと URL だけを手がかりにし、公式ページは会社のお知らせ一覧・検索で探す
+NO_FETCH = ["yahoo.co.jp", "x.com", "twitter.com", "t.co", "facebook.com", "instagram.com", "threads.net", "threads.com",
+            "tiktok.com", "youtube.com", "line.me", "note.com", "nikkei.com"]
+
+
+def no_fetch(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in NO_FETCH)
+
+
 def article_candidates(polite, url: str) -> list[str]:
     """手がかりの記事にある、外のサイトへのリンク（会社の発表へのリンクであることが多い）。"""
+    if no_fetch(url):
+        return []
     try:
         res = polite.fetch(url)
     except Exception as e:
@@ -312,8 +325,9 @@ def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call, last:
         hit = confirm_urls(lead["direct_urls"])
         if hit:
             return {**hit, "by": "vendor"}
-    # 1. 手がかりの記事にある、発表元へのリンク
-    article = article_candidates(polite, lead["urls"][0])
+    # 1. 手がかりの記事にある、発表元へのリンク（開いてよい記事のうち最初のもの）
+    readable = [u for u in lead["urls"] if not no_fetch(u)]
+    article = article_candidates(polite, readable[0]) if readable else []
     hit = confirm_urls(article)
     if hit:
         return {**hit, "by": "rule"}

@@ -77,6 +77,22 @@ class OddLeadTest(unittest.TestCase):
         self.assertEqual(len(ids), 1)
 
 
+class NoFetchTest(unittest.TestCase):
+    def test_yahoo_news_and_sns_pages_are_not_opened(self):
+        from pipeline import confirm
+
+        class P:
+            calls = []
+
+            def fetch(self, url, *a):
+                self.calls.append(url)
+                return {"text": ""}
+        p = P()
+        for u in ("https://news.yahoo.co.jp/articles/1", "https://x.com/i/trending/1", "https://twitter.com/a/status/1"):
+            self.assertEqual(confirm.article_candidates(p, u), [])
+        self.assertEqual(p.calls, [])
+
+
 class ReadCostTest(unittest.TestCase):
     def test_small_model_for_notices_without_money(self):
         from pipeline import ai, extract
