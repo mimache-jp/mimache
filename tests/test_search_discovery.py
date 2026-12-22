@@ -93,6 +93,17 @@ class NoFetchTest(unittest.TestCase):
         self.assertEqual(p.calls, [])
 
 
+class AlertCapTest(unittest.TestCase):
+    def test_daily_cap_on_new_alert_leads(self):
+        state = {}
+        names = ["青空商事", "北斗電機", "若葉食品", "銀河通販", "大地建設", "港町銀行"]
+        items = [{"title": f"{n}に不正アクセス（{n}）", "url": f"https://www.example{i}.co.jp/n"} for i, n in enumerate(names)]
+        with mock.patch("pipeline.discover.ALERT_DAILY_NEW", 4), mock.patch("pipeline.outbound.notify_operator") as notify:
+            ids = discover.alert_discovery(state, T, items)
+        self.assertEqual(len(ids), 4)
+        notify.assert_called_once()
+
+
 class ReadCostTest(unittest.TestCase):
     def test_small_model_for_notices_without_money(self):
         from pipeline import ai, extract

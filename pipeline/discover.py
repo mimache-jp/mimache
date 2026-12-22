@@ -207,17 +207,39 @@ def fetch_alert_items() -> list[dict]:
         return (_json.loads(r.read().decode("utf-8")) or {}).get("items") or []
 
 
+ALERT_DAILY_NEW = 300
+
+
 def alert_discovery(state: dict, t, items: list[dict] | None = None) -> list[str]:
     """Google アラート（運営用の Gmail に届くメール）の見出しと URL を手がかりにする。費用はかからない。"""
     from .confirm import not_official, notice_url
     items = fetch_alert_items() if items is None else items
     new_ids, hits = [], 0
+    # 費用の歯止め：アラートから足す新しい手がかりは1日 ALERT_DAILY_NEW 件まで（見出しの振り分けに小さいモデルを使うため）。
+    # ふだんはこの数に届かない。届いたら運営者に1回知らせる
+    day = (t + timedelta(hours=9)).strftime("%Y-%m-%d") if t.utcoffset() in (None, timedelta(0)) else t.strftime("%Y-%m-%d")
+    meta = state.setdefault("alert_day", {})
+    if meta.get("day") != day:
+        meta.clear()
+        meta.update(day=day, new=0)
     for it in items:
         url, title = it.get("url") or "", it.get("title") or ""
         if not url.startswith("https://") or not is_lead_title(title):
             continue
         hits += 1
+        if meta["new"] >= ALERT_DAILY_NEW:
+            if not meta.get("told"):
+                meta["told"] = True
+                log_event("alert_cap", day=day)
+                try:
+                    from . import outbound
+                    outbound.notify_operator(f"Google アラートの手がかりが今日 {ALERT_DAILY_NEW} 件に届いたので、今日の残りは足しません（費用の歯止め）。", quiet=True)
+                except Exception:
+                    pass
+            continue
         lid, is_new = add_lead(state, title, url, "google-alert", t)
+        if is_new:
+            meta["new"] += 1
         if is_new:
             if notice_url(url) and not not_official(url):
                 state["leads"][lid]["direct_urls"] = [url]      # 会社自身のページかもしれない：まずそのページで確かめる
