@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 
 from . import verify
@@ -397,11 +398,22 @@ def x_weight(text: str) -> int:
     return n - 1
 
 
-def _sns_pair(body_variants: list[str], url: str | None) -> dict:
-    """X 用（URL なし・プロフィールへの案内つき）とスレッズ用（出典の URL つき）。X に収まらないときは短い言い方を順に試す。"""
+def hashtag(name: str) -> str:
+    """会社名をハッシュタグにする（X で切れる記号・空白・かっこを除く）。2文字未満なら空。"""
+    t = re.sub(r"[（(][^）)]*[）)]", "", unicodedata.normalize("NFKC", name or ""))
+    t = re.sub(r"(株式会社|有限会社|合同会社)", "", t)
+    t = re.sub(r"[^0-9A-Za-z_ぁ-んァ-ヶー一-龥々]", "", t)
+    return f"#{t}" if len(t) >= 2 else ""
+
+
+def _sns_pair(body_variants: list[str], url: str | None, tags: list[str] | None = None) -> dict:
+    """X 用（URL なし・ハッシュタグとプロフィールへの案内つき）とスレッズ用（出典の URL つき）。
+    X に収まらないときは、案内 → ハッシュタグの順に外し、短い言い方を順に試す。ハッシュタグは検索から見つけてもらうため"""
     x = ""
+    tag_line = " ".join(t for t in (tags or []) if t)
     for b in body_variants:
-        for t in (f"{b}\n{SNS_X_FOOTER}", b):
+        tries = ([f"{b}\n{tag_line}\n{SNS_X_FOOTER}", f"{b}\n{tag_line}"] if tag_line else []) + [f"{b}\n{SNS_X_FOOTER}", b]
+        for t in tries:
             if x_weight(t) <= SNS_X_LIMIT:
                 x = t
                 break
@@ -418,7 +430,7 @@ def sns_leak(company: str, rec: dict, cause: str = "") -> dict:
     word = "流出" if rec.get("leak_word") == "流出" else "漏えい"
     stage = "した" if rec.get("leak_certainty") == "漏えい" else "した可能性がある"
     short = f"【漏えいの公式発表】{company}が、個人情報が{word}{stage}と発表しました。"
-    return _sns_pair([full, no_cause, short], rec.get("official_url"))
+    return _sns_pair([full, no_cause, short], rec.get("official_url"), ["#情報漏えい", hashtag(company)])
 
 
 def sns_money(company: str, rec: dict) -> dict | None:
@@ -428,7 +440,7 @@ def sns_money(company: str, rec: dict) -> dict | None:
         return None
     what = f"見舞金{a}を公表しました" if a.endswith("円") else f"見舞金（{a}）を公表しました"
     body = f"【見舞金の公式発表】{company}が、{what}。対象かどうかや手続きは、{company}の公式の案内で確認できます。"
-    return _sns_pair([body, f"【見舞金の公式発表】{company}が、{what}。"], rec.get("official_url"))
+    return _sns_pair([body, f"【見舞金の公式発表】{company}が、{what}。"], rec.get("official_url"), ["#見舞金", hashtag(company)])
 
 
 def sns_tip(text: str, source_name: str, source_url: str) -> dict:
@@ -443,7 +455,7 @@ def sns_tip(text: str, source_name: str, source_url: str) -> dict:
 def sns_weekly(week_label: str, leaks: int, money: int) -> dict:
     """週のまとめ（日曜の夜）。件数だけ（会社の名前・評価・順位は書かない）。"""
     body = f"【今週の公式発表】{week_label}に公表された個人情報の漏えいは{leaks}件、見舞金の発表は{money}件でした。"
-    return _sns_pair([body], None)
+    return _sns_pair([body], None, ["#情報漏えい", "#見舞金"])
 
 
 def sns_check(texts: dict) -> list[str]:

@@ -406,8 +406,8 @@ def process_new(inc: dict, services: dict, call=None, incidents: dict | None = N
             send_follow_up(inc, rec, services, cond)
     else:
         send_flash(inc, rec, services, text)
-    if rec.get("has_compensation"):
-        archive.write_incident(inc, service["name"])
+    if not inc.get("vendor") and (rec.get("has_compensation") or inc.get("sent_kinds")):
+        archive.write_incident(inc, service["name"])        # 検索からの入口：速報を送った事案はすべてページにする
 
 
 # ---- ④ 追跡 ----
@@ -788,6 +788,10 @@ def main() -> int:
         log_event("error", stage="review", error=str(e)[:300])
         traceback.print_exc()
     save_json(STATE / "incidents.json", incidents)
+    for inc in incidents.values():                    # 以前の事案もページにする（1回だけ。検索からの入口）
+        if (not inc.get("page") and inc.get("sent_kinds") and inc.get("record") and not inc.get("vendor")
+                and inc.get("status") in archive.SHOWN and inc["service_id"] in services):
+            archive.write_incident(inc, services[inc["service_id"]]["name"])
     archive.write_index(incidents, services)
     print_summary(incidents, services, t)
     stops.report()

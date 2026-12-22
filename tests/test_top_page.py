@@ -38,9 +38,11 @@ class TopPageTest(unittest.TestCase):
         self.assertIn(f"Sitemap: {URL}/sitemap.xml", robots)
         for p in ("/admin", "/api/", "/liff/"):
             self.assertIn(f"Disallow: {p}", robots)
-        sitemap = (DOCS / "sitemap.xml").read_text(encoding="utf-8")
-        self.assertIn(f"<loc>{URL}/</loc>", sitemap)
-        self.assertNotIn("/liff/", sitemap)
+        # sitemap.xml は Worker が事案のページも含めて作る（worker/src/sitemap.js）。静的な複製は置かない
+        self.assertFalse((DOCS / "sitemap.xml").exists())
+        js = (DOCS.parent / "worker" / "src" / "sitemap.js").read_text(encoding="utf-8")
+        self.assertIn('"/"', js)
+        self.assertNotIn("/liff/", js)
 
     def test_count_only_no_money_total(self):
         self.assertIn('fetch("/open-count.json")', self.t)

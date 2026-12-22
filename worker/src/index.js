@@ -32,6 +32,7 @@ import { scheduled } from "./cron.js";
 import { testCleanup } from "./testcleanup.js";
 import { launchAudit } from "./launch.js";
 import { ackAlertLeads, receiveAlerts, takeAlertLeads } from "./alerts.js";
+import { sitemap } from "./sitemap.js";
 
 function authorized(req, env) {
   const got = req.headers.get("authorization") || "";
@@ -45,6 +46,7 @@ export async function route(req, env, ctx) {
   if (req.method === "GET" && p === "/config.json") return configJson();
   if (req.method === "GET" && p === "/plans.json") return plansJson();
   if (req.method === "GET" && p === "/health") return health(env);
+  if (req.method === "GET" && p === "/sitemap.xml") return sitemap(env);
   if (req.method === "GET" && p === "/x/authorize") return xAuthorize(req, env);   // 運営者だけ（署名つき・10分）
   if (req.method === "GET" && p === "/x/callback") return xCallback(req, env);
   if (req.method === "GET" && (p === "/admin" || p.startsWith("/admin/"))) return admin(req, env);
