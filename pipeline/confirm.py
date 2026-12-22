@@ -35,7 +35,8 @@ NOT_OFFICIAL = ["security-next.com", "netsecurity.ne.jp", "prtimes.jp", "atpress
                 "iid.co.jp", "newsnext.co.jp",   # 手がかりの取得元（専門ニュース）の運営会社のサイト
                 "techno-edge.net", "xn--u9jugla0b3c4ai9yif2582a27xa.jp",   # 2026-12 に公式と取り違えた報道・まとめのサイト
                 "security-karte.jp", "rocket-boys.co.jp", "bsrweb.jp", "smartscope.blog", "atsoho.com", "st-hakky.com",
-                "selectra.jp", "cybersecurity-jp.com", "securityaffairs.com"]
+                "selectra.jp", "cybersecurity-jp.com", "securityaffairs.com",
+                "tsr-net.co.jp", "tdb.co.jp", "biggo.jp", "sbbit.jp"]   # 調査会社・ニュースのサイト（ほかの会社の漏えいを報じる）
 # 公式と取り違えて自動追加した根拠（報道ではないが、何年も前の別の事案のページなど）。見つけたら取り消す
 REJECTED_EVIDENCE = {"https://www.capcom.co.jp/ir/english/news/html/e201116.html"}
 # 会社が自分で出したお知らせの言い方（報道は「同社」と書く）。未登録の会社を公式と認めるときに使う
