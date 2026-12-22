@@ -1,4 +1,22 @@
 {
  "note": "Claude（チャット側）が公式ページを確認する事案の一覧。巡回のたびに作り直す（確認待ちがなければ空）。公開リポジトリのため、事案ID・会社名・公式URLの候補・報道の金額・報道のリンクだけを置く（利用者の情報や秘密は置かない）。確認の手順は docs/RUNBOOK.md の「Claude が公式ページを確認する」。type が downgrade のものは、確認済みの見舞金を下げる・なくす読み取り：公式で確かめて data/downgrade_decisions.json に {事案ID: {\"decision\": \"send\"（訂正を送る）| \"discard\"（捨てる）, \"held_at\": その held_at, \"official_url\": 確かめたURL, \"checked_at\": 日付}} を書く",
- "checks": []
+ "checks": [
+  {
+   "id": "auto-shiro-shiro-jp-b4af7637d038b6f8",
+   "company": "SHIRO CO.,LTD.（株式会社シロ）",
+   "official_url_candidate": "https://hello.shiro-shiro.jp/news/2026/12/post-3.html",
+   "press_amount": 5000,
+   "press_amounts": "日本経済新聞 5,000円",
+   "press": [
+    {
+     "outlet": "日本経済新聞",
+     "url": "https://www.nikkei.com/article/DGXZQOUC2748H0X21C26A0000000/"
+    },
+    {
+     "outlet": "ITmedia",
+     "url": "https://atmarkit.itmedia.co.jp/ait/articles/2612/22/news042.html"
+    }
+   ]
+  }
+ ]
 }
