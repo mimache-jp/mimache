@@ -36,7 +36,7 @@ NOT_OFFICIAL = ["security-next.com", "netsecurity.ne.jp", "prtimes.jp", "atpress
                 "techno-edge.net", "xn--u9jugla0b3c4ai9yif2582a27xa.jp",   # 2026-12 に公式と取り違えた報道・まとめのサイト
                 "security-karte.jp", "rocket-boys.co.jp", "bsrweb.jp", "smartscope.blog", "atsoho.com", "st-hakky.com",
                 "selectra.jp", "cybersecurity-jp.com", "securityaffairs.com",
-                "tsr-net.co.jp", "tdb.co.jp", "biggo.jp", "sbbit.jp"]   # 調査会社・ニュースのサイト（ほかの会社の漏えいを報じる）
+                "biggo.jp", "sbbit.jp"]   # ニュースのサイト（ほかの会社の漏えいを報じる）
 # 公式と取り違えて自動追加した根拠（報道ではないが、何年も前の別の事案のページなど）。見つけたら取り消す
 REJECTED_EVIDENCE = {"https://www.capcom.co.jp/ir/english/news/html/e201116.html"}
 # 会社が自分で出したお知らせの言い方（報道は「同社」と書く）。未登録の会社を公式と認めるときに使う
@@ -585,9 +585,30 @@ def confirm(polite, services: dict, incidents: dict, t: datetime | None = None, 
     if fresh:
         classify(fresh, call)
     added = []
+    # 同じ会社の手がかりは1件にまとめて確かめる（報道が何十件も出る大きな事案で、同じ確認や検索を繰り返さない）。
+    # 7日以内に同じ会社の手がかりを確認済みなら、その事案の続きとして扱う（公式ページは追跡中の事案の見張りで拾う）
+    since = (t - timedelta(days=7)).isoformat()
+    seen_company: dict[str, str] = {}
+    for lid, lead in leads.items():
+        c = core_name(lead.get("company") or "")
+        if len(c) >= 2 and lead.get("status") == "confirmed" and (lead.get("first_seen") or "") >= since:
+            seen_company.setdefault(c, lid)
     for lid, lead in leads.items():
         if lead.get("status") != "checking" or lead.get("next_check", "") > t.isoformat():
             continue
+        c = core_name(lead.get("company") or "")
+        if len(c) >= 2 and lead.get("source") != "vendor" and seen_company.get(c, lid) != lid:
+            rep = leads[seen_company[c]]
+            for u in lead.get("urls") or []:                      # 記事の URL は代表の手がかりに寄せる（開ける記事を増やす）
+                if u not in rep.setdefault("urls", []) and len(rep["urls"]) < 8:
+                    rep["urls"].append(u)
+            for u in lead.get("direct_urls") or []:
+                if u not in rep.setdefault("direct_urls", []):
+                    rep["direct_urls"].append(u)
+            lead.update(status="duplicate", duplicate_of=seen_company[c])
+            continue
+        if len(c) >= 2:
+            seen_company.setdefault(c, lid)
         n = lead.get("checks", 0)
         if n >= len(CHECK_AT_HOURS):
             lead["status"] = "discarded"      # 公式ページが48時間見つからない：利用者には一切出さない

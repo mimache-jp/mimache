@@ -137,6 +137,24 @@ class ConfirmTest(unittest.TestCase):
         self.assertFalse(confirm.self_voice(news))
         self.assertTrue(confirm.self_voice("外部委託先への不正アクセスによるお客さま情報の漏えいについて。当社が利用する…当社は"))
 
+    def test_same_company_leads_are_checked_once(self):
+        state = {"leads": {}}
+        titles = ["見本損保、顧客情報流出か", "委託先への不正アクセスで最大二千万件", "保険会社で個人情報が漏えいの可能性", "契約者の口座番号も対象に",
+                  "大手損保に不正アクセス、調査中"]
+        for i, tt in enumerate(titles):
+            discover.add_lead(state, tt, f"https://news{i}.example.jp/a", "google-alert", T)
+        self.assertEqual(len(state["leads"]), 5)
+        for l in state["leads"].values():
+            l.update(status="checking", company="見本損保", next_check=T.isoformat())
+        common.save_json(common.STATE / "leads.json", state)
+        checked = []
+        with mock.patch("pipeline.confirm.check_lead", side_effect=lambda *a, **k: checked.append(a[1]) or None):
+            confirm.confirm(Pages({}), dict(SERVICES), {}, T, fake_call())
+        self.assertEqual(len(checked), 1)
+        leads = self.leads()
+        self.assertEqual(sum(1 for l in leads.values() if l["status"] == "duplicate"), 4)
+        self.assertEqual(len(leads[checked[0]]["urls"]), 5)
+
     def test_site_name_from_title(self):
         self.assertEqual(confirm.site_name("<title>【公式】損保ジャパン</title>"), "損保ジャパン")
         self.assertEqual(confirm.site_name("<title>見本商事 | 公式サイト</title>"), "見本商事")
