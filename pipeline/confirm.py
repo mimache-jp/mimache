@@ -312,7 +312,10 @@ def check_lead(polite, lid: str, lead: dict, services: dict, call=ai.call, last:
             except Exception as e:
                 log_event("candidate_error", url=url, error=str(e)[:200])
                 continue
-            if not page_confirms(text, company):
+            # 登録済みの会社は、略称（損保ジャパン）だけでなく正式名（損害保険ジャパン株式会社）やサービス名でも照合する
+            names = [company] + ([n for sid in known for n in [services[sid].get("name", ""), services[sid].get("operator", "")]
+                                  + list(services[sid].get("keywords") or []) + list(services[sid].get("aliases") or [])] if known else [])
+            if not any(page_confirms(text, n) for n in names if len(core_name(n)) >= 2):
                 continue
             if known:
                 return {"service_id": next(s for s in known if verify.domain_ok(url, services[s]["domains"])), "url": url}

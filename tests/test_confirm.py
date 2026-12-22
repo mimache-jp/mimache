@@ -155,6 +155,15 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(sum(1 for l in leads.values() if l["status"] == "duplicate"), 4)
         self.assertEqual(len(leads[checked[0]]["urls"]), 5)
 
+    def test_known_company_matches_formal_name_on_its_page(self):
+        services = {"sj": {"name": "見本損保", "operator": "見本損害保険株式会社", "keywords": ["見本損保"], "domains": ["mihon-sonpo.co.jp"],
+                           "rss": [], "news_pages": ["https://www.mihon-sonpo.co.jp/news/"]}}
+        pages = Pages({"https://www.mihon-sonpo.co.jp/news/": '<a href="/files/1.pdf">外部委託先システムへの不正アクセスによるお客さま情報の漏えいについて</a>',
+                       "https://www.mihon-sonpo.co.jp/files/1.pdf": "外部委託先システムへの不正アクセスによるお客さま情報の漏えいについて 見本損害保険株式会社"})
+        lead = {"company": "見本損保", "urls": ["https://news.yahoo.co.jp/articles/1"], "title": "見本損保、顧客情報流出か"}
+        hit = confirm.check_lead(pages, "L", lead, services, fake_call())
+        self.assertEqual(hit["url"], "https://www.mihon-sonpo.co.jp/files/1.pdf")
+
     def test_site_name_from_title(self):
         self.assertEqual(confirm.site_name("<title>【公式】損保ジャパン</title>"), "損保ジャパン")
         self.assertEqual(confirm.site_name("<title>見本商事 | 公式サイト</title>"), "見本商事")
