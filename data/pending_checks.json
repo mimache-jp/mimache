@@ -17,6 +17,23 @@
      "url": "https://atmarkit.itmedia.co.jp/ait/articles/2612/22/news042.html"
     }
    ]
+  },
+  {
+   "id": "imp-fancl-jp-press-ed3b88da7dcc",
+   "company": "株式会社ファンケル",
+   "official_url_candidate": "https://www.fancl.jp/news/",
+   "press_amount": 5000,
+   "press_amounts": "ITmedia 5,000円・Impress（INTERNET Watch など） 5,000円",
+   "press": [
+    {
+     "outlet": "ITmedia",
+     "url": "https://www.itmedia.co.jp/news/article/2610/24/2000002566/"
+    },
+    {
+     "outlet": "Impress（INTERNET Watch など）",
+     "url": "https://www.watch.impress.co.jp/docs/news/2150944.html"
+    }
+   ]
   }
  ]
 }
